@@ -26,7 +26,7 @@ StoreRepository extends JpaRepository<Store, Long> {
     @Query("SELECT s.id FROM Store s WHERE s.owner.id = :ownerId ORDER BY s.id")
     List<Long> findIdsByOwnerId(@Param("ownerId") Long ownerId);
 
-    // 정산 집계용 — 매장 행 잠금(SELECT ... FOR UPDATE)
+    // 정산 집계·수수료율 변경·가게 정보 수정용 — 매장 행 잠금(SELECT ... FOR UPDATE)
     // 같은 매장의 집계(서로 다른 날짜 포함)를 한 번에 하나씩 → 미차감 환불·이월을 두 집계가 함께 읽지 않음
     // (중복 차감의 최종 보장은 settlement_refunds·settlement_carryovers의 UNIQUE 제약)
     @Lock(LockModeType.PESSIMISTIC_WRITE)

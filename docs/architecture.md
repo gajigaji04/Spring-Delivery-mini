@@ -195,6 +195,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── PaymentRefundRepository.java     # 환불 1건 — 미차감 환불·기간별 환불 (정산 차감 단위, V21)
 │   ├── SettlementRepository.java
 │   ├── SettlementStatusHistoryRepository.java       # 정산 상태 변경 이력 (처리자 함께 조회)
+│   ├── StoreFeeRateHistoryRepository.java           # 매장 수수료율 변경 이력 (V29)
 │   ├── SettlementAggregationFailureRepository.java  # 정산 집계 실패 기록
 │   ├── OutboxEventRepository.java       # 발행 대상 조회 (FOR UPDATE SKIP LOCKED) (#42)
 │   ├── ConsumedEventRepository.java     # 처리 기록 INSERT ... ON CONFLICT DO NOTHING (#42)
@@ -215,6 +216,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── SettlementTotals.java            # 정산 합계 계산 (조회·확정 공통)
 │   ├── Settlement.java / SettlementStatus.java # 일 정산 기록, 상태(PENDING → CONFIRMED → PAID)
 │   ├── SettlementStatusHistory.java     # 정산 상태 변경 이력 — 처리자·시각 (INSERT 전용)
+│   ├── StoreFeeRateHistory.java         # 매장 수수료율 변경 이력 — 처리자·이전 값·새 값 (INSERT 전용, V29)
 │   ├── SettlementAggregationFailure.java / SettlementAggregationFailureStatus.java # 집계 실패 기록, 상태(FAILED → RESOLVED)
 │   ├── OutboxEvent.java / OutboxEventStatus.java / OutboxEventType.java # 발행 대기 이벤트, 상태(PENDING → PUBLISHED / FAILED), 종류 (#42)
 │   ├── ConsumedEvent.java               # Consumer가 처리한 이벤트 (eventId PK) (#42)
@@ -327,6 +329,13 @@ src/main/resources
   - Redis 헬스체크는 끔 (`management.health.redis.enabled: false`) — 키 없는 결제·조회 등 나머지 API는 정상이므로 인스턴스 전체가 DOWN 처리되지 않도록
 - 단일 Redis 노드 기준. 복제·클러스터 장애 조치(failover) 중 기록 유실은 DB 제약이 최종 방어 (Redlock은 쓰지 않음)
 
+### 주문 생성 중복 방지 (V28) — Redis 없이 DB만
+
+- 키를 `orders` 행에 직접 저장(`idempotency_key`·`request_hash`), `(user_id, idempotency_key)` 부분 UNIQUE 인덱스가 최종 근거 → 주문과 키가 항상 함께 남고, 별도 테이블·보관 기간 정리가 없음
+- 같은 키의 동시 요청은 `pg_advisory_xact_lock`(회원 + 키)으로 줄을 세움 → 앞 요청이 커밋된 뒤 그 주문을 조회해 돌려줌. UNIQUE 위반을 잡아 다시 조회하는 방식은 실패한 트랜잭션을 이어 쓸 수 없어 고르지 않음
+- Redis를 쓰지 않는 이유: 주문 생성은 외부(PG) 호출이 없는 짧은 DB 트랜잭션이라 기다리게 하면 충분하고, Redis 장애가 주문까지 막지 않음
+- 구현: `OrderService.createOrder(request, username, key)`, `OrderRequestHash`. 테스트: `OrderIdempotencyIntegrationTest`(동시 8건 → 1건 포함)
+
 ### DB 멱등성 기록 (V14)
 Redis 기록만으로는 완료 기록 TTL(24h)이 지났거나 커밋 직후 Redis가 내려가면 처음 응답을 다시 줄 수 없었음 → 결제와 **같은 트랜잭션**에 `payment_idempotency_keys`를 저장
 
@@ -391,7 +400,7 @@ sequenceDiagram
 |---|---|---|
 | 토픽 | `delivery-events` (파티션 3) / DLT `delivery-events-dlt` (파티션 3) | DLT는 원래 파티션 번호로 보내므로 파티션 수를 맞춤 |
 | 메시지 | key = 주문 id, 본문 = `DeliveryEventMessage` JSON, 헤더 `eventId`·`eventType` | 같은 주문의 이벤트는 같은 파티션 |
-| 이벤트 | `PAYMENT_COMPLETED`(고객·사장님) / `PAYMENT_REFUNDED`(고객·사장님) / `DELIVERY_COMPLETED`(고객) | 괄호는 알림 받는 사람 |
+| 이벤트 | `PAYMENT_COMPLETED`(고객·사장님) / `PAYMENT_REFUNDED`(고객·사장님) / `DELIVERY_COMPLETED`(고객) / `ORDER_REJECTED`(고객, 거절과 전액 취소를 한 알림으로, V27) / `ORDER_CANCELLED`(사장님, 고객이 결제한 주문을 취소, V31) | 괄호는 알림 받는 사람 |
 | 프로듀서 | `acks=all`, 멱등 프로듀서, `max.block.ms`·`request.timeout.ms` 5초, `delivery.timeout.ms` 10초 | 장애 시 발행 batch가 행 잠금을 오래 쥐지 않고 빨리 실패 기록 |
 | 발행 재시도 | 실패 n번째 간격 min(1초 × 2^(n-1), 5분), 10번 실패하면 `FAILED` | 약 13분간 자동 재시도, 그 뒤는 운영자 확인 |
 | Consumer 재시도 | 1초 간격 3번 → DLT, 형식 오류(`InvalidEventMessageException`)는 즉시 DLT | 재시도해도 같은 오류는 바로 격리, 뒤 메시지 처리를 막지 않음 |
@@ -522,7 +531,7 @@ docker compose run --rm app --spring.profiles.active=dev,dlt-reprocess --all
 
 ## 실시간 주문 알림 (SSE, #76)
 
-접속 중인 사장님 화면에 새 주문(결제 완료)·고객 취소(환불)를 바로 보냄. 기존 알림 기록 흐름(#42)의 끝에 붙임
+접속 중인 사장님 화면에 새 주문(결제 완료)·고객 취소(V31)·관리자 환불을 바로 보냄. 기존 알림 기록 흐름(#42)의 끝에 붙임
 
 > 고객 화면(사장님 수락·배달완료 반영)은 SSE가 아니라 **조건부 폴링**(2026-11-24, `frontend/README.md` "고객 주문 상태 자동 갱신"). 고객 구독을 따로 열면 무료 배포(0.1 CPU) 연결 수와 레지스트리 범위가 커짐. 취소 가능 여부는 서버 `Order.cancel`이 최종 판단(수락 후 409 `ORDER_NOT_CANCELLABLE`)
 
@@ -770,7 +779,7 @@ sequenceDiagram
 ```
 
 - `test` 프로필이 build.gradle에서 자동 활성화되어 `src/test/resources/application-test.yml`의 테스트 전용 JWT 키를 사용 (main jar에는 포함되지 않음)
-- CI(`.github/workflows/ci.yml`)도 같은 `./gradlew build`로 전체 테스트를 실행
+- CI(`.github/workflows/ci.yml`)도 같은 `./gradlew build`로 전체 테스트를 실행. `backoffice`는 `backoffice.yml`에서 따로 실행하고, 마이그레이션이 바뀌면 둘 다 실행 (운영 관리 모듈이 읽는 컬럼이 깨지는지 확인)
 
 | 종류 | 대상 | DB |
 |---|---|---|

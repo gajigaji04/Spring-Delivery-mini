@@ -9,7 +9,8 @@ import java.util.UUID;
 // - 발생 시점 값의 스냅샷: Consumer는 DB를 다시 조회하지 않고 이 값만으로 처리
 // - eventId: Consumer 멱등성 기준 (consumed_events)
 // - paymentId: 배달완료 이벤트는 결제를 다루지 않으므로 null
-// - amount: 결제·환불은 결제 금액, 배달완료는 주문 총액 (원)
+// - amount: 결제·환불·거절·취소는 결제 금액, 배달완료는 주문 총액 (원)
+// - reason: 거절 사유 (주문 거절만, V27). 다른 이벤트와 V27 이전에 쌓인 메시지는 null
 // 필드를 바꾸면 이미 쌓인 Outbox·Kafka 메시지와 호환되는지 함께 확인 (모르는 필드는 무시, 필수 값이 빠지면 DLT)
 public record DeliveryEventMessage(
         UUID eventId,
@@ -20,7 +21,8 @@ public record DeliveryEventMessage(
         Long customerId,
         Long ownerId,
         long amount,
-        LocalDateTime occurredAt
+        LocalDateTime occurredAt,
+        String reason
 ) {
 
     // 수신한 메시지의 필수 값 확인 — 빠졌으면 재시도해도 같으므로 바로 DLT

@@ -49,6 +49,7 @@ class OwnerSettlementIntegrationTest {
 
     @Autowired private UserRepository userRepository;
     @Autowired private StoreRepository storeRepository;
+    @Autowired private StoreFeeRateHistoryRepository storeFeeRateHistoryRepository;
     @Autowired private MenuRepository menuRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private PaymentRepository paymentRepository;
@@ -85,6 +86,7 @@ class OwnerSettlementIntegrationTest {
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
+        storeFeeRateHistoryRepository.deleteAllInBatch(); // 변경 이력(V29)이 stores·users를 참조
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
@@ -102,6 +104,8 @@ class OwnerSettlementIntegrationTest {
         PaymentResponse payment = paymentService.pay(new PaymentRequest(order.id(), "CARD"), "customer1");
         orderService.statusOrder(order.id(), owner, OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(order.id(), owner, OrderStatus.COOKING);
+        orderService.statusOrder(order.id(), owner, OrderStatus.DELIVERING);
         orderService.statusOrder(order.id(), owner, OrderStatus.DELIVERY_COMPLETED);
         return payment.id();
     }

@@ -26,6 +26,7 @@ public record OrderDetailResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         LocalDateTime deliveredAt,
+        OrderRejectionResponse rejection, // 매장이 거절한 주문만 (V27)
         PaymentSummary payment) {
 
     public static OrderDetailResponse of(Order order, Payment payment) {
@@ -44,6 +45,7 @@ public record OrderDetailResponse(
                 order.getCreatedAt(),
                 order.getUpdatedAt(),
                 order.getDeliveredAt(),
+                OrderRejectionResponse.from(order.getRejection()),
                 payment == null ? null : PaymentSummary.from(payment)
         );
     }

@@ -106,6 +106,8 @@ class PaymentRefundIntegrationTest {
         PaymentResponse payment = paidOrder(deliveredAt.minusHours(1));
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERY_COMPLETED);
         return payment.id();
     }

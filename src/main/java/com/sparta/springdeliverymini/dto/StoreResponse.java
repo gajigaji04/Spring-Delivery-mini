@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 public record StoreResponse(
         Long id,
         String name,
+        String description,       // 가게 소개 (V30), 없으면 null
         Long ownerId,
         LocalDateTime createdAt,  // 매장 생성 시각 (BaseEntity)
         LocalDateTime updatedAt) { // 마지막 수정 시각 (BaseEntity)
@@ -15,6 +16,7 @@ public record StoreResponse(
         return new StoreResponse(
                 store.getId(),
                 store.getName(),
+                store.getDescription(),
                 store.getOwner().getId(), // LAZY 프록시여도 id 조회는 추가 쿼리 없음
                 store.getCreatedAt(),
                 store.getUpdatedAt()

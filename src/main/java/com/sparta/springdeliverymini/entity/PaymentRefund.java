@@ -48,10 +48,15 @@ public class PaymentRefund extends BaseEntity {
     @Column(nullable = false, updatable = false)
     private LocalDateTime refundedAt;
 
+    // 환불한 관리자 (V29) — 요청 값이 아니라 인증된 관리자(DB에서 조회한 User). V29 이전 환불만 null
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "refunded_by", updatable = false)
+    private User refundedBy;
+
     PaymentRefund(Payment payment, long amount, long feeAmount, long settlementAmount, String reason,
-                  LocalDateTime refundedAt) {
-        if (payment == null || refundedAt == null) {
-            throw new IllegalArgumentException("환불에는 결제와 환불 시각이 필요합니다.");
+                  LocalDateTime refundedAt, User refundedBy) {
+        if (payment == null || refundedAt == null || refundedBy == null) {
+            throw new IllegalArgumentException("환불에는 결제, 환불 시각, 처리한 관리자가 필요합니다.");
         }
         if (amount <= 0 || feeAmount < 0 || settlementAmount < 0 || feeAmount + settlementAmount != amount) {
             throw new IllegalArgumentException("환불 금액이 올바르지 않습니다: " + amount + " = " + feeAmount + " + "
@@ -64,5 +69,6 @@ public class PaymentRefund extends BaseEntity {
         this.settlementAmount = settlementAmount;
         this.reason = trimmed.isEmpty() ? "환불" : trimmed.substring(0, Math.min(trimmed.length(), MAX_REASON_LENGTH));
         this.refundedAt = refundedAt;
+        this.refundedBy = refundedBy;
     }
 }

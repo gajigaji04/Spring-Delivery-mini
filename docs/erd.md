@@ -11,6 +11,9 @@ erDiagram
     stores ||--o{ menus : "store_id"
     stores ||--o{ orders : "store_id"
     stores ||--o{ settlements : "store_id"
+    stores ||--o{ store_fee_rate_histories : "store_id (V29)"
+    users ||--o{ store_fee_rate_histories : "changed_by (V29)"
+    users ||--o{ payment_refunds : "refunded_by (V29)"
     orders ||--|{ order_items : "order_id (CASCADE)"
     menus ||--o{ order_items : "menu_id"
     orders ||--o| payments : "order_id (UNIQUE)"
@@ -34,6 +37,7 @@ erDiagram
     users ||--o{ social_accounts : "user_id (V22, 공급자별 1개)"
     users ||--o{ password_reset_tokens : "user_id (V23)"
     users ||--o{ email_verification_tokens : "user_id (V24)"
+    common_code_groups ||--o{ common_codes : "group_code (V26, backoffice)"
 
     users {
         bigint id PK
@@ -70,6 +74,7 @@ erDiagram
         bigint owner_id FK
         varchar name
         numeric fee_rate "NULL = 공통 수수료율"
+        varchar description "가게 소개 (V30), NULL 허용"
     }
     menus {
         bigint id PK
@@ -91,6 +96,12 @@ erDiagram
         varchar delivery_request "V19, 선택"
         varchar status
         timestamp delivered_at "정산 기간 기준"
+        varchar reject_code "V27, 매장 거절만"
+        varchar reject_reason "거절 당시 이름"
+        varchar reject_detail "선택"
+        timestamp rejected_at
+        varchar idempotency_key "V28, 회원별 UNIQUE, 선택"
+        varchar request_hash "요청 내용 SHA-256"
     }
     order_items {
         bigint id PK
@@ -125,6 +136,15 @@ erDiagram
         bigint fee_amount
         bigint settlement_amount
         timestamp refunded_at "정산 차감 기준"
+        bigint refunded_by FK "V29, 이전 환불 NULL"
+    }
+    store_fee_rate_histories {
+        bigint id PK
+        bigint store_id FK
+        numeric previous_rate "NULL = 공통"
+        numeric new_rate "NULL = 공통"
+        bigint changed_by FK
+        timestamp changed_at
     }
     pg_cancel_requests {
         bigint id PK

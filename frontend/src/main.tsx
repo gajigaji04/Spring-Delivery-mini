@@ -11,6 +11,7 @@ import { OwnerProvider } from './owner/OwnerContext';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/owner.css';
+import './styles/admin.css';
 
 // 첫 API 요청(로그인 복구 등)보다 먼저 서버가 응답하는지 확인 — 절전 중이면 깨어날 때까지 요청을 미루고 안내 배너 표시
 void serverWake.ensureAwake();

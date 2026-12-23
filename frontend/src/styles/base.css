@@ -749,6 +749,13 @@ textarea:focus {
   gap: var(--s-2);
 }
 
+/* 가게 소개 (V30) — 사장님이 넣은 줄바꿈을 그대로, 띄어쓰기 없는 긴 글도 화면을 넘지 않게 */
+.store-intro {
+  margin: var(--s-2) 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* ---- 배송 주소 (#77) ---- */
 .address {
   display: grid;

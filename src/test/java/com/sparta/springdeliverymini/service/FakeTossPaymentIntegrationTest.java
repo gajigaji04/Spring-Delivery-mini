@@ -113,6 +113,8 @@ class FakeTossPaymentIntegrationTest {
 
         // 4. 배달 완료 → 관리자 부분 환불 → 가짜 PG 부분 취소 (커밋 후 즉시 1회 시도)
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.ORDER_ACCEPTED);
+        orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.COOKING);
+        orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERING);
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERY_COMPLETED);
         Long paymentId = paymentRepository.findByOrderId(order.getId()).orElseThrow().getId();
         mockMvc.perform(post("/api/admin/payments/" + paymentId + "/refunds")

@@ -46,7 +46,7 @@ public class AdminPaymentService {
         User admin = validateAdmin(username);
         Payment payment = lockPayment(paymentId);
         demoAdminScope.requireStore(admin, payment.getOrder().getStore().getId());
-        refundAndRecord(payment, payment.refundableAmount(), "관리자 환불");
+        refundAndRecord(payment, payment.refundableAmount(), "관리자 환불", admin);
         return PaymentResponse.from(payment);
     }
 
@@ -64,7 +64,7 @@ public class AdminPaymentService {
             throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REFUND_AMOUNT,
                     "환불 금액이 남은 결제 금액(" + payment.refundableAmount() + "원)을 넘습니다.");
         }
-        PaymentRefund refund = refundAndRecord(payment, amount, reason);
+        PaymentRefund refund = refundAndRecord(payment, amount, reason, admin);
         return PaymentRefundResponse.of(refund);
     }
 
@@ -75,10 +75,11 @@ public class AdminPaymentService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ErrorCode.PAYMENT_NOT_FOUND, "결제가 없습니다."));
     }
 
-    // 환불 1건 기록 — 환불 행·이벤트·PG 취소 요청을 같은 트랜잭션에
-    private PaymentRefund refundAndRecord(Payment payment, long amount, String reason) {
+    // 환불 1건 기록 — 환불 행(처리한 관리자 포함, V29)·이벤트·PG 취소 요청을 같은 트랜잭션에
+    private PaymentRefund refundAndRecord(Payment payment, long amount, String reason, User admin) {
         PaymentStatus before = payment.getStatus();
-        PaymentRefund refund = paymentRefundRepository.save(payment.refund(amount, reason, LocalDateTime.now(clock)));
+        PaymentRefund refund = paymentRefundRepository.save(
+                payment.refund(amount, reason, LocalDateTime.now(clock), admin));
         // 환불 이벤트를 같은 트랜잭션에 저장 (Transactional Outbox, #42) — 알림 금액은 이번 환불 금액
         outboxEventRecorder.paymentRefunded(refund);
         // 토스를 거친 결제면 이번 환불 금액만큼 토스 부분 취소도 요청 — 호출은 커밋 후 (OrderService.cancelOrder와 같은 방식)

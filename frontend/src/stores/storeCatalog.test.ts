@@ -5,7 +5,7 @@ import { buildCatalog, isNewStore, parseQuery, summarizeMenus, toSearchParams, t
 const NOW = new Date('2026-11-21T12:00:00');
 
 function store(id: number, name: string, createdAt: string): Store {
-  return { id, name, ownerId: 1, createdAt, updatedAt: createdAt };
+  return { id, name, description: null, ownerId: 1, createdAt, updatedAt: createdAt };
 }
 
 function menu(id: number, storeId: number, name: string, price: number): Menu {

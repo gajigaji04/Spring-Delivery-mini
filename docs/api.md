@@ -77,16 +77,17 @@
   | 400 | `PAYMENT_AMOUNT_MISMATCH` / `INVALID_PG_ORDER_ID` | 토스 승인 요청의 금액·주문번호가 주문과 다름 — 승인하지 않음 (V20) | 주문에서 다시 결제 |
   | 400 | `PG_PAYMENT_REJECTED` | 토스가 승인 거절(카드 거절·결제 시간 만료) | 결제창 다시 |
   | 400 | `INVALID_REFUND_AMOUNT` | 부분 환불 금액이 남은 결제 금액을 넘음 (V21) | 금액 확인 |
+  | 400 | `INVALID_REJECT_REASON` | 고를 수 없는 거절 사유, 기타인데 설명 없음, 설명 100자 초과·제어 문자 (V27) | 사유 다시 고르기 |
   | 404 | `ORDER_NOT_FOUND` / `MENU_NOT_FOUND` / `PAYMENT_NOT_FOUND` | 대상 없음 (메뉴는 삭제 포함) | 목록으로 |
   | 409 | `ORDER_ALREADY_PAID` | 결제완료 이후 주문에 결제 (중복 결제 요청, 다른 키로 이미 결제됨 포함) | 주문 다시 불러오기, 저장한 결제 키 버림 |
   | 409 | `ORDER_ALREADY_CANCELLED` | 취소된 주문에 결제·취소 | 주문 다시 불러오기 |
   | 409 | `ORDER_NOT_CANCELLABLE` | 주문수락 이후 취소 | 주문 다시 불러오기, 매장 문의 |
-  | 409 | `INVALID_ORDER_STATUS` | 그 밖의 허용되지 않는 주문 상태 변경 (사장님 수락·배달완료) | 주문 다시 불러오기 |
+  | 409 | `INVALID_ORDER_STATUS` | 그 밖의 허용되지 않는 주문 상태 변경 (사장님 수락·조리·배달·거절) | 주문 다시 불러오기 |
   | 409 | `PAYMENT_ALREADY_CANCELLED` / `PAYMENT_ALREADY_REFUNDED` | 끝난 결제에 취소·환불 | 다시 불러오기 |
   | 409 | `PAYMENT_NOT_REFUNDABLE` | 배달 전 결제 환불 | 주문 취소 이용 |
   | 409 | `INVALID_PAYMENT_STATUS` | 그 밖의 결제 상태 규칙 위반 | 다시 불러오기 |
   | 409 | `PAYMENT_IN_PROGRESS` | 같은 `Idempotency-Key` 결제가 처리 중 | 잠시 후 **같은 키로** 재시도 (키를 버리지 않음) |
-  | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 `Idempotency-Key`로 다른 결제 요청 | 새 키 |
+  | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 `Idempotency-Key`로 다른 주문·결제 요청 | 새 키 |
   | 503 | `PAYMENT_UNAVAILABLE` | 멱등성 저장소(Redis) 장애 — 결제하지 않음 | 잠시 후 같은 키로 재시도 |
   | 503 | `PG_NOT_CONFIGURED` | 토스 키 없음·시크릿 키 거부 — 결제하지 않음 (V20) | 모의 결제 또는 나중에 |
   | 503 | `PG_RESULT_UNKNOWN` | 토스 승인 결과를 확인하지 못함 (V20) | **결제창을 다시 열지 말고** 같은 승인 요청 재시도 |
@@ -128,6 +129,7 @@
 | 매장 생성 | POST | `/api/stores` | O | OWNER | 201 |
 | 매장 목록 조회 | GET | `/api/stores?page=&size=` | X | - | 200 |
 | 매장 단건 조회 | GET | `/api/stores/{id}` | X | - | 200 |
+| 가게 정보 수정 | PUT | `/api/stores/{id}` | O | OWNER (본인 매장) | 200 |
 | 매장별 주문 조회 | GET | `/api/stores/{id}/orders?page=&size=` | O | OWNER (본인 매장) | 200 |
 | 매장별 정산 조회 | GET | `/api/stores/{id}/settlements?from=&to=` | O | OWNER (본인 매장) | 200 |
 | 매장별 일 정산 기록 목록 | GET | `/api/stores/{id}/daily-settlements?from=&to=&status=` | O | OWNER (본인 매장) | 200 |
@@ -143,6 +145,8 @@
 | 주문 단건 조회 (결제 정보 포함) | GET | `/api/orders/{id}` | O | CUSTOMER (본인 주문) / OWNER (본인 매장 주문) | 200 |
 | 주문 취소 (결제 취소 포함) | PATCH | `/api/orders/{id}/cancel` | O | CUSTOMER (본인 주문) | 204 |
 | 주문 상태 변경 | PATCH | `/api/orders/{id}/status` | O | OWNER (본인 매장 주문) | 204 |
+| 주문 거절 (결제 전액 취소 포함) | PATCH | `/api/orders/{id}/reject` | O | OWNER (본인 매장 주문) | 204 |
+| 주문 거절 사유 목록 | GET | `/api/order-reject-reasons` | O | OWNER | 200 |
 | 결제 | POST | `/api/payments` | O | CUSTOMER (본인 주문) | 201 |
 | 내 결제 목록 조회 | GET | `/api/payments?page=&size=` | O | CUSTOMER (본인 결제) | 200 |
 | 결제 단건 조회 | GET | `/api/payments/{id}` | O | CUSTOMER (본인 결제) | 200 |
@@ -174,20 +178,25 @@
 
 ## 주문 상태 흐름
 
+그림과 전이별 결제·알림은 [주문 상태 전이도](order-status.md)
+
 ```
-ORDER_REQUEST(주문요청) ──결제──▶ PAYMENT_COMPLETED(결제완료) ──OWNER 수락──▶ ORDER_ACCEPTED(주문수락) ──OWNER──▶ DELIVERY_COMPLETED(배달완료)
+ORDER_REQUEST(주문요청) ──결제──▶ PAYMENT_COMPLETED(결제완료) ──OWNER 수락──▶ ORDER_ACCEPTED(주문수락) ──OWNER──▶ COOKING(조리 중) ──OWNER──▶ DELIVERING(배달 중) ──OWNER──▶ DELIVERY_COMPLETED(배달완료)
        │                                   │                                                                     │
-       └──CUSTOMER 취소──┬─────────────────┘                                                       ADMIN 환불 (결제만 REFUNDED,
+       └──CUSTOMER 취소──┬──OWNER 거절─────┘                                                       ADMIN 환불 (결제만 REFUNDED,
                          ▼                                                                          주문 상태는 그대로)
-                 ORDER_CANCELLED(주문취소) — 결제완료였다면 결제도 CANCELLED
+                 ORDER_CANCELLED(주문취소) — 결제완료였다면 결제도 CANCELLED, 거절은 결제완료에서만 + 거절 사유 기록
 ```
 
 | 전이 | `Order` 메서드 | 호출 위치 |
 |---|---|---|
 | `ORDER_REQUEST / PAYMENT_COMPLETED → ORDER_CANCELLED` | `cancel()` (결제완료면 `Payment.cancel()`도 함께) | `OrderService.cancelOrder` |
+| `PAYMENT_COMPLETED → ORDER_CANCELLED` (매장 거절, V27) | `reject(rejection)` + `Payment.cancel()` | `OrderService.rejectOrder` |
 | `ORDER_REQUEST → PAYMENT_COMPLETED` | `pay()` | `PaymentService.pay` |
 | `PAYMENT_COMPLETED → ORDER_ACCEPTED` | `accept()` | `OrderService.statusOrder` |
-| `ORDER_ACCEPTED → DELIVERY_COMPLETED` | `complete(deliveredAt)` (배달완료 시각 기록) | `OrderService.statusOrder` |
+| `ORDER_ACCEPTED → COOKING` | `startCooking()` | `OrderService.statusOrder` |
+| `COOKING → DELIVERING` | `startDelivery()` | `OrderService.statusOrder` |
+| `DELIVERING → DELIVERY_COMPLETED` | `complete(deliveredAt)` (배달완료 시각 기록) | `OrderService.statusOrder` |
 
 - 상태를 임의 값으로 바꾸는 메서드는 없음 → 어디서 호출하든 위 표 외의 전이는 `InvalidOrderStatusException`(409)
 
@@ -385,7 +394,7 @@ Request `{ "businessName": "치킨집" }` (필수, 50자 이하) → `201 Create
 |---|---|
 | 400 | 상호 누락·50자 초과 |
 | 403 | 고객이 아님 (OWNER·ADMIN, DB 역할 기준) |
-| 409 | 이미 승인 대기 중인 신청이 있음(동시 신청도 1건만 — 부분 유니크 인덱스), **진행 중인 주문이 있음**(주문요청·결제완료·주문수락) |
+| 409 | 이미 승인 대기 중인 신청이 있음(동시 신청도 1건만 — 부분 유니크 인덱스), **진행 중인 주문이 있음**(주문요청·결제완료·주문수락·조리 중·배달 중) |
 
 - 진행 중 주문을 막는 이유: 전환 뒤에는 고객 API(취소·결제 조회)가 DB 역할 기준 403 → 그 주문을 다룰 수 없게 됨. 지난 주문·결제 기록은 DB에 남지만 전환 후 고객 화면에서는 볼 수 없음
 
@@ -516,15 +525,36 @@ Request
 
 Response `201 Created`
 ```json
-{ "id": 1, "name": "치킨집", "ownerId": 1,
+{ "id": 1, "name": "치킨집", "description": null, "ownerId": 1,
   "createdAt": "2026-11-05T14:00:00", "updatedAt": "2026-11-05T14:00:00" }
 ```
+- `description`: 가게 소개 (V30), 없으면 `null`. 만들 때는 받지 않고 아래 수정 API로 적음
 
 | 코드 | 상황 |
 |---|---|
 | 400 | 입력 값 검증 실패 |
 | 401 | 토큰 없음 |
 | 403 | CUSTOMER가 요청 |
+
+### 가게 정보 수정 `PUT /api/stores/{id}`
+Request
+```json
+{ "name": "새 치킨집", "description": "매일 새 기름으로 튀겨요" }
+```
+- `name`: 필수, 50자 이하 / `description`: 선택, 255자 이하. 앞뒤 공백은 지우고 저장
+- 통째로 바꿈 — `description`을 빼거나 비우면 소개가 지워짐
+- 주문·정산은 매장 이름을 복사해 두지 않으므로 **지난 주문·정산 화면에도 새 이름이 보임**
+- 매장 행을 잠그고 수정 → 같은 순간 관리자가 바꾼 수수료율을 이전 값으로 덮지 않음
+- 점주·수수료율은 이 API로 바꿀 수 없음 (수수료율은 관리자 API)
+
+Response `200 OK` — 매장 생성 응답 형식
+
+| 코드 | 상황 |
+|---|---|
+| 400 | 입력 값 검증 실패 |
+| 401 | 토큰 없음 |
+| 403 | OWNER가 아님, 본인 매장이 아님 |
+| 404 | 매장 없음 |
 
 ### 매장 목록 조회 `GET /api/stores` / 단건 조회 `GET /api/stores/{id}`
 Response `200 OK` — 매장 생성 응답 형식 (목록은 배열, [페이지네이션](#공통-사항) `?page=&size=`)
@@ -759,7 +789,7 @@ Response `204 No Content`
 ## 주문
 
 ### 주문 생성 `POST /api/orders`
-Request
+Request (헤더 `Idempotency-Key` 선택 — 아래 "중복 방지 키")
 ```json
 {
   "items": [
@@ -813,6 +843,18 @@ Response `201 Created`
 | 401 | 토큰 없음 |
 | 403 | OWNER가 요청 |
 | 404 | 항목 중 하나라도 메뉴가 없거나 삭제됨 (`MENU_NOT_FOUND`) |
+| 422 | 같은 `Idempotency-Key`로 다른 주문 (`IDEMPOTENCY_KEY_REUSED`) |
+| 503 | 같은 키의 앞 요청을 5초 넘게 기다림 (`lock_timeout`) — 같은 키로 재시도 |
+
+#### 중복 방지 키 (선택) — `Idempotency-Key` 헤더 (V28)
+응답을 받지 못해 다시 보내거나 버튼을 두 번 눌러도 주문이 한 건만 생기게 함
+- 형식: 영문·숫자·`-`·`_` 1~64자 (UUID 권장), 회원별로 구분. 형식 오류는 400 `INVALID_IDEMPOTENCY_KEY`
+- 같은 키·같은 주문 → 새로 만들지 않고 이미 만든 주문을 `201` + `Idempotent-Replayed: true`로 돌려줌. 동시에 와도 1건
+  - 본문은 주문의 **현재** 상태 (결제 재전송은 결제 직후 값) — 그 사이 결제·취소됐으면 그 상태가 보임
+  - 주문 뒤 메뉴가 삭제됐거나 가격이 바뀌어도 이미 만든 주문을 그대로 돌려줌
+- 같은 주문의 기준: 메뉴·수량·주소·요청사항. 항목 순서와 앞뒤 공백은 무시
+- 실패한 주문은 키를 쓰지 않은 것으로 봄 → 고친 뒤 같은 키로 다시 보낼 수 있음
+- 키는 주문과 함께 계속 남음(만료 없음). 헤더가 없으면 매번 새 주문 (기존 동작)
 
 ### 주문 목록 조회 `GET /api/orders`
 Response `200 OK` — 주문 생성 응답 형식의 배열 ([페이지네이션](#공통-사항) `?page=&size=` 또는 keyset `?afterId=&size=`)
@@ -840,6 +882,7 @@ Response `200 OK` (`OrderDetailResponse`, #62) — 주문 생성 응답 필드 +
 }
 ```
 - CUSTOMER: 본인 주문만 / OWNER: 본인 매장에 들어온 주문만 — 역할·소유권은 토큰이 아니라 DB 기준
+- `rejection`: 매장이 거절한 주문만 `{code, reason, detail, rejectedAt}`, 나머지(고객 취소 포함)는 `null`. 주문 목록·생성 응답에도 같은 필드 (V27)
 - `payment`: 결제 전 주문(결제 없이 취소된 주문 포함)은 `null`. 수수료·정산액은 포함하지 않음
 - 주문·매장·항목은 fetch join 1번 + 결제 1번 → 항목 수와 무관하게 쿼리 3번(회원 포함)
 
@@ -853,6 +896,7 @@ Response `200 OK` (`OrderDetailResponse`, #62) — 주문 생성 응답 필드 +
 Response `204 No Content` — 주문 상태를 `ORDER_CANCELLED`로 변경
 - 주문수락 전(`ORDER_REQUEST`, `PAYMENT_COMPLETED`)에만 가능
 - 결제완료 주문이면 결제도 `CANCELLED`로 바뀌고 취소 시각(`cancelledAt`)을 기록 → 고객 결제액 전액 취소. 배달 전이라 정산에는 영향 없음
+- 결제완료 주문이면 사장님 알림 이벤트(`ORDER_CANCELLED`, V31)를 같은 트랜잭션에 저장 → 사장님 알림 목록과 실시간 알림. 결제 전 취소는 사장님이 처리할 주문이 아니라 알리지 않음
 - 주문 행을 잠그고 처리 → 사장님 수락과 동시에 들어와도 한쪽만 성공 (수락된 주문이 취소되지 않음)
 
 | 코드 | 상황 |
@@ -867,7 +911,9 @@ Request
 ```json
 { "status": "ORDER_ACCEPTED" }
 ```
-- 허용되는 변경: `PAYMENT_COMPLETED → ORDER_ACCEPTED`, `ORDER_ACCEPTED → DELIVERY_COMPLETED`
+- 허용되는 변경: `PAYMENT_COMPLETED → ORDER_ACCEPTED → COOKING → DELIVERING → DELIVERY_COMPLETED` 순서로 한 단계씩. 건너뛰기·되돌리기는 409
+  - 조리·배달 단계가 생기기 전에 수락한 주문도 `ORDER_ACCEPTED`에서 이어서 진행 (기존 주문의 상태는 바꾸지 않음)
+  - 조리 시작·배달 출발은 고객 알림(Outbox)을 만들지 않음 — 고객 화면은 10초마다 다시 조회해 반영
 - `DELIVERY_COMPLETED`로 변경하면 서버 현재 시각(Asia/Seoul)을 배달완료 시각(`deliveredAt`)으로 기록 → 정산 기간 기준
 
 Response `204 No Content`
@@ -879,6 +925,35 @@ Response `204 No Content`
 | 403 | CUSTOMER가 요청, 본인 매장에 들어온 주문이 아님 |
 | 404 | 주문 없음 |
 | 409 | 허용되지 않는 변경 (결제 전 주문 수락, 단계 건너뛰기, 배달완료 이후 변경 등) — `INVALID_ORDER_STATUS` |
+
+### 주문 거절 `PATCH /api/orders/{id}/reject` (V27)
+Request
+```json
+{ "reasonCode": "SOLD_OUT", "detail": "오늘 준비한 닭이 모두 떨어졌어요" }
+```
+- 수락 대기(`PAYMENT_COMPLETED`) 주문만. 결제 전 주문과 이미 수락한 주문은 409
+- `reasonCode`는 `GET /api/order-reject-reasons`가 주는 값, `detail`은 선택(100자, 줄바꿈 불가)이고 `ETC`면 필수. 둘 다 고객에게 그대로 보임
+- 한 트랜잭션에서 주문 `ORDER_CANCELLED` + 거절 기록, 결제 `CANCELLED`(전액), 고객 알림 이벤트(`ORDER_REJECTED`)를 저장. 하나라도 실패하면 모두 롤백
+- 토스를 거친 결제면 고객 취소와 같은 방식으로 커밋 후 토스 전액 취소([취소·환불과 토스 결제 취소](#취소환불과-토스-결제-취소)). 토스에는 고정 문구만 보내고 `detail`은 보내지 않음
+- 주문 행을 잠그고 처리 → 고객 취소·수락과 동시에 와도 하나만 성공
+- 새 상태를 만들지 않은 이유: 취소된 주문을 거르는 정산·통계·화면이 그대로 맞음. 거절 여부는 `rejection`으로 구분
+
+Response `204 No Content`
+
+| 코드 | 상황 |
+|---|---|
+| 400 | `reasonCode` 누락, `INVALID_REJECT_REASON` |
+| 401 | 토큰 없음 |
+| 403 | OWNER가 아님, 본인 매장에 들어온 주문이 아님 |
+| 404 | 주문 없음 |
+| 409 | 수락 대기가 아님(`INVALID_ORDER_STATUS`), 이미 취소·거절됨(`ORDER_ALREADY_CANCELLED`) |
+
+### 주문 거절 사유 목록 `GET /api/order-reject-reasons` (V27)
+```json
+[{ "code": "SOLD_OUT", "name": "재료 소진", "detailRequired": false }, { "code": "ETC", "name": "기타", "detailRequired": true }]
+```
+- 공통코드 `ORDER_REJECT_REASON`(V26) 중 사용 중인 것만 정렬 순서대로. 관리자가 모두 숨기면 빈 배열이고 거절할 수 없음
+- 거절할 때 사유 이름을 주문에 복사해 둠 → 관리자가 나중에 이름을 바꿔도 과거 거절 사유는 그대로
 
 ---
 
@@ -932,7 +1007,7 @@ Idempotency-Key: 3f6c1e0a-8d2b-4c7e-9a51-2b7d0c9e4f13
 ### 내 결제 목록 조회 `GET /api/payments`
 Response `200 OK` — 결제 단건 조회와 같은 형식(`PaymentResponse`)의 배열 ([페이지네이션](#공통-사항) `?page=&size=`, id 오름차순, #62)
 - 본인 주문의 결제만 (결제자 = 주문자). 취소·환불된 결제도 포함하며 각 항목은 현재 상태
-- 다음 페이지 여부는 `X-Has-Next` 헤더. 인덱스 근거는 [performance.md 10장](performance.md#10-내-결제-목록-62)
+- 다음 페이지 여부는 `X-Has-Next` 헤더. 인덱스 근거는 [performance.md 10장](performance.md#10-내-결제-목록-62--정산-내역-실측)
 
 | 코드 | 상황 |
 |---|---|
@@ -1263,6 +1338,7 @@ Response `201 Created`
 - 수수료율은 **결제 시점**에 정해져 결제(`payments.fee_rate`)에 저장됨 → 바꾼 값은 **이후 결제부터** 적용
 - 이미 저장된 결제와 정산(확정·지급 포함)은 바뀌지 않음. 결제 후 배달완료 전에 바꿔도 그 결제는 결제 시점 수수료율로 정산
 - 매장 수수료율이 없으면 공통 수수료율(`application.yml`의 `payment.fee.rate`) 사용
+- 값이 실제로 바뀌면 처리자·이전 값·새 값·시각이 이력(`store_fee_rate_histories`, V29)에 남음. 같은 값으로 다시 설정하거나 이미 해제된 매장을 해제하면 남지 않음. 조회는 운영 관리 모듈의 처리 이력([egovframe-adoption.md](egovframe-adoption.md))
 - 수수료율은 공개 매장 조회(`GET /api/stores`, `/api/stores/{id}`) 응답에 포함하지 않음
 - 응답 형식 (`AdminStoreFeeRateResponse`)
   ```json
@@ -1373,7 +1449,7 @@ id:42                  ← 알림 id
 data:{"notificationId":42,"type":"PAYMENT_COMPLETED","orderId":77,"storeId":4,"amount":15000,
       "message":"새 주문 #77의 결제가 완료되었습니다. (15,000원)","occurredAt":"2026-11-21T12:00:00"}
 ```
-- `type`: `PAYMENT_COMPLETED`(새 주문) / `PAYMENT_REFUNDED`(고객 취소 → 환불). 배달 완료는 사장님이 직접 바꾼 상태라 보내지 않음
+- `type`: `PAYMENT_COMPLETED`(새 주문) / `ORDER_CANCELLED`(고객이 결제한 주문을 취소, V31) / `PAYMENT_REFUNDED`(배달 완료 후 관리자 환불). 배달 완료·주문 거절은 사장님이 직접 한 일이라 보내지 않음
 - 본문은 토스트 문구용. 화면의 주문 목록은 이 값이 아니라 목록 API를 다시 받아 그림 (빠지거나 순서가 바뀐 이벤트에 영향받지 않도록)
 
 | 코드 | 상황 |

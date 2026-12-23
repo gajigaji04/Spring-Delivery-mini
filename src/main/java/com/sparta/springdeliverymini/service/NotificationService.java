@@ -21,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 // 업무 이벤트 → 알림 기록 (#42) — 여기서는 기록만 저장하고, 발송은 event.NotificationDispatcher가 따로 함 (V14)
 //
@@ -31,6 +33,9 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
+
+    private static final Set<OutboxEventType> OWNER_LIVE_EVENTS = EnumSet.of(
+            OutboxEventType.PAYMENT_COMPLETED, OutboxEventType.PAYMENT_REFUNDED, OutboxEventType.ORDER_CANCELLED);
 
     private final ConsumedEventRepository consumedEventRepository;
     private final NotificationRepository notificationRepository;
@@ -83,11 +88,11 @@ public class NotificationService {
         return true;
     }
 
-    // 사장님 실시간 주문 알림(#76) — 새 주문(결제 완료)·환불 알림을 저장했으면 SSE 전송 대상으로 알림
+    // 사장님 실시간 주문 알림(#76) — 새 주문(결제 완료)·고객 취소·환불 알림을 저장했으면 SSE 전송 대상으로 알림
     // 실제 전송은 OwnerOrderStreamRegistry가 이 트랜잭션 커밋 후에 함 → 롤백된 알림(재시도 대상)은 화면에 가지 않음
-    // 배달 완료는 사장님이 직접 바꾼 상태라 실시간으로 알릴 필요가 없음
+    // 배달 완료·거절은 사장님이 직접 바꾼 상태라 실시간으로 알릴 필요가 없음
     private void publishOwnerOrderNotified(DeliveryEventMessage e, List<Notification> saved) {
-        if (e.eventType() != OutboxEventType.PAYMENT_COMPLETED && e.eventType() != OutboxEventType.PAYMENT_REFUNDED) {
+        if (!OWNER_LIVE_EVENTS.contains(e.eventType())) {
             return;
         }
         saved.stream()
@@ -110,6 +115,14 @@ public class NotificationService {
                     notification(e, e.ownerId(), "주문 #" + e.orderId() + " 결제 " + amount + "이 환불되어 다음 정산에서 차감됩니다.", now));
             case DELIVERY_COMPLETED -> List.of(
                     notification(e, e.customerId(), "주문 #" + e.orderId() + " 배달이 완료되었습니다.", now));
+            // 거절은 사장님이 직접 한 일이라 고객에게만 알림
+            case ORDER_REJECTED -> List.of(
+                    notification(e, e.customerId(), "매장 사정으로 주문 #" + e.orderId() + " 접수가 거절되어 결제 " + amount
+                            + "이 전액 취소되었습니다. 사유: " + e.reason(), now));
+            // 취소는 고객이 직접 한 일이라 사장님에게만 알림
+            case ORDER_CANCELLED -> List.of(
+                    notification(e, e.ownerId(), "고객이 주문을 취소해 #" + e.orderId() + " 결제 " + amount
+                            + "이 전액 취소되었습니다.", now));
         };
     }
 

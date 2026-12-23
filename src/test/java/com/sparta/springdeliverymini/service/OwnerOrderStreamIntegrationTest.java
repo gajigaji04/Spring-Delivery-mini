@@ -101,6 +101,18 @@ class OwnerOrderStreamIntegrationTest {
     }
 
     @Test
+    void 고객이_취소한_주문도_접속_중인_사장님에게_전달된다() throws Exception {
+        BlockingQueue<String> mine = subscribe(owner, null);
+        awaitLine(mine, "event:connected");
+
+        notificationService.handle(event(OutboxEventType.ORDER_CANCELLED, 79L));
+
+        awaitLine(mine, "event:order");
+        assertThat(awaitLineStartingWith(mine, "data:"))
+                .contains("\"orderId\":79", "\"type\":\"ORDER_CANCELLED\"", "\"amount\":15000");
+    }
+
+    @Test
     void 매장을_지정해_구독하면_그_매장_알림만_받는다() throws Exception {
         Store secondStore = storeRepository.save(new Store("두번째매장", owner));
         BlockingQueue<String> onlySecond = subscribe(owner, secondStore.getId());
@@ -149,8 +161,12 @@ class OwnerOrderStreamIntegrationTest {
     }
 
     private DeliveryEventMessage paymentCompleted(long orderId) {
-        return new DeliveryEventMessage(UUID.randomUUID(), OutboxEventType.PAYMENT_COMPLETED, orderId, 1L,
-                store.getId(), customer.getId(), owner.getId(), 15_000L, LocalDateTime.of(2026, 11, 21, 12, 0));
+        return event(OutboxEventType.PAYMENT_COMPLETED, orderId);
+    }
+
+    private DeliveryEventMessage event(OutboxEventType type, long orderId) {
+        return new DeliveryEventMessage(UUID.randomUUID(), type, orderId, 1L,
+                store.getId(), customer.getId(), owner.getId(), 15_000L, LocalDateTime.of(2026, 11, 21, 12, 0), null);
     }
 
     private String bearer(User user, Role role) {

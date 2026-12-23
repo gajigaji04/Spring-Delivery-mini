@@ -135,7 +135,7 @@ class OutboxKafkaIntegrationTest {
     }
 
     private DeliveryEventMessage message(UUID eventId, OutboxEventType type, long orderId) {
-        return new DeliveryEventMessage(eventId, type, orderId, null, store.id(), customer.getId(), owner.getId(), PRICE, NOW);
+        return new DeliveryEventMessage(eventId, type, orderId, null, store.id(), customer.getId(), owner.getId(), PRICE, NOW, null);
     }
 
     // Publisher를 거치지 않고 메시지를 직접 보냄 (재발행·외부 오류 메시지 재현)
@@ -173,6 +173,8 @@ class OutboxKafkaIntegrationTest {
     void 결제_배달완료_환불_이벤트가_Kafka로_발행되고_Consumer가_알림을_저장한다() {
         PaymentResponse payment = pay();
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.ORDER_ACCEPTED);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERY_COMPLETED);
         adminPaymentService.refund(payment.id(), "admin");
 

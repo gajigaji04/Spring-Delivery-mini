@@ -5,6 +5,8 @@ export type OrderStatus =
   | 'ORDER_REQUEST'
   | 'PAYMENT_COMPLETED'
   | 'ORDER_ACCEPTED'
+  | 'COOKING'
+  | 'DELIVERING'
   | 'DELIVERY_COMPLETED'
   | 'ORDER_CANCELLED';
 
@@ -39,6 +41,8 @@ export interface MyInfo {
 export interface Store {
   id: number;
   name: string;
+  /** 가게 소개 (V30), 없으면 null */
+  description: string | null;
   ownerId: number;
   createdAt: string;
   updatedAt: string;
@@ -80,6 +84,23 @@ export interface Order {
   createdAt: string;
   updatedAt: string;
   deliveredAt: string | null;
+  /** 매장이 거절한 주문만 (V27) — 고객이 취소한 주문은 null */
+  rejection: OrderRejection | null;
+}
+
+export interface OrderRejection {
+  code: string;
+  /** 거절 당시의 사유 이름 */
+  reason: string;
+  detail: string | null;
+  rejectedAt: string;
+}
+
+/** 사장님이 고를 수 있는 거절 사유 (관리자가 공통코드에서 관리) */
+export interface RejectReason {
+  code: string;
+  name: string;
+  detailRequired: boolean;
 }
 
 export interface OrderPayment {
@@ -192,7 +213,8 @@ export interface ApiErrorBody {
 /** 사장님 실시간 주문 알림 (SSE `order` 이벤트, #76) — 토스트용. 목록은 API로 다시 받음 */
 export interface OwnerOrderEvent {
   notificationId: number;
-  type: 'PAYMENT_COMPLETED' | 'PAYMENT_REFUNDED';
+  /** 새 주문 / 고객 취소 (V31) / 배달 완료 후 관리자 환불 */
+  type: 'PAYMENT_COMPLETED' | 'ORDER_CANCELLED' | 'PAYMENT_REFUNDED';
   orderId: number;
   storeId: number;
   amount: number;
@@ -215,4 +237,88 @@ export interface TossCheckout {
   tossOrderId: string;
   amount: number;
   orderName: string;
+}
+
+/** 공통코드 그룹·코드 (V26, backoffice) — version은 수정할 때 그대로 돌려보냄 (동시 수정이면 409) */
+export interface CodeGroup {
+  groupCode: string;
+  name: string;
+  description: string | null;
+  version: number;
+  updatedAt: string;
+  codeCount: number;
+}
+
+export interface CommonCode {
+  groupCode: string;
+  code: string;
+  name: string;
+  sortOrder: number;
+  enabled: boolean;
+  version: number;
+  updatedAt: string;
+}
+
+/** 주문·매출 통계 (backoffice) — 매출은 결제일, 환불은 환불일, 주문 상태는 주문일 기준 */
+export interface DailySales {
+  date: string;
+  paymentCount: number;
+  salesAmount: number;
+  refundAmount: number;
+  feeAmount: number;
+}
+
+export interface OrderStatusCount {
+  status: OrderStatus;
+  count: number;
+}
+
+export interface SalesStatistics {
+  from: string;
+  to: string;
+  summary: {
+    paymentCount: number;
+    salesAmount: number;
+    refundAmount: number;
+    netSalesAmount: number;
+    feeAmount: number;
+  };
+  daily: DailySales[];
+  orderStatuses: OrderStatusCount[];
+  topStores: { storeId: number; storeName: string; paymentCount: number; salesAmount: number }[];
+}
+
+/** 통합 검색 (backoffice) — 종류마다 10건까지. hasMore면 더 있음 */
+export interface SearchSection<T> {
+  items: T[];
+  hasMore: boolean;
+}
+
+export interface SearchResult {
+  members: SearchSection<{ id: number; username: string; role: Role; createdAt: string | null }>;
+  stores: SearchSection<{ id: number; name: string; ownerUsername: string; createdAt: string | null }>;
+  orders: SearchSection<{
+    id: number;
+    /** 체험 관리자에게는 데모 회원이 아니면 null */
+    customerUsername: string | null;
+    storeName: string;
+    totalPrice: number;
+    status: OrderStatus;
+    paymentStatus: PaymentStatus | null;
+    createdAt: string | null;
+  }>;
+}
+
+/** 처리 이력 (backoffice) — targetId는 정산·신청 번호, 환불이면 주문 번호 */
+export type HistoryType = 'SETTLEMENT' | 'OWNER_APPLICATION' | 'REFUND' | 'FEE_RATE';
+
+export interface HistoryItem {
+  type: HistoryType;
+  action: 'PENDING' | 'CONFIRMED' | 'PAID' | 'APPROVED' | 'REJECTED' | 'REFUNDED' | 'FEE_RATE_CHANGED';
+  targetId: number;
+  subject: string;
+  detail: string | null;
+  amount: number | null;
+  actor: string | null;
+  processedAt: string;
 }

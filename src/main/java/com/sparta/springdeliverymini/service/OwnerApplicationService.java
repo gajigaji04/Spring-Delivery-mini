@@ -36,8 +36,9 @@ import java.util.Set;
 public class OwnerApplicationService {
 
     // 배달완료·취소가 아닌 주문 = 고객이 아직 다뤄야 하는 주문
+    // 끝난 상태를 빼는 방식 → 중간 단계가 늘어도 빠뜨리지 않음
     static final Set<OrderStatus> IN_PROGRESS_ORDER_STATUSES =
-            EnumSet.of(OrderStatus.ORDER_REQUEST, OrderStatus.PAYMENT_COMPLETED, OrderStatus.ORDER_ACCEPTED);
+            EnumSet.complementOf(EnumSet.of(OrderStatus.DELIVERY_COMPLETED, OrderStatus.ORDER_CANCELLED));
 
     private final OwnerApplicationRepository ownerApplicationRepository;
     private final UserRepository userRepository;

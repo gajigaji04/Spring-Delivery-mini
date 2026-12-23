@@ -47,6 +47,7 @@ class StoreFeeRateConcurrencyIntegrationTest {
 
     @Autowired private UserRepository userRepository;
     @Autowired private StoreRepository storeRepository;
+    @Autowired private StoreFeeRateHistoryRepository storeFeeRateHistoryRepository;
     @Autowired private MenuRepository menuRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private PaymentRepository paymentRepository;
@@ -70,6 +71,7 @@ class StoreFeeRateConcurrencyIntegrationTest {
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
+        storeFeeRateHistoryRepository.deleteAllInBatch(); // 변경 이력(V29)이 stores·users를 참조
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
@@ -188,6 +190,71 @@ class StoreFeeRateConcurrencyIntegrationTest {
             assertThat(allowed).contains((BigDecimal) row.get("fee_rate")); // 실제로 설정됐던 값 중 하나
             assertSelfConsistent(row);                                     // 그 값 하나로 계산된 금액
         }
+    }
+
+    @Test
+    void 사장님이_가게_정보를_고치는_중에_관리자가_수수료율을_바꿔도_둘_다_남는다() throws Exception {
+        CountDownLatch edited = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            // 관리자: 수수료율을 바꾸고 커밋을 미룸 → 그 사이 사장님의 수정은 기다렸다가 새 수수료율을 읽어야 함
+            Future<?> admin = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                adminStoreService.changeFeeRate(store.id(), new BigDecimal("0.03"), "admin");
+                storeRepository.flush();
+                edited.countDown();
+                await(release);
+            }));
+            assertThat(edited.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<StoreResponse> owner = executor.submit(
+                    () -> storeService.updateStore(store.id(), new StoreUpdateRequest("새 이름", "새 소개"), "owner1"));
+            Thread.sleep(500); // 사장님 요청이 매장을 읽는 단계까지 가도록
+            assertThat(owner.isDone()).isFalse();
+            release.countDown();
+            admin.get(10, TimeUnit.SECONDS);
+            assertThat(owner.get(10, TimeUnit.SECONDS).updatedAt()).isAfter(store.updatedAt());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForMap("SELECT name, description, fee_rate FROM stores WHERE id = ?", store.id()))
+                .containsEntry("name", "새 이름").containsEntry("description", "새 소개")
+                .containsEntry("fee_rate", new BigDecimal("0.0300"));
+    }
+
+    @Test
+    void 여러_관리자가_동시에_바꿔도_이력의_이전_값은_바로_앞_변경의_값과_이어진다() throws Exception {
+        int changes = 12;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(6);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 1; i <= changes; i++) {
+                BigDecimal rate = new BigDecimal("0.01").multiply(BigDecimal.valueOf(i)); // 모두 다른 값
+                futures.add(executor.submit(() -> {
+                    await(start);
+                    adminStoreService.changeFeeRate(store.id(), rate, "admin");
+                }));
+            }
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT previous_rate, new_rate FROM store_fee_rate_histories ORDER BY id");
+        assertThat(rows).hasSize(changes);
+        Object current = null;
+        for (Map<String, Object> row : rows) {
+            assertThat(row.get("previous_rate")).isEqualTo(current);
+            current = row.get("new_rate");
+        }
+        assertThat(jdbc.queryForObject("SELECT fee_rate FROM stores WHERE id = ?", BigDecimal.class, store.id()))
+                .isEqualTo(current);
     }
 
     private static void await(CountDownLatch latch) {

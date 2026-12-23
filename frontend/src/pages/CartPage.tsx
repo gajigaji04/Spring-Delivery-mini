@@ -6,6 +6,7 @@ import { DEMO_ADDRESS, validateDeliveryRequest } from '../address/orderExtras';
 import { normalizeAddress, validateAddress, type AddressErrors, type AddressInput } from '../address/validateAddress';
 import { useCart } from '../cart/CartContext';
 import { checkCartMenus } from '../cart/cartValidation';
+import { placeOrder } from '../cart/orderKey';
 import { AddressFields } from '../components/AddressFields';
 import { DeliveryRequestField } from '../components/DeliveryRequestField';
 import { IconInfo } from '../components/Icons';
@@ -54,10 +55,12 @@ export default function CartPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const order = await orderApi.create(
-        cart.lines.map((l) => ({ menuId: l.menu.id, quantity: l.quantity })),
-        normalizeAddress(target),
-        deliveryRequest.trim(),
+      const items = cart.lines.map((l) => ({ menuId: l.menu.id, quantity: l.quantity }));
+      const destination = normalizeAddress(target);
+      const note = deliveryRequest.trim();
+      // 응답을 못 받고 다시 눌러도 같은 키 → 이미 만들어진 주문으로 이동
+      const order = await placeOrder([items, destination, note], (key) =>
+        orderApi.create(items, destination, note, key),
       );
       cart.clear();
       // 주문 생성 후 결제는 주문 상세에서 (주문요청 → 결제 → 결제완료)

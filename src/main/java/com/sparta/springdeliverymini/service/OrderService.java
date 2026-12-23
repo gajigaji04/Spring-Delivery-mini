@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import com.sparta.springdeliverymini.dto.OrderCreateRequest;
 import com.sparta.springdeliverymini.dto.OrderDetailResponse;
 import com.sparta.springdeliverymini.dto.OrderItemRequest;
+import com.sparta.springdeliverymini.dto.OrderRejectReasonResponse;
 import com.sparta.springdeliverymini.dto.OrderResponse;
 import com.sparta.springdeliverymini.dto.KeysetQuery;
 import com.sparta.springdeliverymini.dto.PageQuery;
@@ -13,7 +14,9 @@ import com.sparta.springdeliverymini.event.OutboxEventRecorder;
 import com.sparta.springdeliverymini.exception.ApiException;
 import com.sparta.springdeliverymini.exception.ErrorCode;
 import com.sparta.springdeliverymini.exception.InvalidOrderStatusException;
+import com.sparta.springdeliverymini.exception.InvalidRejectReasonException;
 import com.sparta.springdeliverymini.repository.MenuRepository;
+import com.sparta.springdeliverymini.repository.OrderRejectReasonRepository;
 import com.sparta.springdeliverymini.repository.OrderRepository;
 import com.sparta.springdeliverymini.repository.PaymentRepository;
 import com.sparta.springdeliverymini.repository.UserRepository;
@@ -30,7 +33,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -38,6 +43,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 @RequiredArgsConstructor // final 필드를 받는 생성자 자동 생성 (생성자 주입)
 public class OrderService {
+
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     private final OrderRepository orderRepository;
     private final MenuRepository menuRepository;
@@ -47,6 +54,7 @@ public class OrderService {
     private final Clock clock; // 배달완료·결제 취소 시각 기준 (config.TimeConfig, Asia/Seoul)
     private final OutboxEventRecorder outboxEventRecorder; // 배달완료 이벤트 (#42)
     private final PgCancelService pgCancelService; // 토스 결제 취소 요청 (V20)
+    private final OrderRejectReasonRepository rejectReasonRepository; // 거절 사유 공통코드 (V27)
 
     // 주문 목록 조회 — 페이지 단위, id 오름차순 (#40)
     public Slice<OrderResponse> getOrders(String username, PageQuery pageQuery) {
@@ -157,13 +165,40 @@ public class OrderService {
                 .map(OrderResponse::from);
     }
 
+    // replayed: 새로 만들지 않고 같은 키로 이미 만든 주문을 돌려줬는지 (응답 헤더 Idempotent-Replayed)
+    public record CreatedOrder(OrderResponse order, boolean replayed) {
+    }
+
     @Transactional
     public OrderResponse createOrder(OrderCreateRequest request, String username) {
+        return createOrder(request, username, null).order();
+    }
+
+    // idempotencyKey(선택, V28): 같은 회원이 같은 키로 다시 보내면 주문을 새로 만들지 않고 이미 만든 주문을 돌려줌
+    @Transactional
+    public CreatedOrder createOrder(OrderCreateRequest request, String username, String idempotencyKey) {
 
         // 1. 주문자는 요청 본문이 아니라 토큰의 아이디로 찾음
         // 토큰은 유효하지만 그 사이 회원이 삭제된 경우 → 401
         User customer = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+
+        // 같은 키의 주문이 이미 있으면 그 주문의 "현재" 상태를 돌려줌 (그 사이 결제·취소됐을 수 있음)
+        // 메뉴 확인보다 먼저: 주문한 뒤 메뉴가 삭제돼도 재시도는 이미 만든 주문을 받아야 함
+        String requestHash = null;
+        if (idempotencyKey != null) {
+            requireValidKey(idempotencyKey);
+            requestHash = OrderRequestHash.of(request);
+            orderRepository.lockRequest("order:" + customer.getId() + ":" + idempotencyKey);
+            Optional<Order> existing = orderRepository.findByUserIdAndIdempotencyKey(customer.getId(), idempotencyKey);
+            if (existing.isPresent()) {
+                if (!existing.get().getRequestHash().equals(requestHash)) {
+                    throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                            "같은 Idempotency-Key로 다른 주문을 보낼 수 없습니다.");
+                }
+                return new CreatedOrder(OrderResponse.from(existing.get()), true);
+            }
+        }
 
         // 2. 같은 메뉴가 여러 항목으로 나뉘어 오면 → 400 (수량으로 합쳐서 요청)
         List<Long> menuIds = request.items().stream().map(OrderItemRequest::menuId).toList();
@@ -203,7 +238,18 @@ public class OrderService {
             throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.ORDER_AMOUNT_TOO_LARGE, "주문 금액이 너무 큽니다. 수량을 줄여주세요.");
         }
 
-        return OrderResponse.from(orderRepository.save(order));
+        if (idempotencyKey != null) {
+            order.identifyRequest(idempotencyKey, requestHash);
+        }
+        return new CreatedOrder(OrderResponse.from(orderRepository.save(order)), false);
+    }
+
+    // 결제의 Idempotency-Key와 같은 형식 (PaymentIdempotencyService)
+    private static void requireValidKey(String idempotencyKey) {
+        if (!IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_IDEMPOTENCY_KEY,
+                    "Idempotency-Key는 영문·숫자·'-'·'_'로 1~64자여야 합니다.");
+        }
     }
 
     @Transactional
@@ -258,21 +304,57 @@ public class OrderService {
         // 배달 전이라 정산 대상이 된 적이 없으므로 정산에는 영향 없음
         // 실패하면 트랜잭션 전체가 롤백되므로 주문 취소도 함께 취소됨
         if (paid) {
-            Payment payment = paymentRepository.findByOrderId(order.getId())
-                    .orElseThrow(() -> new IllegalStateException("결제완료 주문에 결제 내역이 없습니다: " + order.getId()));
-            PaymentStatus before = payment.getStatus();
-            payment.cancel(LocalDateTime.now(clock));
-            // 결제 취소 상태 변경 로그 — 식별자·금액·상태만 기록 (회원 아이디 등 개인정보는 남기지 않음)
-            log.info("결제 취소 paymentId={}, orderId={}, amount={}, status={}->{}",
-                    payment.getId(), order.getId(), payment.getAmount(), before, payment.getStatus());
-
-            // 7. 토스를 거친 결제면 토스 결제 취소도 요청 (V20)
-            // 토스 호출은 커밋 후 (PgCancelProcessor) — 주문 행 잠금을 쥔 채 외부 응답을 기다리지 않고,
-            // 커밋이 실패했는데 돈만 돌려주는 일이 없도록. 실패·시간 초과는 백오프로 재시도
-            if (payment.isGatewayPayment()) {
-                pgCancelService.requestCancel(payment, "고객 주문 취소");
-            }
+            Payment payment = cancelPayment(order, "고객 주문 취소");
+            // 사장님 화면에 수락 대기로 남아 있던 주문 → 취소를 알림 (V31)
+            // 결제 전 취소는 사장님이 처리할 주문이 아니었으므로 알리지 않음
+            outboxEventRecorder.orderCancelled(payment);
         }
+    }
+
+    // 고를 수 있는 거절 사유 — 관리자가 공통코드에서 숨긴 사유는 빠짐
+    public List<OrderRejectReasonResponse> getRejectReasons() {
+        return rejectReasonRepository.findEnabled();
+    }
+
+    // 사장님 주문 거절 + 결제 전액 취소 (V27) — PAYMENT_COMPLETED → ORDER_CANCELLED
+    @Transactional
+    public void rejectOrder(Long id, String username, String reasonCode, String detail) {
+        // 1. 본인 매장 주문을 행 잠금으로 조회 → 고객 취소·다른 화면의 수락과 동시에 들어와도 하나만 성공
+        Order order = lockOwnedOrder(id, username);
+
+        // 2. 사유는 요청에 적힌 이름이 아니라 DB의 공통코드에서 읽음 → 숨긴 사유·없는 사유면 400
+        OrderRejectReasonResponse reason = rejectReasonRepository.findEnabled().stream()
+                .filter(r -> r.code().equals(reasonCode))
+                .findFirst()
+                .orElseThrow(() -> new InvalidRejectReasonException("선택할 수 없는 거절 사유입니다. 사유 목록을 다시 확인해주세요."));
+
+        // 3. 거절 — 수락 대기가 아니면 Order가 예외 → 409
+        order.reject(new OrderRejection(reason.code(), reason.name(), detail, LocalDateTime.now(clock)));
+
+        // 4. 결제 전액 취소 + 고객 알림 이벤트 — 하나라도 실패하면 거절까지 함께 롤백
+        // PG에 보내는 사유에는 사장님이 쓴 설명을 넣지 않음 (자유 입력을 외부로 보내지 않도록)
+        Payment payment = cancelPayment(order, "매장 주문 거절");
+        outboxEventRecorder.orderRejected(payment);
+    }
+
+    // 배달 전 주문의 결제 전액 취소 — 고객 취소·매장 거절 공통
+    // 정산 대상이 된 적이 없으므로 정산에는 영향 없음
+    private Payment cancelPayment(Order order, String pgReason) {
+        Payment payment = paymentRepository.findByOrderId(order.getId())
+                .orElseThrow(() -> new IllegalStateException("결제완료 주문에 결제 내역이 없습니다: " + order.getId()));
+        PaymentStatus before = payment.getStatus();
+        payment.cancel(LocalDateTime.now(clock));
+        // 결제 취소 상태 변경 로그 — 식별자·금액·상태만 기록 (회원 아이디 등 개인정보는 남기지 않음)
+        log.info("결제 취소 paymentId={}, orderId={}, amount={}, status={}->{}, reason={}",
+                payment.getId(), order.getId(), payment.getAmount(), before, payment.getStatus(), pgReason);
+
+        // 토스를 거친 결제면 토스 결제 취소도 요청 (V20)
+        // 토스 호출은 커밋 후 (PgCancelProcessor) — 주문 행 잠금을 쥔 채 외부 응답을 기다리지 않고,
+        // 커밋이 실패했는데 돈만 돌려주는 일이 없도록. 실패·시간 초과는 백오프로 재시도
+        if (payment.isGatewayPayment()) {
+            pgCancelService.requestCancel(payment, pgReason);
+        }
+        return payment;
     }
 
     @Transactional
@@ -281,6 +363,27 @@ public class OrderService {
             String username,
             OrderStatus newStatus
     ) {
+        // 1. 본인 매장 주문을 행 잠금으로 조회
+        Order order = lockOwnedOrder(id, username);
+
+        // 2. 요청한 상태에 맞는 전이 실행
+        // 현재 상태에서 허용되는지는 Order가 확인 (예: 결제 전 주문 수락, 배달완료 주문 변경 → 409)
+        switch (newStatus) {
+            case ORDER_ACCEPTED -> order.accept();         // PAYMENT_COMPLETED → ORDER_ACCEPTED
+            case COOKING -> order.startCooking();          // ORDER_ACCEPTED → COOKING
+            case DELIVERING -> order.startDelivery();      // COOKING → DELIVERING
+            case DELIVERY_COMPLETED -> {
+                order.complete(LocalDateTime.now(clock)); // DELIVERING → DELIVERY_COMPLETED, 배달완료 시각 기록
+                // 배달완료 이벤트를 같은 트랜잭션에 저장 (Transactional Outbox, #42) — 상태 전이가 성공한 뒤에만
+                outboxEventRecorder.deliveryCompleted(order);
+            }
+            // OWNER가 요청할 수 없는 상태(주문요청·주문취소·결제완료) → 409
+            default -> throw new InvalidOrderStatusException("허용되지 않는 주문 상태 변경입니다.");
+        }
+    }
+
+    // OWNER 본인 매장의 주문을 행 잠금으로 조회 — 수락·배달완료·거절 공통
+    private Order lockOwnedOrder(Long id, String username) {
         // 1. 현재 로그인한 사용자 조회
         // 토큰은 유효하지만 그 사이 회원이 삭제된 경우 → 401
         User currentUser = userRepository.findByUsername(username)
@@ -319,18 +422,6 @@ public class OrderService {
                     "본인 매장에 들어온 주문만 처리할 수 있습니다."
             );
         }
-
-        // 5. 요청한 상태에 맞는 전이 실행
-        // 현재 상태에서 허용되는지는 Order가 확인 (예: 결제 전 주문 수락, 배달완료 주문 변경 → 409)
-        switch (newStatus) {
-            case ORDER_ACCEPTED -> order.accept();         // PAYMENT_COMPLETED → ORDER_ACCEPTED
-            case DELIVERY_COMPLETED -> {
-                order.complete(LocalDateTime.now(clock)); // ORDER_ACCEPTED → DELIVERY_COMPLETED, 배달완료 시각 기록
-                // 배달완료 이벤트를 같은 트랜잭션에 저장 (Transactional Outbox, #42) — 상태 전이가 성공한 뒤에만
-                outboxEventRecorder.deliveryCompleted(order);
-            }
-            // OWNER가 요청할 수 없는 상태(주문요청·주문취소·결제완료) → 409
-            default -> throw new InvalidOrderStatusException("허용되지 않는 주문 상태 변경입니다.");
-        }
+        return order;
     }
 }

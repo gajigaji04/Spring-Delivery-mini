@@ -82,6 +82,16 @@ export const IconPulse = (p: P) => (
     <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />
   </Stroke>
 );
+export const IconChart = (p: P) => (
+  <Stroke {...p}>
+    <path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" />
+  </Stroke>
+);
+export const IconList = (p: P) => (
+  <Stroke {...p}>
+    <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
+  </Stroke>
+);
 export const IconRefresh = (p: P) => (
   <Stroke {...p}>
     <path d="M20 11a8 8 0 1 0-2.3 5.7" />

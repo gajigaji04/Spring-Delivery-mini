@@ -32,6 +32,8 @@ export interface RequestOptions {
   auth?: boolean;
   /** login·refresh·logout만 true — Refresh 쿠키는 Path=/api/users라 다른 API에는 필요 없음 */
   withCredentials?: boolean;
+  /** 기본은 BASE_URL. 운영 관리 모듈(backoffice)만 '' — 같은 출처로 보내고 개발 서버·프록시가 전달 */
+  baseUrl?: string;
 }
 
 export interface ApiResponse<T> {
@@ -139,7 +141,7 @@ export async function request<T>(
 
   let res: Response;
   try {
-    res = await fetch(buildUrl(path, query), {
+    res = await fetch(buildUrl(path, query, options.baseUrl), {
       method,
       headers: finalHeaders,
       body: body !== undefined ? JSON.stringify(body) : undefined,

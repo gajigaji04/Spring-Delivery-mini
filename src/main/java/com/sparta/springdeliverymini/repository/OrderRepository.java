@@ -78,4 +78,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     // 전환 뒤에는 고객 API(취소·결제 조회)가 DB 역할 기준 403이 되어 그 주문을 다룰 수 없게 되므로
     // 인덱스 idx_orders_user_id_created_at_id (V25)의 user_id 범위에서 상태만 확인
     boolean existsByUserIdAndStatusIn(Long userId, Collection<OrderStatus> statuses);
+
+    // 같은 키의 주문 생성을 트랜잭션이 끝날 때까지 한 줄로 세움 (V28)
+    // 아직 행이 없어 FOR UPDATE로 잠글 대상이 없고, UNIQUE 위반을 잡아 다시 조회하면
+    //   실패한 영속성 컨텍스트·트랜잭션을 이어서 쓸 수 없음 → 넣기 전에 먼저 줄을 세워 위반이 나지 않게 함
+    // 해시가 우연히 겹쳐도 잠깐 기다릴 뿐 결과는 같음. 대기는 lock_timeout(5초)을 넘으면 503
+    @Query(value = "SELECT CAST(pg_advisory_xact_lock(hashtextextended(:name, 0)) AS text)", nativeQuery = true)
+    String lockRequest(@Param("name") String name);
+
+    @EntityGraph(attributePaths = "store")
+    Optional<Order> findByUserIdAndIdempotencyKey(Long userId, String idempotencyKey);
 }

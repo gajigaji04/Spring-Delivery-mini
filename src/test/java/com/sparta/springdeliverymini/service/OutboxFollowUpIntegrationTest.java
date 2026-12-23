@@ -165,7 +165,7 @@ class OutboxFollowUpIntegrationTest {
 
     private DeliveryEventMessage message(OutboxEventType type) {
         return new DeliveryEventMessage(UUID.randomUUID(), type, 1L, 2L, store.id(),
-                customer.getId(), owner.getId(), PRICE, NOW);
+                customer.getId(), owner.getId(), PRICE, NOW, null);
     }
 
     private Notification notificationOf(User recipient) {

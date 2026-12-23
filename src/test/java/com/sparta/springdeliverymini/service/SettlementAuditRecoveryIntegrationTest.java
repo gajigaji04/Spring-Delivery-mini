@@ -104,6 +104,8 @@ class SettlementAuditRecoveryIntegrationTest {
         paymentService.pay(new PaymentRequest(order.id(), "CARD"), "customer1");
         orderService.statusOrder(order.id(), "owner1", OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(order.id(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(order.id(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(order.id(), "owner1", OrderStatus.DELIVERY_COMPLETED);
     }
 

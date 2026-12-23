@@ -33,6 +33,12 @@
 | `V23__add_user_email_and_password_reset_tokens.sql` | 비밀번호 찾기·변경: `users.email`(NULL 허용, UNIQUE, 소문자 CHECK — 기존 행 변경 없음), `password_reset_tokens`(FK → users, `token_hash` UNIQUE, `(user_id, created_at)` 인덱스), `refresh_tokens.revoke_reason`에 `PASSWORD_CHANGED` 추가, `idx_refresh_tokens_user_active (user_id) WHERE revoked_at IS NULL` |
 | `V24__add_email_verification.sql` | 이메일 인증: `users.email_verified_at`(NULL 허용 — 기존 이메일은 미인증으로 남음, 주소 없이 인증 시각만 있으면 CHECK 위반), `email_verification_tokens`(FK → users, 인증할 `email` 소문자 CHECK, `token_hash` UNIQUE, `(user_id, created_at)` 인덱스) (`EmailVerificationMigrationTest`) |
 | `V25__order_list_newest_first_indexes.sql` | 주문 목록 최신순(#98): `idx_orders_user_id_created_at_id (user_id, created_at, id)`·`idx_orders_store_id_created_at_id (store_id, created_at, id)` 추가, V12의 `idx_orders_user_id_id`·`idx_orders_store_id_id` 제거(앞부분이 같은 역할 — 쓰기마다 갱신하는 인덱스 수 그대로). 데이터 변경 없음 |
+| `V26__add_common_codes.sql` | 공통코드(운영 관리 모듈 `backoffice`): `common_code_groups`·`common_codes`(PK `(group_code, code)`, 코드 형식·정렬 순서 CHECK, 동시 수정 방지 `version`), 첫 그룹 `ORDER_REJECT_REASON` 5건. 기존 테이블 변경 없음, 이 앱에는 엔티티 없음 |
+| `V27__add_order_rejection.sql` | 사장님 주문 거절: `orders`에 `reject_code`·`reject_reason`·`reject_detail`·`rejected_at`(NULL 허용 → 기존 주문은 거절 기록 없음) + `orders_rejection_check`(코드·사유·시각이 함께 있거나 함께 없음, 있으면 `ORDER_CANCELLED`), `outbox_events.event_type`에 `ORDER_REJECTED` 추가 (`OrderRejectionMigrationTest`) |
+| `V28__add_order_idempotency_key.sql` | 주문 생성 중복 방지: `orders`에 `idempotency_key`·`request_hash`(NULL 허용 → 기존 주문은 키 없음) + 함께 있거나 함께 없는 CHECK, `(user_id, idempotency_key)` 부분 UNIQUE 인덱스 |
+| `V29__add_refund_actor_and_store_fee_rate_histories.sql` | 처리자 기록: `payment_refunds.refunded_by`(기존 환불은 NULL — 누가 했는지 알 수 없어 채우지 않음), `store_fee_rate_histories`(매장 수수료율 변경 이력) 생성 |
+| `V30__add_store_description.sql` | `stores.description`(가게 소개, NULL 허용) 추가. 기존 매장은 NULL |
+| `V31__allow_order_cancelled_event.sql` | `outbox_events.event_type` CHECK에 `ORDER_CANCELLED`(고객의 결제완료 주문 취소 → 사장님 알림) 추가. 기존 행은 그대로 |
 | `V18__split_order_delivery_address.sql` | 배송 주소 분리(#77): `orders.zip_code varchar(5)`·`road_address varchar(150)`·`detail_address varchar(100)` 추가(NULL 허용, 기본값 없음 → 기존 행 재작성 없음) + `orders_address_parts_check`(셋 다 NULL이거나, 우편번호 숫자 5자리 + 도로명 있음). 기존 주문은 `delivery_address`만 유지하고 세 컬럼은 NULL(백필 안 함 — 한 줄 주소를 안전하게 나눌 수 없음) |
 
 - **빈 DB**: 애플리케이션 기동 시 V1부터 순서대로 실행
@@ -78,8 +84,20 @@
 | owner_id | bigint | FK → users.id, NOT NULL | 매장 주인(OWNER) |
 | name | varchar(50) | NOT NULL | 매장 이름 |
 | fee_rate | numeric(5,4) | NULL 허용, 0 ~ 1 (CHECK `stores_fee_rate_check`) | 매장별 수수료율 (V10). NULL이면 공통 수수료율(`payment.fee.rate`) 사용. 결제 시점 값이 `payments.fee_rate`에 스냅샷으로 저장됨 |
+| description | varchar(255) | NULL 허용 | 가게 소개 (V30). 고객 매장 화면에 표시, 비우면 NULL |
 | created_at | timestamp | | 생성 시각 (BaseEntity, V4 백필 매장은 NULL) |
 | updated_at | timestamp | | 마지막 수정 시각 (BaseEntity) |
+
+### store_fee_rate_histories — 매장 수수료율 변경 이력 (V29)
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | bigint | PK | |
+| store_id | bigint | NOT NULL, FK → stores.id | 매장 |
+| previous_rate · new_rate | numeric(5,4) | 0 ~ 1, 서로 다른 값 (CHECK) | 이전·새 수수료율. NULL = 공통 수수료율 사용(0%와 다름) |
+| changed_by | bigint | NOT NULL, FK → users.id | 변경한 관리자 |
+| changed_at | timestamp(6) | NOT NULL | 변경 시각 |
+
+> INSERT 전용. V29 이전 변경은 기록이 없음. 인덱스 `(store_id, id)`
 
 ### menus — 메뉴
 | 컬럼 | 타입 | 제약 | 설명 |
@@ -105,10 +123,13 @@
 | road_address | varchar(150) | 우편번호가 있으면 NOT NULL (CHECK) | 도로명 주소 + 참고 항목(동·아파트명) (V18) |
 | detail_address | varchar(100) | | 상세 주소, 선택 (V18) |
 | delivery_request | varchar(100) | | 배달 요청사항, 선택 (V19) — 앞뒤 공백 제거, 비면 NULL |
-| status | varchar(255) | NOT NULL | `ORDER_REQUEST` / `ORDER_CANCELLED` / `PAYMENT_COMPLETED` / `ORDER_ACCEPTED` / `DELIVERY_COMPLETED` |
+| status | varchar(255) | NOT NULL | `ORDER_REQUEST` / `ORDER_CANCELLED` / `PAYMENT_COMPLETED` / `ORDER_ACCEPTED` / `COOKING` / `DELIVERING` / `DELIVERY_COMPLETED`. 값 목록 CHECK는 없음 → 조리·배달 단계 추가에 마이그레이션 없음 |
 | created_at | timestamp | | 주문 시각 (BaseEntity, 이후 변경 불가) |
 | updated_at | timestamp | | 마지막 상태 변경 시각 (BaseEntity) |
 | delivered_at | timestamp(6) | 배달완료 상태일 때만 NOT NULL (CHECK) | 배달완료 시각 — 정산 기간 기준 ([정산 기준](settlement-policy.md)) |
+| reject_code · reject_reason · rejected_at | varchar(50) · varchar(100) · timestamp(6) | 함께 NULL이거나 함께 NOT NULL, 있으면 `ORDER_CANCELLED` (CHECK) | 매장 거절 기록 (V27). `reject_reason`은 거절 당시 공통코드 이름의 복사본. NULL이면 고객 취소이거나 취소되지 않은 주문 |
+| reject_detail | varchar(100) | 거절한 주문만 (CHECK) | 사장님이 덧붙인 설명, 선택 (`ETC`면 애플리케이션이 필수로 받음) |
+| idempotency_key · request_hash | varchar(64) · varchar(64) | 함께 NULL이거나 함께 NOT NULL (CHECK), `(user_id, idempotency_key)` **UNIQUE** (키가 있는 주문만) | 주문 생성 중복 방지 (V28). `request_hash`는 요청 내용의 SHA-256 |
 
 > `delivered_at`을 `updated_at`과 따로 두는 이유: `updated_at`은 이후 다른 값이 바뀌면 움직여 이미 정산한 주문의 기간이 달라질 수 있음
 > `(store_id, delivered_at)` 인덱스로 매장별 정산 기간 조회, `(store_id, status)` 인덱스로 매장별 상태 조회
@@ -250,7 +271,7 @@
 | id | bigint | PK | 발행 순서 기준 |
 | event_id | uuid | NOT NULL, **UNIQUE** | 이벤트 식별자 — Consumer 멱등성 기준 |
 | aggregate_type, aggregate_id | varchar(30), bigint | NOT NULL | 이벤트 대상 (지금은 `ORDER`, 주문 id = Kafka 메시지 키) |
-| event_type | varchar(50) | NOT NULL, `PAYMENT_COMPLETED` / `PAYMENT_REFUNDED` / `DELIVERY_COMPLETED` | 이벤트 종류 |
+| event_type | varchar(50) | NOT NULL, `PAYMENT_COMPLETED` / `PAYMENT_REFUNDED` / `DELIVERY_COMPLETED` / `ORDER_REJECTED`(V27) / `ORDER_CANCELLED`(V31) | 이벤트 종류 |
 | payload | text | NOT NULL | Kafka 메시지 본문(JSON) — 발생 시점 스냅샷 |
 | status | varchar(20) | NOT NULL, `PENDING` / `PUBLISHED` / `FAILED` | 발행 대기 / 발행됨 / 재시도 한도 초과 |
 | attempt_count | integer | NOT NULL, 0 이상 | 발행 실패 횟수 |
@@ -339,6 +360,7 @@
 | fee_amount · settlement_amount | bigint | NOT NULL, ≥ 0, 합 = amount (CHECK) | 함께 취소된 수수료 · 정산에서 차감할 매장 정산액 (`PaymentFee.refundPortion`) |
 | reason | varchar(200) | NOT NULL | 환불 사유 (백필 행은 "전액 환불 (V21 이전 기록)") |
 | refunded_at | timestamp(6) | NOT NULL | 정산 차감 기준 시각 |
+| refunded_by | bigint | FK → users.id, NULL 허용 | 환불한 관리자 (V29). V29 이전 환불만 NULL, 새 환불은 애플리케이션이 항상 채움 |
 | created_at · updated_at | timestamp(6) | | BaseEntity |
 
 > 생성 후 바뀌지 않음. 같은 결제의 합계 ≤ 결제액은 결제 행 잠금 + `payments.refunded_amount` CHECK로 보장
@@ -415,6 +437,21 @@
 
 > 인덱스: `idx_email_verification_tokens_user_created (user_id, created_at)` — 재요청 간격(1분)·대기 주소 조회·무효화
 > 통합 테스트는 `email_verification_tokens`를 users보다 먼저 삭제. 만료 행 정리는 아직 없음(재설정 토큰과 같은 후속)
+
+### common_code_groups · common_codes — 공통코드 (V26)
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| group_code | varchar(50) | 그룹 PK, 코드 PK(1)·FK → common_code_groups | 대문자·숫자·밑줄. 만든 뒤 변경하지 않음 |
+| code | varchar(50) | 코드 PK(2) | 〃 |
+| name | varchar(100) | NOT NULL | 화면에 보이는 이름 |
+| description | varchar(255) | NULL 허용 | 그룹에만 있음 |
+| sort_order | integer | NOT NULL, CHECK `>= 0` | 코드에만 있음. 같으면 코드 순 |
+| enabled | boolean | NOT NULL, 기본 true | 코드에만 있음. 삭제 대신 false |
+| version | integer | NOT NULL, 기본 0 | 수정할 때마다 +1, 다르면 409 |
+| created_at · updated_at | timestamp(6) | NOT NULL | |
+| updated_by | varchar(20) | NULL 허용 | 마지막으로 바꾼 관리자 아이디 (FK 아님, NULL = 마이그레이션) |
+
+> 읽고 쓰는 쪽은 `backoffice`(MyBatis)뿐. 이유·API는 [전자정부프레임워크 도입](egovframe-adoption.md)
 
 ## 결제 연관관계: `@OneToOne` vs `@ManyToOne`
 

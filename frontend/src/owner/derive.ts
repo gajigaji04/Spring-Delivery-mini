@@ -1,4 +1,5 @@
 import type { Order, OrderStatus, Settlement } from '../api/types';
+import { isInProgress } from '../orders/orderFlow';
 
 /*
  * 사장님 화면 계산 — 화면 컴포넌트와 분리한 순수 함수 (테스트 대상: derive.test.ts)
@@ -84,7 +85,7 @@ export function itemsLabel(order: Pick<Order, 'items'>): string {
 
 /** 매출로 치는 주문: 결제됐고 취소되지 않은 것 (결제 전 주문은 매출 아님) */
 export function isSale(status: OrderStatus): boolean {
-  return status === 'PAYMENT_COMPLETED' || status === 'ORDER_ACCEPTED' || status === 'DELIVERY_COMPLETED';
+  return status === 'PAYMENT_COMPLETED' || isInProgress(status) || status === 'DELIVERY_COMPLETED';
 }
 
 export interface TodayStats {
@@ -92,7 +93,8 @@ export interface TodayStats {
   sales: number;
   avgTicket: number | null;
   wait: number;
-  accepted: number;
+  /** 수락한 뒤 배달이 끝나기 전 (조리 대기·조리 중·배달 중) */
+  inProgress: number;
   done: number;
   cancelled: number;
 }
@@ -107,7 +109,7 @@ export function todayStats(orders: Order[], today: string): TodayStats {
     sales: total,
     avgTicket: sales.length ? Math.round(total / sales.length) : null,
     wait: count('PAYMENT_COMPLETED'),
-    accepted: count('ORDER_ACCEPTED'),
+    inProgress: todays.filter((o) => isInProgress(o.status)).length,
     done: count('DELIVERY_COMPLETED'),
     cancelled: count('ORDER_CANCELLED'),
   };

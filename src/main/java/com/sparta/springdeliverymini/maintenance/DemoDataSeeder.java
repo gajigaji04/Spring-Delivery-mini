@@ -171,14 +171,14 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
         List<Menu> menus = menuRepository.findAll();
 
-        // 사장님 화면에 상태별 주문이 보이도록: 배달완료 · 수락(배달 중) · 결제완료(수락 대기) · 주문요청(결제 전)
-        //   → 고객은 결제(주문요청)·취소(결제완료)를, 사장님은 수락(결제완료)·배달완료(수락)를 바로 해 볼 수 있음
+        // 사장님 화면에 상태별 주문이 보이도록: 배달완료 · 조리 중 · 결제완료(수락 대기) · 주문요청(결제 전)
+        //   → 고객은 결제(주문요청)·취소(결제완료)를, 사장님은 수락(결제완료)·배달 출발(조리 중)을 바로 해 볼 수 있음
         //   배달완료 주문은 90분 전 결제 → 50분 전 배달완료 (지금보다 늦은 시각이 생기지 않도록)
         DeliveryAddress address = new DeliveryAddress("06236", "서울 강남구 테헤란로 123", "데모빌딩 4층");
         placeOrder(customer, chicken, address, menus, Map.of("후라이드치킨", 1, "콜라 1.25L", 2),
                 OrderStatus.DELIVERY_COMPLETED, now.minusMinutes(90));
         placeOrder(customer, snack, address, menus, Map.of("떡볶이", 2, "김밥", 1),
-                OrderStatus.ORDER_ACCEPTED, now.minusMinutes(25));
+                OrderStatus.COOKING, now.minusMinutes(25));
         placeOrder(customer, chicken, address, menus, Map.of("양념치킨", 1),
                 OrderStatus.PAYMENT_COMPLETED, now.minusMinutes(5));
         placeOrder(customer, snack, address, menus, Map.of("순대", 1),
@@ -301,6 +301,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "DELETE FROM notifications WHERE order_id IN (" + orders + ")", // FK는 없지만 사라진 주문 알림이 남지 않도록
                 "DELETE FROM orders WHERE id IN (" + orders + ")", // order_items는 ON DELETE CASCADE
                 "DELETE FROM menus WHERE store_id IN (" + stores + ")",
+                "DELETE FROM store_fee_rate_histories WHERE store_id IN (" + stores + ")",
                 "DELETE FROM stores WHERE id IN (" + stores + ")",
                 // 신청자: 비밀번호가 없어 로그인할 수 없으므로 토큰 등은 없음 — 신청 행만 지우면 됨
                 "DELETE FROM owner_applications WHERE user_id IN (" + applicant + ")",
@@ -343,9 +344,12 @@ public class DemoDataSeeder implements ApplicationRunner {
             return;
         }
         order.accept();
-        if (target == OrderStatus.DELIVERY_COMPLETED) {
-            order.complete(at.plusMinutes(40));
+        order.startCooking();
+        if (target == OrderStatus.COOKING) {
+            return;
         }
+        order.startDelivery();
+        order.complete(at.plusMinutes(40)); // 남은 목표는 배달완료뿐
     }
 
     private record MenuSeed(String name, long price, String description) {

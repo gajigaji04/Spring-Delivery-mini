@@ -52,6 +52,13 @@ public class GlobalExceptionHandler {
         return clientError(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_DELIVERY_REQUEST, e.getMessage(), request);
     }
 
+    // 주문 거절 사유 위반 (OrderRejection·OrderService, V27) → 400
+    @ExceptionHandler(InvalidRejectReasonException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidRejectReason(InvalidRejectReasonException e,
+                                                                       HttpServletRequest request) {
+        return clientError(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REJECT_REASON, e.getMessage(), request);
+    }
+
     // 배송 주소 형식 위반 (DeliveryAddress, #77) → 400
     @ExceptionHandler(InvalidAddressException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidAddress(InvalidAddressException e,

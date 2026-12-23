@@ -26,22 +26,36 @@ public class OutboxEventRecorder {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void paymentCompleted(Payment payment) {
-        record(OutboxEventType.PAYMENT_COMPLETED, payment.getOrder(), payment.getId(), payment.getAmount());
+        record(OutboxEventType.PAYMENT_COMPLETED, payment.getOrder(), payment.getId(), payment.getAmount(), null);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     // 환불 1건마다 (V21 부분 환불 포함) — 알림 금액은 이번 환불 금액
     public void paymentRefunded(PaymentRefund refund) {
         Payment payment = refund.getPayment();
-        record(OutboxEventType.PAYMENT_REFUNDED, payment.getOrder(), payment.getId(), refund.getAmount());
+        record(OutboxEventType.PAYMENT_REFUNDED, payment.getOrder(), payment.getId(), refund.getAmount(), null);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void deliveryCompleted(Order order) {
-        record(OutboxEventType.DELIVERY_COMPLETED, order, null, order.getTotalPrice());
+        record(OutboxEventType.DELIVERY_COMPLETED, order, null, order.getTotalPrice(), null);
     }
 
-    private void record(OutboxEventType type, Order order, Long paymentId, long amount) {
+    // 매장 거절 — 거절과 환불을 알림 하나로 알리므로 PAYMENT_REFUNDED는 따로 내지 않음 (V27)
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void orderRejected(Payment payment) {
+        Order order = payment.getOrder();
+        record(OutboxEventType.ORDER_REJECTED, order, payment.getId(), payment.getAmount(),
+                order.getRejection().summary());
+    }
+
+    // 고객의 결제완료 주문 취소 — 거절과 같은 이유로 PAYMENT_REFUNDED는 따로 내지 않음 (V31)
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void orderCancelled(Payment payment) {
+        record(OutboxEventType.ORDER_CANCELLED, payment.getOrder(), payment.getId(), payment.getAmount(), null);
+    }
+
+    private void record(OutboxEventType type, Order order, Long paymentId, long amount, String reason) {
         LocalDateTime now = LocalDateTime.now(clock);
         UUID eventId = UUID.randomUUID();
         DeliveryEventMessage message = new DeliveryEventMessage(
@@ -53,7 +67,8 @@ public class OutboxEventRecorder {
                 order.getUser().getId(),
                 order.getStore().getOwner().getId(),
                 amount,
-                now
+                now,
+                reason
         );
         outboxEventRepository.save(
                 OutboxEvent.pending(eventId, type, order.getId(), objectMapper.writeValueAsString(message), now));

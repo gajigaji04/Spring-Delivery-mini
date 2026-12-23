@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: delivery-backoffice
+  messages:
+    basename: messages
+    encoding: UTF-8
+  datasource:
+    # 기본값을 두지 않음 — 접속 정보가 없으면 기동 실패
+    # 계정은 기존 앱과 다른 전용 계정(delivery_backoffice) — 주문·결제·정산 쓰기를 DB가 막음 (backoffice/db/grants.sql)
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      # 기존 앱과 DB를 함께 쓰므로, 집계가 오래 걸려 주문·결제까지 느려지지 않도록 끊음
+      connection-init-sql: SET statement_timeout = '10s'
+  flyway:
+    # 스키마 변경은 기존 앱만 실행 — Flyway가 클래스패스에 들어와도 여기서는 돌지 않게 함
+    enabled: false
+  autoconfigure:
+    # 로그인은 기존 앱이 처리 — 쓰지 않는 기본 계정이 만들어지고 비밀번호가 로그에 남는 것을 막음
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+jwt:
+  # 기존 앱과 같은 값 (Base64). 기본값 없음 — 없으면 기동 실패
+  secret: ${JWT_SECRET}
+
+demo-data:
+  # 체험 관리자(기존 앱의 demo-data.admin-username과 같은 값) — 조회만 허용 (SecurityConfig)
+  # 데모가 꺼진 환경에서도 적용: 설정을 빠뜨렸을 때 누구나 들어오는 계정에 쓰기가 열리는 것보다 안전함
+  admin-username: demoadmin
+  # 체험 관리자가 볼 수 있는 매장의 주인 (기존 앱의 demo-data.owner-username과 같은 값, auth.DemoScope)
+  owner-username: demoowner
+  # 체험 관리자가 아이디를 볼 수 있는 나머지 데모 회원 (기존 앱의 demo-data.*와 같은 값)
+  customer-username: democustomer
+  applicant-username: demoapplicant
+
+server:
+  # 8080·8090은 다른 프로젝트, 8091은 기존 앱이 사용
+  port: ${BACKOFFICE_PORT:8092}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

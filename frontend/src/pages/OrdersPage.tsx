@@ -4,7 +4,7 @@ import type { Order } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { DelayedSpinner } from '../components/DelayedSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
-import { formatDateTime, Money, orderStatusLabel, StatusBadge } from '../components/format';
+import { formatDateTime, Money, orderLabel, StatusBadge } from '../components/format';
 import { PrefetchLink } from '../components/PrefetchLink';
 import { usePolling } from '../hooks/usePolling';
 import { isAwaitingStoreUpdate, ORDER_POLL_MS } from '../orders/orderLive';
@@ -60,7 +60,7 @@ export default function OrdersPage() {
             <PrefetchLink to={`/orders/${o.id}`} page="orderDetail">
               #{o.id} {o.storeName}
             </PrefetchLink>{' '}
-            <StatusBadge label={orderStatusLabel[o.status]} /> <Money value={o.totalPrice} />
+            <StatusBadge label={orderLabel(o)} /> <Money value={o.totalPrice} />
             <div className="muted">{formatDateTime(o.createdAt)}</div>
           </li>
         ))}

@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom';
+import { BACKOFFICE_ENABLED } from './admin/commonCodes';
 import { RequireRole } from './auth/RequireRole';
 import { Layout } from './components/Layout';
 import { pages } from './routes/pages';
@@ -42,6 +43,16 @@ export function App() {
         <Route path="admin/settlements" element={<RequireRole roles={['ADMIN']}><P.adminSettlements /></RequireRole>} />
         <Route path="admin/outbox" element={<RequireRole roles={['ADMIN']}><P.adminOutbox /></RequireRole>} />
         <Route path="admin/owner-applications" element={<RequireRole roles={['ADMIN']}><P.adminOwnerApplications /></RequireRole>} />
+        {/* 조회·통계·공통코드 — 운영 관리 모듈(backoffice)이 함께 떠 있는 배포에서만 */}
+        {BACKOFFICE_ENABLED && (
+          <Route path="admin/lookup" element={<RequireRole roles={['ADMIN']}><P.adminLookup /></RequireRole>} />
+        )}
+        {BACKOFFICE_ENABLED && (
+          <Route path="admin/statistics" element={<RequireRole roles={['ADMIN']}><P.adminStatistics /></RequireRole>} />
+        )}
+        {BACKOFFICE_ENABLED && (
+          <Route path="admin/codes" element={<RequireRole roles={['ADMIN']}><P.adminCodes /></RequireRole>} />
+        )}
 
         <Route path="*" element={<P.notFound />} />
       </Route>

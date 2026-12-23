@@ -150,7 +150,7 @@ class AdminPaymentServiceTest {
     void 이미_환불된_결제는_409() {
         givenUser("admin", Role.ADMIN);
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(NOW.minusDays(1));
+        payment.refund(NOW.minusDays(1), new User("admin", "pw", Role.ADMIN));
         given(paymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> service.refund(1L, "admin")).isInstanceOf(InvalidPaymentStatusException.class);
@@ -197,7 +197,7 @@ class AdminPaymentServiceTest {
     void 전액_환불된_결제의_부분_환불은_금액과_관계없이_409() {
         givenUser("admin", Role.ADMIN);
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(NOW.minusDays(1));
+        payment.refund(NOW.minusDays(1), new User("admin", "pw", Role.ADMIN));
         given(paymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> service.partialRefund(1L, 100, "추가", "admin"))

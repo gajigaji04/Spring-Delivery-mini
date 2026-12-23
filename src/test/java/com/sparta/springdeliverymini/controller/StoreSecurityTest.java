@@ -3,6 +3,7 @@ package com.sparta.springdeliverymini.controller;
 import com.sparta.springdeliverymini.config.SecurityConfig;
 import com.sparta.springdeliverymini.dto.PageQuery;
 import com.sparta.springdeliverymini.dto.StoreResponse;
+import com.sparta.springdeliverymini.dto.StoreUpdateRequest;
 import com.sparta.springdeliverymini.entity.Role;
 import com.sparta.springdeliverymini.jwt.JwtProvider;
 import com.sparta.springdeliverymini.entity.SettlementStatus;
@@ -25,11 +26,13 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -97,6 +100,33 @@ class StoreSecurityTest {
     }
 
     @Test
+    void 가게_정보_수정은_OWNER만_가능하고_CUSTOMER와_ADMIN은_403_토큰이_없으면_401() throws Exception {
+        String body = "{ \"name\": \"새 이름\", \"description\": \"소개\" }";
+        mockMvc.perform(put("/api/stores/1").header(HttpHeaders.AUTHORIZATION, bearer("owner1", Role.OWNER))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(storeService).updateStore(1L, new StoreUpdateRequest("새 이름", "소개"), "owner1");
+
+        for (Role role : List.of(Role.CUSTOMER, Role.ADMIN)) {
+            mockMvc.perform(put("/api/stores/2").header(HttpHeaders.AUTHORIZATION, bearer("user1", role))
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(put("/api/stores/2").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        verify(storeService, never()).updateStore(eq(2L), any(), any());
+    }
+
+    @Test
+    void 가게_정보의_이름이_비었거나_길이를_넘으면_400() throws Exception {
+        for (String body : List.of("{ \"description\": \"소개\" }", "{ \"name\": \" \" }",
+                "{ \"name\": \"" + "가".repeat(51) + "\" }",
+                "{ \"name\": \"치킨집\", \"description\": \"" + "가".repeat(256) + "\" }")) {
+            mockMvc.perform(put("/api/stores/1").header(HttpHeaders.AUTHORIZATION, bearer("owner1", Role.OWNER))
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        }
+        verify(storeService, never()).updateStore(any(), any(), any());
+    }
+
+    @Test
     void 매장_조회는_토큰_없이_가능하다() throws Exception {
         given(storeService.getStores(any())).willReturn(new SliceImpl<>(List.of()));
 
@@ -109,7 +139,7 @@ class StoreSecurityTest {
         // 본문은 기존과 같은 JSON 배열 → 배열을 읽던 클라이언트가 그대로 동작
         PageQuery firstPage = PageQuery.of(0, 20);
         given(storeService.getStores(firstPage)).willReturn(new SliceImpl<>(
-                List.of(new StoreResponse(1L, "치킨집", 3L, null, null)), firstPage.toPageable(), true));
+                List.of(new StoreResponse(1L, "치킨집", null, 3L, null, null)), firstPage.toPageable(), true));
 
         mockMvc.perform(get("/api/stores"))
                 .andExpect(status().isOk())
