@@ -1,3 +1,4 @@
 /gradlew text eol=lf
+/backoffice/mvnw text eol=lf
 *.bat text eol=crlf
 *.jar binary

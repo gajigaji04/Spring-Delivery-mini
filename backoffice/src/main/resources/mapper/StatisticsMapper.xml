@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 매출 기준 (docs/egovframe-adoption.md 통계)
+       매출 = 결제일(paid_at) 기준 결제액, 취소된 결제(CANCELLED)는 제외
+       환불 = 환불일(refunded_at) 기준 — 원 결제의 날짜로 거슬러 올라가 지난 매출을 바꾸지 않음 -->
+<mapper namespace="com.sparta.deliverybackoffice.statistics.StatisticsMapper">
+
+    <sql id="visibleStores">
+        SELECT s.id
+          FROM stores s
+          JOIN users u ON u.id = s.owner_id
+         WHERE u.username = #{owner}
+    </sql>
+
+    <sql id="visiblePayment">
+        <if test="owner != null">
+           AND EXISTS (SELECT 1
+                         FROM orders o
+                        WHERE o.id = p.order_id
+                          AND o.store_id IN (<include refid="visibleStores"/>))
+        </if>
+    </sql>
+
+    <!-- 별칭을 빼면 안 됨: 이름이 모두 coalesce가 되고, MyBatis가 이름으로 읽어 첫 컬럼 값이 반복해서 들어감 -->
+    <!-- 결제와 환불을 각각 날짜별로 합친 뒤 붙임 — 바로 조인하면 환불이 여러 번인 결제의 금액이 중복으로 더해짐 -->
+    <select id="findDailySales" resultType="com.sparta.deliverybackoffice.statistics.DailySales">
+        WITH sales AS (
+            SELECT p.paid_at::date AS day, COUNT(*) AS cnt, SUM(p.amount) AS amount, SUM(p.fee_amount) AS fee
+              FROM payments p
+             WHERE p.paid_at &gt;= #{from}::date
+               AND p.paid_at &lt; #{until}::date
+               AND p.status &lt;&gt; 'CANCELLED'
+            <include refid="visiblePayment"/>
+             GROUP BY 1
+        ), refunds AS (
+            SELECT r.refunded_at::date AS day, SUM(r.amount) AS amount, SUM(r.fee_amount) AS fee
+              FROM payment_refunds r
+              JOIN payments p ON p.id = r.payment_id
+             WHERE r.refunded_at &gt;= #{from}::date
+               AND r.refunded_at &lt; #{until}::date
+            <include refid="visiblePayment"/>
+             GROUP BY 1
+        )
+        SELECT d.day::date AS sales_date,
+               COALESCE(s.cnt, 0) AS payment_count,
+               COALESCE(s.amount, 0) AS sales_amount,
+               COALESCE(r.amount, 0) AS refund_amount,
+               COALESCE(s.fee, 0) - COALESCE(r.fee, 0) AS net_fee
+          FROM generate_series(#{from}::date, #{until}::date - 1, interval '1 day') AS d(day)
+          LEFT JOIN sales s ON s.day = d.day
+          LEFT JOIN refunds r ON r.day = d.day
+         ORDER BY d.day
+    </select>
+
+    <select id="countOrdersByStatus" resultType="com.sparta.deliverybackoffice.schema.OrderStatusCount">
+        SELECT o.status, COUNT(*) AS count
+          FROM orders o
+         WHERE o.created_at &gt;= #{from}::date
+           AND o.created_at &lt; #{until}::date
+        <if test="owner != null">
+           AND o.store_id IN (<include refid="visibleStores"/>)
+        </if>
+         GROUP BY o.status
+         ORDER BY o.status
+    </select>
+
+    <select id="findTopStores" resultType="com.sparta.deliverybackoffice.statistics.StoreSales">
+        SELECT s.id, s.name, COUNT(*) AS payment_count, SUM(p.amount) AS sales_amount
+          FROM payments p
+          JOIN orders o ON o.id = p.order_id
+          JOIN stores s ON s.id = o.store_id
+         WHERE p.paid_at &gt;= #{from}::date
+           AND p.paid_at &lt; #{until}::date
+           AND p.status &lt;&gt; 'CANCELLED'
+        <if test="owner != null">
+           AND s.id IN (<include refid="visibleStores"/>)
+        </if>
+         GROUP BY s.id, s.name
+         ORDER BY sales_amount DESC, s.id
+         LIMIT #{limit}
+    </select>
+</mapper>

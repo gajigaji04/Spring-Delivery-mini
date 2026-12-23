@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 처리 이력 — 새 이력 테이블을 만들지 않고 이미 있는 기록을 합쳐서 보여 줌
+     공통코드는 마지막 수정자만 남아 넣지 않음 (docs/egovframe-adoption.md) -->
+<mapper namespace="com.sparta.deliverybackoffice.history.HistoryMapper">
+
+    <sql id="usernameList">
+        <foreach collection="usernames" item="name" open="(" separator="," close=")">#{name}</foreach>
+    </sql>
+
+    <sql id="visibleStore">
+        <if test="owner != null">
+           AND s.owner_id IN (SELECT vu.id FROM users vu WHERE vu.username = #{owner})
+        </if>
+    </sql>
+
+    <!-- 데모 매장의 정산을 실제 관리자가 처리했을 수 있음 → 체험 관리자에게는 그 아이디를 보이지 않음 -->
+    <sql id="actor">
+        <choose>
+            <when test="usernames != null">CASE WHEN a.username IN <include refid="usernameList"/> THEN a.username END</when>
+            <otherwise>a.username</otherwise>
+        </choose>
+    </sql>
+
+    <select id="findHistories" resultType="com.sparta.deliverybackoffice.history.HistoryItem">
+        SELECT type, action, target_id, subject, detail, amount, actor, processed_at
+          FROM (
+        <trim prefixOverrides="UNION ALL">
+            <if test="type == null or type.name() == 'SETTLEMENT'">
+                UNION ALL
+                SELECT 'SETTLEMENT' AS type, h.to_status AS action, t.id AS target_id, s.name AS subject,
+                       t.settlement_date::text AS detail, NULL::bigint AS amount,
+                       <include refid="actor"/> AS actor, h.changed_at AS processed_at, h.id AS row_id
+                  FROM settlement_status_histories h
+                  JOIN settlements t ON t.id = h.settlement_id
+                  JOIN stores s ON s.id = t.store_id
+                  JOIN users a ON a.id = h.actor_user_id
+                 WHERE TRUE
+                <include refid="visibleStore"/>
+            </if>
+            <if test="type == null or type.name() == 'OWNER_APPLICATION'">
+                UNION ALL
+                SELECT 'OWNER_APPLICATION' AS type, w.status AS action, w.id AS target_id,
+                       w.business_name || ' (' || applicant.username || ')' AS subject,
+                       w.reject_reason AS detail, NULL::bigint AS amount,
+                       <include refid="actor"/> AS actor, w.decided_at AS processed_at, w.id AS row_id
+                  FROM owner_applications w
+                  JOIN users applicant ON applicant.id = w.user_id
+                  JOIN users a ON a.id = w.decided_by
+                 WHERE w.status IN ('APPROVED', 'REJECTED')
+                <if test="usernames != null">
+                   AND applicant.username IN <include refid="usernameList"/>
+                </if>
+            </if>
+            <if test="type == null or type.name() == 'REFUND'">
+                UNION ALL
+                SELECT 'REFUND' AS type, 'REFUNDED' AS action, o.id AS target_id, s.name AS subject,
+                       r.reason AS detail, r.amount AS amount,
+                       <include refid="actor"/> AS actor, r.refunded_at AS processed_at, r.id AS row_id
+                  FROM payment_refunds r
+                  JOIN payments p ON p.id = r.payment_id
+                  JOIN orders o ON o.id = p.order_id
+                  JOIN stores s ON s.id = o.store_id
+                  LEFT JOIN users a ON a.id = r.refunded_by /* V29 이전 환불은 처리자가 없음 */
+                 WHERE TRUE
+                <include refid="visibleStore"/>
+            </if>
+            <if test="type == null or type.name() == 'FEE_RATE'">
+                UNION ALL
+                SELECT 'FEE_RATE' AS type, 'FEE_RATE_CHANGED' AS action, s.id AS target_id, s.name AS subject,
+                       COALESCE(trim_scale(f.previous_rate * 100) || '%', '공통 수수료율') || ' → '
+                           || COALESCE(trim_scale(f.new_rate * 100) || '%', '공통 수수료율') AS detail,
+                       NULL::bigint AS amount,
+                       <include refid="actor"/> AS actor, f.changed_at AS processed_at, f.id AS row_id
+                  FROM store_fee_rate_histories f
+                  JOIN stores s ON s.id = f.store_id
+                  JOIN users a ON a.id = f.changed_by
+                 WHERE TRUE
+                <include refid="visibleStore"/>
+            </if>
+        </trim>
+          ) history
+         ORDER BY processed_at DESC, type, row_id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

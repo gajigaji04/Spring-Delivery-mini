@@ -1,0 +1,6 @@
+# 이미지 안에서 새로 빌드하므로 로컬 산출물·비밀값·DB 권한 스크립트는 불필요
+target
+db
+Dockerfile
+.env
+.env.*

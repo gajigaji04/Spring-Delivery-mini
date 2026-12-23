@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sparta.deliverybackoffice.search.SearchMapper">
+
+    <sql id="usernameList">
+        <foreach collection="usernames" item="name" open="(" separator="," close=")">#{name}</foreach>
+    </sql>
+
+    <sql id="visibleStore">
+        <if test="owner != null">
+           AND o.store_id IN (SELECT vs.id FROM stores vs JOIN users vu ON vu.id = vs.owner_id WHERE vu.username = #{owner})
+        </if>
+    </sql>
+
+    <select id="findMembers" resultType="com.sparta.deliverybackoffice.search.SearchResult$Member">
+        SELECT id, username, role, created_at
+          FROM users
+         WHERE username ILIKE #{pattern}
+        <if test="usernames != null">
+           AND username IN <include refid="usernameList"/>
+        </if>
+         ORDER BY username
+         LIMIT #{limit}
+    </select>
+
+    <select id="findStores" resultType="com.sparta.deliverybackoffice.search.SearchResult$StoreItem">
+        SELECT s.id, s.name, u.username AS owner_username, s.created_at
+          FROM stores s
+          JOIN users u ON u.id = s.owner_id
+         WHERE (s.name ILIKE #{pattern} OR u.username ILIKE #{pattern})
+        <if test="owner != null">
+           AND u.username = #{owner}
+        </if>
+         ORDER BY s.name, s.id
+         LIMIT #{limit}
+    </select>
+
+    <!-- 조건을 OR로 묶지 않고 나눠 찾은 뒤 합침 — OR이면 (user_id, created_at, id)·(store_id, created_at, id) 인덱스를
+         정렬까지 쓰지 못해 주문이 쌓일수록 느려짐. 범위 제한은 LIMIT보다 먼저 걸려야 하므로 가지마다 넣음 -->
+    <select id="findOrders" resultType="com.sparta.deliverybackoffice.search.SearchResult$OrderItem">
+        WITH matched AS (
+            (SELECT o.id
+               FROM orders o
+              WHERE o.user_id = (SELECT u.id FROM users u WHERE u.username = #{keyword}
+                                 <if test="usernames != null">AND u.username IN <include refid="usernameList"/></if>)
+              <include refid="visibleStore"/>
+              ORDER BY o.created_at DESC, o.id DESC
+              LIMIT #{limit})
+            UNION
+            (SELECT o.id
+               FROM orders o
+              WHERE o.store_id IN (SELECT s.id FROM stores s WHERE s.name = #{keyword})
+              <include refid="visibleStore"/>
+              ORDER BY o.created_at DESC, o.id DESC
+              LIMIT #{limit})
+            <if test="orderId != null">
+            UNION
+            (SELECT o.id
+               FROM orders o
+              WHERE o.id = #{orderId}
+              <include refid="visibleStore"/>)
+            </if>
+        )
+        SELECT o.id,
+        <choose>
+            <when test="usernames != null">
+               CASE WHEN u.username IN <include refid="usernameList"/> THEN u.username END AS customer_username,
+            </when>
+            <otherwise>
+               u.username AS customer_username,
+            </otherwise>
+        </choose>
+               s.name AS store_name, o.total_price, o.status, p.status AS payment_status, o.created_at
+          FROM matched m
+          JOIN orders o ON o.id = m.id
+          JOIN users u ON u.id = o.user_id
+          JOIN stores s ON s.id = o.store_id
+          LEFT JOIN payments p ON p.order_id = o.id
+         ORDER BY o.created_at DESC, o.id DESC
+         LIMIT #{limit}
+    </select>
+</mapper>
