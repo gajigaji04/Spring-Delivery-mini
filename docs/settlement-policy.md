@@ -29,7 +29,7 @@
 - `DELIVERY_COMPLETED`는 최종 상태라 이후 어떤 전이도 불가 (`Order.validateNotDelivered`) → 한 번 정산 대상이 되면 빠지지 않음
 - `ORDER_CANCELLED`는 주문수락 전에만 가능 → 취소된 주문은 배달완료된 적이 없어 정산 대상이 된 적이 없음 (결제완료 주문을 취소하면 결제는 `CANCELLED`)
 - 배달완료 후 환불(`REFUNDED`)은 판매분에서 빼지 않고, 환불 이후 집계되는 정산에서 따로 차감 ([9장](#9-결제-취소환불과-차기-정산-반영))
-- `PAYMENT_COMPLETED`, `ORDER_ACCEPTED` 상태 결제는 **미확정** → 배달완료되는 날의 정산에 포함
+- `PAYMENT_COMPLETED`, `ORDER_ACCEPTED`, `COOKING`, `DELIVERING` 상태 결제는 **미확정** → 배달완료되는 날의 정산에 포함
 
 ### 배달완료 시각을 따로 저장하는 이유
 
@@ -246,7 +246,8 @@ PENDING(확정 대기) ── confirm(confirmedAt) ──▶ CONFIRMED(확정) �
 |---|---|---|---|
 | 주문요청 (`ORDER_REQUEST`) | 주문만 취소 | CUSTOMER | 없음 |
 | 결제완료 (`PAYMENT_COMPLETED`) | 주문 `ORDER_CANCELLED` + 결제 `CANCELLED` (전액 취소) | CUSTOMER | 없음 (배달 전) |
-| 주문수락 (`ORDER_ACCEPTED`) 이후, 배달 전 | **취소 불가** (409) | - | - |
+| 결제완료, 매장이 거절 (V27) | 주문 `ORDER_CANCELLED` + 거절 기록 + 결제 `CANCELLED` (전액 취소) | OWNER (본인 매장) | 없음 (배달 전) |
+| 주문수락 (`ORDER_ACCEPTED`) 이후, 배달완료 전 (`COOKING`·`DELIVERING` 포함) | **취소 불가** (409) | - | - |
 | 배달완료 (`DELIVERY_COMPLETED`) | 결제 `PARTIALLY_REFUNDED`(부분 환불, V21) / `REFUNDED`(남은 금액 전부), 주문 상태는 그대로 | **ADMIN만** | 환불 1건마다 다음에 집계되는 정산에서 차감 |
 
 - 환불 시 고객 결제액·플랫폼 수수료·매장 정산액을 취소 → **환불 1건**(`payment_refunds`, V21)에 저장된 금액을 그대로 차감
@@ -306,7 +307,7 @@ PENDING(확정 대기) ── confirm(confirmedAt) ──▶ CONFIRMED(확정) �
 | 경합 | 처리 |
 |---|---|
 | 같은 결제 동시 환불 | 결제 행 잠금(`PaymentRepository.findByIdForUpdate`) → 전액 환불은 한 번만 성공(나머지 409), 부분 환불은 누적이 결제액을 넘는 요청만 400 `INVALID_REFUND_AMOUNT` (`PartialRefundIntegrationTest`) |
-| 고객 취소 ↔ 사장님 수락 | 주문 행 잠금(`OrderRepository.findByIdForUpdate`, 결제·취소·상태 변경 공통) → 한쪽만 성공, 주문·결제 상태 일치 |
+| 고객 취소 ↔ 사장님 수락·거절 | 주문 행 잠금(`OrderRepository.findByIdForUpdate`, 결제·취소·거절·상태 변경 공통) → 하나만 성공, 주문·결제 상태 일치 (`OrderRejectIntegrationTest`) |
 | 같은 매장의 여러 날짜 동시 집계 | 매장 행 잠금 + 연결 기록 UNIQUE |
 
 ### 사장님 조회 API와의 관계
@@ -337,6 +338,7 @@ PENDING(확정 대기) ── confirm(confirmedAt) ──▶ CONFIRMED(확정) �
 
 - 조회: 관리자 정산 응답의 `confirmedBy`·`paidBy`, 정산별 전체 이력은 `GET /api/admin/settlements/{id}/histories`
 - 사장님 응답(`OwnerSettlementResponse`)에는 처리자를 넣지 않음 (관리자 계정 정보 비노출)
+- 환불은 처리한 관리자를 환불 행(`payment_refunds.refunded_by`, V29)에 남김. V29 전 환불은 알 수 없어 `NULL`
 - **V11 전에 일어난 전이는 이력이 없음**: 처리자를 알 수 없어 채워 넣지 않음 → 그런 정산은 `confirmedBy`·`paidBy`가 `null` (시각은 기존 `confirmed_at`·`paid_at` 그대로)
 
 ### 집계 실패 기록 — settlement_aggregation_failures (V11)

@@ -38,7 +38,7 @@ Grafana 대시보드의 Outbox·Kafka·알림 행: 결제 후 Kafka 발행·소�
 | 관측성 · 문서 | Spring Boot Actuator · Micrometer Prometheus · Grafana · springdoc-openapi (Swagger UI) |
 | 테스트 | JUnit 5 · Mockito · Awaitility · Testcontainers (PostgreSQL 18 · Redis · Kafka) |
 | 빌드 · 도구 | Gradle · Postman |
-| 프론트엔드 (#70, #76) | React 19 · TypeScript · Vite 7 · React Router 7 · Vitest — 고객·점주·관리자 화면, 점주 실시간 주문 알림(SSE) ([frontend/README.md](frontend/README.md)) |
+| 프론트엔드 (#70, #76) | React 19 · TypeScript · Vite 7 · React Router 7 · Vitest · React Testing Library — 고객·점주·관리자 화면, 점주 실시간 주문 알림(SSE) ([frontend/README.md](frontend/README.md)) |
 
 ## 아키텍처
 
@@ -165,12 +165,15 @@ flowchart LR
 | [Kafka Outbox · 알림 이벤트](docs/kafka-outbox.md) | Transactional Outbox 도입 배경·설계 결정, 구현 중 발견한 문제, 검증 결과, 후속 과제 (#42) |
 | [로컬 확인 가이드](docs/local-verification.md) | Redis·Kafka 동작을 자동 테스트와 로컬 실행으로 확인하는 절차 (멱등성 재전송·장애, Outbox 발행·재발행·DLT, DLT 재처리 CLI, 메트릭), 주문 목록 keyset·prod 프로필·DB 타임아웃 확인 (#54), CORS 확인 (#61), Slack 알림 발송 확인 (#69), 실시간 주문 알림 compose 확인 (#76), 토스 결제·가짜 PG·부분 환불 확인 (#78), 소셜 로그인 (V22), 비밀번호 찾기·변경·이메일 인증·데모 데이터 (#90) |
 | [API 명세](docs/api.md) | API 목록, 주문 상태 흐름, API별 요청·응답·에러 코드, 토스페이먼츠 결제·부분 환불 (#78) |
+| [주문 상태 전이도](docs/order-status.md) | 주문·결제 상태 그림, 전이마다 바뀌는 결제·알림, 동시 요청 결과, 상태 추가 시 고칠 곳 |
 | [ERD](docs/erd.md) | ERD 다이어그램, 테이블 간 관계 |
 | [데이터베이스](docs/database.md) | Flyway 마이그레이션, 테이블 상세·제약조건, 시간대, 결제 연관관계 |
 | [금액 처리 정책](docs/money-policy.md) | 금액 타입, 수수료 계산·반올림, 공통·매장별 수수료율, 부분 환불 수수료 (V21) |
 | [정산 기준](docs/settlement-policy.md) | 정산 기간 기준, 집계·확정·지급, 결제 취소·환불과 이월, 감사 이력과 누락·실패분 재집계 |
 | [성능 개선](docs/performance.md) | 목록 API 페이지네이션·N+1 제거·인덱스 근거(EXPLAIN), k6 부하 테스트 개선 전후 비교, 점주 주문 keyset 페이징(#54), 내 결제 목록·정산 내역 EXPLAIN ANALYZE 실측, 주문·결제 쓰기 경로 부하·멱등성 동시 요청·병목 분석(#68) |
 | [운영 프로필](docs/operations.md) | prod 프로필 설정 근거, Swagger·Actuator 노출 정책, 필수 환경변수 점검, 커넥션 풀·DB 타임아웃, 검증 (#54), CORS 설정 근거 (#61), 무료 배포(Render·Neon·Upstash·Vercel)·데모 데이터·재설정 메일(Brevo) (9장) |
+| [트러블슈팅](docs/troubleshooting.md) | 증상별 원인과 해결 (기동·로그인·결제·알림·체험 배포·개발) |
+| [코드 리뷰 체크리스트](docs/review-checklist.md) | 커밋 전 스스로 확인할 항목 |
 | [질문 · 피드백 요청](docs/review-questions.md) | 과제 리뷰 때 받고 싶은 피드백 |
 
 ## 실행 · 테스트
@@ -193,6 +196,8 @@ flowchart LR
 | `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` | - | 토스페이먼츠 **테스트** 키(`test_ck_`·`test_sk_`, 공식 문서 공개 키). 둘 다 넣거나 둘 다 비움, `live_` 키는 기동 실패. 없으면 모의 결제 — [API 명세](docs/api.md) 토스페이먼츠 결제 |
 | `TOSS_MODE` | - | `real`(기본, 토스 테스트 서버) / `fake`(토스에 접속하지 않는 가짜 PG, 키 불필요, prod 기동 실패) |
 | `APP_PORT` | - | docker-compose에서 호스트에 여는 포트 (기본 8080) |
+| `BACKOFFICE_DB_PASSWORD` | web 프로필 | `docker compose --profile web`의 backoffice 전용 DB 계정 비밀번호 (`DB_PASSWORD`와 다른 값) |
+| `WEB_PORT` | - | 그 프로필에서 화면을 여는 포트 (기본 8088, 127.0.0.1만) |
 | `DB_PORT` | - | docker-compose가 PostgreSQL을 호스트(127.0.0.1)에 여는 포트 (기본 5432) |
 | `DB_POOL_SIZE` · `DB_LOCK_TIMEOUT` · `DB_STATEMENT_TIMEOUT` | - | 커넥션 풀 크기(기본 10), 잠금 대기(기본 5s)·문장 실행(기본 30s) 타임아웃 — [운영 프로필 6장](docs/operations.md) |
 | `GRAFANA_ADMIN_PASSWORD` | monitoring | Grafana admin 비밀번호. `--profile monitoring`에서 필수 (빈 값·`admin`이면 Grafana만 기동 실패) |
@@ -220,6 +225,11 @@ docker compose down          # 종료 (DB 데이터 유지, 삭제하려면 -v)
 docker compose --profile monitoring up --build -d
 #      대시보드: Grafana → Delivery 폴더 → Delivery App (HTTP·DB, Outbox·Kafka, 알림 발송, Redis, 정산 스케줄러), 알림 규칙 상태: http://localhost:9090/alerts
 
+# 1-2) 화면 + 운영 관리 모듈까지 한 주소로 — Nginx (http://localhost:8088, WEB_PORT)
+#      .env에 BACKOFFICE_DB_PASSWORD 필수. 전용 DB 계정(delivery_backoffice) 생성·권한 부여는 자동
+docker compose --profile web up --build -d
+docker compose --profile web down   # 종료할 때도 프로필을 지정해야 화면·backoffice까지 내려감
+
 # 2) 직접 실행 (local) — localhost:5432에 delivery DB, localhost:REDIS_PORT(6380)에 Redis가 있어야 함
 docker compose up -d redis   # 이 프로젝트 전용 Redis (127.0.0.1:6380)
 docker compose up -d kafka   # 이벤트 발행·알림용 Kafka (127.0.0.1:9094) — 없어도 기동되며 이벤트는 쌓였다가 발행
@@ -238,7 +248,7 @@ cd frontend && npm install && npm run dev
 - 운영 배포는 `SPRING_PROFILES_ACTIVE=prod` — 필수 환경변수·노출 정책은 [운영 프로필](docs/operations.md)
 - 헬스체크 `GET /actuator/health`, 메트릭 `GET /actuator/prometheus`(local은 8080, dev는 호스트에 열지 않는 8081 관리 포트)
 - 모든 응답에 `X-Trace-Id` 헤더가 붙고, 같은 값이 서버 로그 각 줄(`[traceId]`)과 에러 응답 `traceId`에 들어감
-- CI: GitHub Actions가 main 대상 PR·push에서 경로별로 실행 — 백엔드(`src/**`·gradle 파일)는 `ci.yml`의 `./gradlew build`(전체 테스트 포함), 프론트엔드(`frontend/**`)는 `frontend.yml`의 `npm ci`·`npm test`·`npm run build`
+- CI: GitHub Actions가 main 대상 PR·push에서 경로별로 실행 — 백엔드(`src/**`·gradle 파일)는 `ci.yml`의 `./gradlew build`(전체 테스트 포함), 프론트엔드(`frontend/**`)는 `frontend.yml`의 `npm ci`·`npm test`·`npm run build`, 운영 관리 모듈(`backoffice/**`·DB 마이그레이션)은 `backoffice.yml`의 `./mvnw package`(전체 테스트 포함). 세 곳 모두 Docker 이미지 빌드도 함께 확인(레지스트리에는 올리지 않음)
 
 ## 후속 개선 사항
 배경과 상세는 [프로젝트 구조](docs/architecture.md)의 Redis·Kafka 장 "후속 개선" 참고

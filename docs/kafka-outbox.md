@@ -30,6 +30,10 @@
 | `PAYMENT_COMPLETED` | `PaymentService.pay` (결제 저장 직후) | 고객·사장님 |
 | `PAYMENT_REFUNDED` | `AdminPaymentService.refund` (환불 전이 직후) | 고객·사장님 |
 | `DELIVERY_COMPLETED` | `OrderService.statusOrder` (배달완료 전이 직후) | 고객 |
+| `ORDER_REJECTED` (V27) | `OrderService.rejectOrder` (결제 취소 직후) | 고객 |
+| `ORDER_CANCELLED` (V31) | `OrderService.cancelOrder` (결제 취소 직후, 결제한 주문만) | 사장님 |
+
+- 새 종류는 이전 버전 서버가 읽지 못함 → 새 버전 배포 뒤 이전 버전으로 되돌리면 남아 있던 메시지는 DLT로 감. 다시 새 버전을 띄운 뒤 재처리
 
 ### 2-2. 발행은 "최소 한 번"일 수밖에 없음
 - Kafka 저장은 성공했지만 `PUBLISHED` 기록 전에 서버가 죽거나 응답이 시간 초과되면 다음 주기에 같은 이벤트가 다시 나감

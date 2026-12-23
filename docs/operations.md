@@ -112,7 +112,7 @@ docker run -p 8080:8080 \
 | 출처 형식 검사 | `scheme://host[:port]`만 허용, 와일드카드(`*`)·경로·끝 슬래시는 바인딩 단계에서 기동 실패 | 와일드카드는 어느 사이트든 사용자의 브라우저로 API를 호출하게 함. 끝 슬래시는 브라우저 `Origin` 헤더와 절대 일치하지 않아 조용히 모두 막히므로 기동 시점에 드러나게 함 |
 | 자격 증명 | `allowCredentials: true` (V15, #61에서는 `false`) | Refresh Token을 HttpOnly 쿠키로 주고받기 위해. API 인증은 여전히 `Authorization` 헤더(JWT)이고 쿠키는 `refresh_token`(`Path=/api/users`) 하나뿐. 허용 출처 목록이 곧 재발급·로그아웃 CSRF 방어의 한 축이 됨 ([프로젝트 구조 · 인증](architecture.md#인증-access--refresh-token-v15)) |
 | 허용 메서드 | `GET, POST, PUT, PATCH, DELETE, OPTIONS` | 컨트롤러에서 쓰는 메서드 전체 (권한은 기존 URL 규칙이 그대로 판단) |
-| 허용 요청 헤더 | `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Trace-Id` | JWT, JSON 본문, 결제 멱등성 키(#41), 클라이언트가 정하는 추적 id(#38). 목록에 없는 헤더는 Preflight 403 |
+| 허용 요청 헤더 | `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Trace-Id` | JWT, JSON 본문, 주문·결제 멱등성 키(#41, V28), 클라이언트가 정하는 추적 id(#38). 목록에 없는 헤더는 Preflight 403 |
 | 노출 응답 헤더 | `X-Has-Next`, `X-Next-After-Id`, `X-Page`, `X-Size`, `X-Trace-Id`, `Idempotent-Replayed` | 브라우저 JS는 기본 헤더 외에는 노출 목록에 있는 것만 읽을 수 있음 (목록 페이징·오류 추적·멱등 재전송 여부) |
 | Preflight 캐시 | `maxAge` 1시간 | 요청마다 OPTIONS가 한 번 더 가지 않도록 |
 | Preflight 인증 | Spring Security `CorsFilter`가 인증·권한 검사 앞에서 처리 → 허용 출처의 Preflight는 토큰 없이 200 | 브라우저는 Preflight에 토큰을 붙이지 않음. `OPTIONS /**`를 permitAll로 열지 않는 이유: CORS가 아닌 OPTIONS까지 인증 없이 컨트롤러 쪽으로 넘기지 않기 위해 |
