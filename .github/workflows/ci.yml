@@ -14,6 +14,7 @@ on:
       - 'gradle/**'
       - 'gradlew'
       - 'Dockerfile'
+      - '.dockerignore'
       - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
@@ -24,6 +25,7 @@ on:
       - 'gradle/**'
       - 'gradlew'
       - 'Dockerfile'
+      - '.dockerignore'
       - '.github/workflows/ci.yml'
 
 permissions:
@@ -54,3 +56,11 @@ jobs:
         with:
           name: test-reports
           path: build/reports/tests/test
+
+  # Dockerfile이 깨지지 않았는지 확인 (jar 빌드와 별개 — 복사 경로·실행 단계는 이미지를 만들어야 드러남)
+  # 레지스트리에는 올리지 않음. 테스트와 나란히 실행해 전체 시간이 늘지 않게 함
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t delivery .

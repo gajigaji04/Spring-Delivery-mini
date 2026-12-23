@@ -1,5 +1,6 @@
 # 애플리케이션 + PostgreSQL + Redis + Kafka 실행: 루트에 .env 작성 후 `docker compose up --build`
 # 모니터링(Prometheus + Grafana)까지 함께 실행: `docker compose --profile monitoring up --build` (.env에 GRAFANA_ADMIN_PASSWORD 필수)
+# 화면 + 운영 관리 모듈까지 한 주소(Nginx, http://localhost:8088)로: `docker compose --profile web up --build` (.env에 BACKOFFICE_DB_PASSWORD 필수)
 # 값은 .env(DB_USERNAME·DB_PASSWORD·JWT_SECRET)에서 읽음 → .env.example 참고
 services:
   db:
@@ -110,8 +111,76 @@ services:
       SOCIAL_FRONTEND_CALLBACK_URL: ${SOCIAL_FRONTEND_CALLBACK_URL:-http://localhost:5173/oauth/callback}
     ports:
       - "${APP_PORT:-8080}:8080"
+    # 마이그레이션까지 끝나야 UP → backoffice-db(권한 부여)가 테이블이 생긴 뒤 실행됨
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
     # Actuator 관리 포트(8081, application-dev.yml)는 ports에 넣지 않음 → 호스트·외부에서 접근 불가,
     # 같은 compose 네트워크의 Prometheus만 app:8081로 수집
+
+  # ---- web 프로필: 화면(Nginx) + 운영 관리 모듈(backoffice). 기본 `docker compose up`에는 포함되지 않음 ----
+
+  # 운영 관리 모듈 전용 DB 계정 준비 — 한 번 실행하고 끝남 (backoffice/db/setup.sql)
+  # postgres 이미지의 초기화 스크립트로 하지 않는 이유: 볼륨이 처음 만들어질 때만 실행되고, 그때는 테이블이 없음
+  backoffice-db:
+    image: postgres:18
+    profiles: ["web"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: delivery
+      PGUSER: ${DB_USERNAME}
+      PGPASSWORD: ${DB_PASSWORD}
+      # Grafana 비밀번호와 같은 이유로 `:?` 대신 아래에서 검사 (기본 up에 영향을 주지 않도록)
+      BACKOFFICE_DB_PASSWORD: ${BACKOFFICE_DB_PASSWORD:-}
+    volumes:
+      - ./backoffice/db:/sql:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$BACKOFFICE_DB_PASSWORD" ]; then
+          echo "BACKOFFICE_DB_PASSWORD를 .env에 지정하세요" >&2
+          exit 1
+        fi
+        exec psql -q -f /sql/setup.sql
+    restart: "no"
+
+  # 호스트에 포트를 열지 않음 — Nginx의 /api/backoffice로만 접근
+  backoffice:
+    build: ./backoffice
+    profiles: ["web"]
+    depends_on:
+      backoffice-db:
+        condition: service_completed_successfully
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/delivery
+      DB_USERNAME: delivery_backoffice
+      DB_PASSWORD: ${BACKOFFICE_DB_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET}   # 기존 앱이 발급한 토큰을 검증하므로 같은 값
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8092/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+  # 화면 제공 + /api 프록시 (frontend/nginx.conf)
+  web:
+    build: ./frontend
+    profiles: ["web"]
+    depends_on:
+      app:
+        condition: service_healthy
+      backoffice:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8088}:80"   # 로컬 PC에서만 접근
 
   # 메트릭 수집 — monitoring 프로필을 지정했을 때만 실행 (기본 `docker compose up`에는 포함되지 않음)
   prometheus:
