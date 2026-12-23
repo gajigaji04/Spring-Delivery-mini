@@ -43,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -112,7 +113,7 @@ class DemoDataSeederIntegrationTest {
         // 오늘 주문 4건 + 지난 3일 × 3건(배달완료)
         assertThat(orderRepository.findAll()).extracting(Order::getStatus)
                 .filteredOn(status -> status != OrderStatus.DELIVERY_COMPLETED)
-                .containsExactlyInAnyOrder(OrderStatus.ORDER_ACCEPTED, OrderStatus.PAYMENT_COMPLETED, OrderStatus.ORDER_REQUEST);
+                .containsExactlyInAnyOrder(OrderStatus.COOKING, OrderStatus.PAYMENT_COMPLETED, OrderStatus.ORDER_REQUEST);
         assertThat(orderRepository.count()).isEqualTo(13);
         // 오늘 결제 = 주문 총액(후라이드+콜라2, 떡볶이2+김밥, 양념), 수수료는 Payment 생성자가 계산
         assertThat(paymentRepository.findAll()).extracting(Payment::getAmount)
@@ -219,6 +220,14 @@ class DemoDataSeederIntegrationTest {
         mockMvc.perform(patch("/api/admin/owner-applications/{id}/approve", applicationId)
                         .header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk());
+
+        // 데모 매장 수수료율 변경 이력(V29)이 매장을 참조해도 초기화할 수 있어야 함
+        Long demoStoreId = storeRepository.findAll().stream()
+                .filter(s -> !s.getId().equals(visitorStore.getId())).findFirst().orElseThrow().getId();
+        mockMvc.perform(put("/api/admin/stores/{id}/fee-rate", demoStoreId).header(HttpHeaders.AUTHORIZATION, bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"feeRate\": 0.03}"))
+                .andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM store_fee_rate_histories", Integer.class)).isOne();
 
         mockMvc.perform(post("/api/admin/demo-data/reset").header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk())

@@ -33,6 +33,7 @@ public enum ErrorCode {
     INVALID_PG_ORDER_ID,         // 토스 주문번호가 이 주문에 발급한 형식이 아님 → 결제를 다시 시작
     PG_PAYMENT_REJECTED,         // 토스가 승인을 거절(카드 거절·결제 시간 만료 등) → 결제창을 다시 열어 결제
     INVALID_REFUND_AMOUNT,       // 부분 환불 금액이 남은 결제 금액을 넘음 (V21)
+    INVALID_REJECT_REASON,       // 고를 수 없는 거절 사유, 기타인데 설명 없음, 설명 형식 위반 (V27)
 
     // 404
     ORDER_NOT_FOUND,
@@ -51,7 +52,7 @@ public enum ErrorCode {
     PAYMENT_IN_PROGRESS,         // 같은 Idempotency-Key 결제가 처리 중 → 잠시 후 같은 키로 재시도
 
     // 422
-    IDEMPOTENCY_KEY_REUSED,      // 같은 Idempotency-Key로 다른 결제 요청 → 새 키로 요청
+    IDEMPOTENCY_KEY_REUSED,      // 같은 Idempotency-Key로 다른 주문·결제 요청 → 새 키로 요청
 
     // 503 — 요청은 반영되지 않음, 같은 Idempotency-Key로 재시도
     PAYMENT_UNAVAILABLE,         // 멱등성 저장소(Redis) 장애

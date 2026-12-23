@@ -70,6 +70,6 @@ class AmountInputRangeTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(NOT_READABLE));
 
-        verify(orderService, never()).createOrder(any(), any());
+        verify(orderService, never()).createOrder(any(), any(), any());
     }
 }

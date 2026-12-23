@@ -153,15 +153,19 @@ public class Payment extends BaseEntity {
 
     // 남은 금액 전부 환불 (배달완료 후) — 기존 전액 환불 API(PATCH .../refund)
     // 부분 환불이 없던 결제면 결제 금액 전부 = 기존 전액 환불과 같은 금액·수수료
-    public PaymentRefund refund(LocalDateTime refundedAt) {
-        return refund(refundableAmount(), "전액 환불", refundedAt);
+    public PaymentRefund refund(LocalDateTime refundedAt, User refundedBy) {
+        return refund(refundableAmount(), "전액 환불", refundedAt, refundedBy);
     }
 
     // 환불 1건 (배달완료 후, V21 부분 환불) — COMPLETED·PARTIALLY_REFUNDED이고 주문이 배달완료일 때만
     // 누적 환불액이 결제 금액에 닿으면 REFUNDED(최종, refundedAt 기록), 아니면 PARTIALLY_REFUNDED
     // 결제 금액·수수료·정산액(원 결제 기록)은 바꾸지 않음 → 환불분은 반환하는 PaymentRefund에 따로 남음
     // 호출하는 쪽(AdminPaymentService)이 결제 행을 잠근 뒤 부름 → 동시 환불이 남은 금액을 넘지 않음
-    public PaymentRefund refund(long refundAmount, String reason, LocalDateTime refundedAt) {
+    public PaymentRefund refund(long refundAmount, String reason, LocalDateTime refundedAt, User refundedBy) {
+        // 상태를 바꾸기 전에 확인 (누가 환불했는지 모르는 환불은 만들지 않음, V29)
+        if (refundedBy == null) {
+            throw new IllegalArgumentException("환불을 처리한 관리자가 필요합니다.");
+        }
         if (refundedAt == null) {
             throw new IllegalArgumentException("환불 시각이 필요합니다.");
         }
@@ -186,7 +190,7 @@ public class Payment extends BaseEntity {
             this.status = PaymentStatus.PARTIALLY_REFUNDED;
         }
         return new PaymentRefund(this, refundAmount, portion.feeAmount(), portion.settlementAmount(), reason,
-                refundedAt);
+                refundedAt, refundedBy);
     }
 
     // 아직 환불하지 않은 금액

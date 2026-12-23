@@ -8,6 +8,7 @@ import com.sparta.springdeliverymini.dto.PageQuery;
 import com.sparta.springdeliverymini.dto.StoreCreateRequest;
 import com.sparta.springdeliverymini.dto.StoreResponse;
 import com.sparta.springdeliverymini.dto.StoreSettlementResponse;
+import com.sparta.springdeliverymini.dto.StoreUpdateRequest;
 import com.sparta.springdeliverymini.entity.SettlementStatus;
 import com.sparta.springdeliverymini.service.OrderService;
 import com.sparta.springdeliverymini.service.OwnerSettlementService;
@@ -43,6 +44,15 @@ public class StoreController {
 
         // 매장 생성 성공 시 201 Created와 생성된 매장 정보 반환
         return ResponseEntity.status(HttpStatus.CREATED).body(store);
+    }
+
+    // 가게 정보 수정 (V30) — OWNER만(SecurityConfig), 본인 매장인지는 Service에서 확인 (다른 매장 → 403)
+    @PutMapping("/{id}")
+    public StoreResponse updateStore(
+            @PathVariable Long id,
+            @Valid @RequestBody StoreUpdateRequest request,
+            Authentication authentication) {
+        return storeService.updateStore(id, request, authentication.getName());
     }
 
     // 매장 목록 (로그인 없이 조회 가능)

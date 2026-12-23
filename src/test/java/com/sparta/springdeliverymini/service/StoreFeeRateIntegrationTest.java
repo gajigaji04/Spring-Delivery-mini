@@ -47,6 +47,7 @@ class StoreFeeRateIntegrationTest {
 
     @Autowired private UserRepository userRepository;
     @Autowired private StoreRepository storeRepository;
+    @Autowired private StoreFeeRateHistoryRepository storeFeeRateHistoryRepository;
     @Autowired private MenuRepository menuRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private PaymentRepository paymentRepository;
@@ -83,6 +84,7 @@ class StoreFeeRateIntegrationTest {
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
+        storeFeeRateHistoryRepository.deleteAllInBatch(); // 변경 이력(V29)이 stores·users를 참조
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
@@ -99,6 +101,8 @@ class StoreFeeRateIntegrationTest {
     private void deliver(PaymentResponse payment, LocalDateTime deliveredAt) {
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERY_COMPLETED);
     }
 
@@ -276,6 +280,23 @@ class StoreFeeRateIntegrationTest {
         assertThat(cleared.effectiveFeeRate()).isEqualByComparingTo("0.05");
         assertThat(cleared.defaultFeeRateApplied()).isTrue();
         assertPayment(paymentRow(clearedPayment), "0.05", 500, 9500);
+    }
+
+    @Test
+    void 수수료율을_바꿀_때마다_처리자와_이전_값이_남고_값이_그대로면_남지_않는다() {
+        clock.set(nov(5, 12));
+        adminStoreService.clearFeeRate(store.id(), "admin"); // 원래 없음 → 변경 아님
+        changeFeeRate("0.03");
+        changeFeeRate("0.0300");                             // 같은 값
+        changeFeeRate("0");
+        adminStoreService.clearFeeRate(store.id(), "admin");
+
+        assertThat(jdbc.queryForList("SELECT concat_ws('>', coalesce(h.previous_rate::text, '공통'), "
+                + "coalesce(h.new_rate::text, '공통'), u.username) FROM store_fee_rate_histories h "
+                + "JOIN users u ON u.id = h.changed_by ORDER BY h.id", String.class))
+                .containsExactly("공통>0.0300>admin", "0.0300>0.0000>admin", "0.0000>공통>admin");
+        assertThat(jdbc.queryForObject("SELECT max(changed_at) FROM store_fee_rate_histories", LocalDateTime.class))
+                .isEqualTo(nov(5, 12)); // 주입된 Clock 기준
     }
 
     @Test

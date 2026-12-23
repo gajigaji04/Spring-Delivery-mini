@@ -100,6 +100,8 @@ class PartialRefundIntegrationTest {
         PaymentResponse payment = paymentService.pay(new PaymentRequest(order.id(), "CARD"), "customer1");
         orderService.statusOrder(order.id(), "owner1", OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(order.id(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(order.id(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(order.id(), "owner1", OrderStatus.DELIVERY_COMPLETED);
         return payment.id();
     }
@@ -157,6 +159,10 @@ class PartialRefundIntegrationTest {
         adminPaymentService.refund(paymentId, "admin"); // 남은 3,334원
         aggregate(LocalDate.of(2026, 11, 6));
 
+        // 부분·전액 환불 모두 처리한 관리자가 남음 (V29)
+        Long adminId = userRepository.findByUsername("admin").orElseThrow().getId();
+        assertThat(paymentRefundRepository.findAll()).hasSize(3)
+                .allSatisfy(refund -> assertThat(refund.getRefundedBy().getId()).isEqualTo(adminId));
         Settlement nov6 = settlement(LocalDate.of(2026, 11, 6));
         assertThat(nov6.getRefundCount()).isEqualTo(3);
         assertThat(nov6.getRefundAmount()).isEqualTo(PRICE);

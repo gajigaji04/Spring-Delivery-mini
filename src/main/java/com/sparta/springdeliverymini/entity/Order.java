@@ -78,6 +78,19 @@ public class Order extends BaseEntity {
     // DB에서도 "배달완료 상태 ⇔ delivered_at 있음"을 CHECK 제약으로 강제 (V6)
     private LocalDateTime deliveredAt;
 
+    // 사장님의 거절 기록 (V27) — 거절하지 않은 주문(고객 취소 포함)은 null
+    @Embedded
+    private OrderRejection rejection;
+
+    // 주문 생성 중복 방지 (V28) — 키 없이 만든 주문과 V28 이전 주문은 둘 다 null
+    // (user_id, idempotency_key) UNIQUE가 최종 근거. 생성 때 한 번 정하고 바꾸지 않음
+    @Column(length = 64, updatable = false)
+    private String idempotencyKey;
+
+    // 요청 내용의 SHA-256 — 같은 키로 다른 주문이 오면 422
+    @Column(length = 64, updatable = false)
+    private String requestHash;
+
     public static final int DELIVERY_REQUEST_MAX = 100;
     private static final Pattern CONTROL_CHARS = Pattern.compile("\\p{Cntrl}");
 
@@ -123,6 +136,18 @@ public class Order extends BaseEntity {
             throw new InvalidDeliveryRequestException("배달 요청사항에 줄바꿈 등 사용할 수 없는 문자가 있습니다.");
         }
         return trimmed;
+    }
+
+    // 저장 전에 한 번만 — 어떤 요청으로 만든 주문인지 기록
+    public void identifyRequest(String idempotencyKey, String requestHash) {
+        if (id != null || this.idempotencyKey != null) {
+            throw new IllegalStateException("요청 키는 주문을 저장하기 전에 한 번만 정할 수 있습니다.");
+        }
+        if (idempotencyKey == null || requestHash == null) {
+            throw new IllegalArgumentException("요청 키와 요청 해시가 모두 필요합니다.");
+        }
+        this.idempotencyKey = idempotencyKey;
+        this.requestHash = requestHash;
     }
 
     // 주문 항목 추가 + 총액 갱신
@@ -173,7 +198,7 @@ public class Order extends BaseEntity {
     // (권한·본인 확인은 Service 책임)
 
     // 주문 취소: ORDER_REQUEST / PAYMENT_COMPLETED → ORDER_CANCELLED
-    // 주문수락(ORDER_ACCEPTED) 이후는 매장이 조리를 시작했으므로 취소 불가
+    // 주문수락(ORDER_ACCEPTED) 이후는 매장이 준비를 시작했으므로 취소 불가
     // 결제완료 주문의 결제 취소(Payment.cancel)는 OrderService가 같은 트랜잭션에서 함께 처리
     public void cancel() {
         if (this.status == OrderStatus.ORDER_CANCELLED) {
@@ -200,32 +225,60 @@ public class Order extends BaseEntity {
             throw new InvalidOrderStatusException(ErrorCode.ORDER_ALREADY_CANCELLED, "취소된 주문은 결제할 수 없습니다.");
         }
         if (this.status != OrderStatus.ORDER_REQUEST) {
-            // 결제완료·수락·배달완료 = 이미 결제된 주문
+            // 결제완료·수락·조리 중·배달 중·배달완료 = 이미 결제된 주문
             throw new InvalidOrderStatusException(ErrorCode.ORDER_ALREADY_PAID, "이미 결제된 주문입니다.");
         }
     }
 
     // 주문 수락: PAYMENT_COMPLETED → ORDER_ACCEPTED
     public void accept() {
-        validateNotDelivered();
-        if (this.status != OrderStatus.PAYMENT_COMPLETED) {
-            throw new InvalidOrderStatusException("허용되지 않는 주문 상태 변경입니다.");
-        }
-        this.status = OrderStatus.ORDER_ACCEPTED;
+        advance(OrderStatus.PAYMENT_COMPLETED, OrderStatus.ORDER_ACCEPTED);
     }
 
-    // 배달 완료: ORDER_ACCEPTED → DELIVERY_COMPLETED
-    // 단계 건너뛰기(결제완료 → 배달완료) 불가
-    // deliveredAt은 호출하는 쪽(OrderService)이 Clock 기준 현재 시각을 넘김 (Payment.paidAt과 같은 방식)
-    public void complete(LocalDateTime deliveredAt) {
+    // 조리 시작: ORDER_ACCEPTED → COOKING
+    public void startCooking() {
+        advance(OrderStatus.ORDER_ACCEPTED, OrderStatus.COOKING);
+    }
+
+    // 배달 출발: COOKING → DELIVERING
+    public void startDelivery() {
+        advance(OrderStatus.COOKING, OrderStatus.DELIVERING);
+    }
+
+    // 매장이 처리하는 단계는 바로 앞 단계에서만 넘어감 (건너뛰기·되돌리기 불가)
+    private void advance(OrderStatus from, OrderStatus to) {
         validateNotDelivered();
-        if (this.status != OrderStatus.ORDER_ACCEPTED) {
+        if (this.status != from) {
             throw new InvalidOrderStatusException("허용되지 않는 주문 상태 변경입니다.");
         }
+        this.status = to;
+    }
+
+    // 주문 거절 (사장님): PAYMENT_COMPLETED → ORDER_CANCELLED + 거절 기록 (V27)
+    // 수락한 뒤에는 거절할 수 없음, 결제 전 주문은 아직 사장님이 처리할 주문이 아님
+    // 결제 취소(Payment.cancel)는 고객 취소와 같이 OrderService가 같은 트랜잭션에서 함께 처리
+    public void reject(OrderRejection rejection) {
+        if (rejection == null) {
+            throw new IllegalArgumentException("거절 기록이 필요합니다.");
+        }
+        if (this.status == OrderStatus.ORDER_CANCELLED) {
+            throw new InvalidOrderStatusException(ErrorCode.ORDER_ALREADY_CANCELLED, "이미 취소된 주문입니다.");
+        }
+        if (this.status != OrderStatus.PAYMENT_COMPLETED) {
+            throw new InvalidOrderStatusException("수락 대기(결제완료) 상태의 주문만 거절할 수 있습니다.");
+        }
+        this.status = OrderStatus.ORDER_CANCELLED;
+        this.rejection = rejection;
+    }
+
+    // 배달 완료: DELIVERING → DELIVERY_COMPLETED
+    // 단계 건너뛰기(결제완료·수락 → 배달완료) 불가
+    // deliveredAt은 호출하는 쪽(OrderService)이 Clock 기준 현재 시각을 넘김 (Payment.paidAt과 같은 방식)
+    public void complete(LocalDateTime deliveredAt) {
         if (deliveredAt == null) {
             throw new IllegalArgumentException("배달완료 시각이 필요합니다.");
         }
-        this.status = OrderStatus.DELIVERY_COMPLETED;
+        advance(OrderStatus.DELIVERING, OrderStatus.DELIVERY_COMPLETED);
         this.deliveredAt = deliveredAt;
     }
 

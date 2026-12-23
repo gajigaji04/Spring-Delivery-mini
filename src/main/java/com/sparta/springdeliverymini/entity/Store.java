@@ -22,6 +22,9 @@ public class Store extends BaseEntity {
     @Column(nullable = false, length = 50)
     private String name;
 
+    // 가게 소개 (V30, 선택) — 고객 매장 화면에 표시. 없으면 null
+    private String description;
+
     // 매장 주인(점주)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_id", nullable = false)
@@ -37,6 +40,13 @@ public class Store extends BaseEntity {
     public Store(String name, User owner) {
         this.name = name;
         this.owner = owner;
+    }
+
+    // 가게 정보 수정 (사장님, V30) — 값 검증은 요청 DTO에서 끝난 상태로 호출됨
+    // 주문·정산은 매장 이름을 복사해 두지 않으므로 지난 주문 화면에도 새 이름이 보임
+    public void updateInfo(String name, String description) {
+        this.name = name.strip();
+        this.description = description == null || description.isBlank() ? null : description.strip();
     }
 
     // 결제에 적용할 수수료율 — 매장 수수료율이 있으면 그 값, 없으면 공통 수수료율

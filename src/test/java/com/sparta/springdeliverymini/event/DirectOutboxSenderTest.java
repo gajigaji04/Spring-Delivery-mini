@@ -54,7 +54,7 @@ class DirectOutboxSenderTest {
 
     private static DeliveryEventMessage message() {
         return new DeliveryEventMessage(UUID.randomUUID(), OutboxEventType.PAYMENT_COMPLETED,
-                1L, 2L, 3L, 4L, 5L, 10000, NOW);
+                1L, 2L, 3L, 4L, 5L, 10000, NOW, null);
     }
 
     @Test

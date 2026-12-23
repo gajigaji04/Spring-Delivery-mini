@@ -350,6 +350,20 @@ class TossPaymentIntegrationTest {
     }
 
     @Test
+    void 사장님이_거절하면_커밋_후_토스_결제를_전액_취소하고_설명은_토스에_보내지_않는다() throws Exception {
+        Order order = paidByToss();
+        given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), anyString(), any(), anyString())).willReturn(canceled("x"));
+
+        orderService.rejectOrder(order.getId(), owner.getUsername(), "SOLD_OUT", "닭이 떨어졌어요");
+
+        assertThat(paymentRepository.findByOrderId(order.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY).getFirst().getStatus())
+                .isEqualTo(PgCancelStatus.DONE);
+        verify(tossPaymentsClient, times(1)).cancel(eq(PAYMENT_KEY), eq("매장 주문 거절"), eq(TOTAL), anyString());
+    }
+
+    @Test
     void 토스_취소가_시간_초과되면_주문_취소는_그대로_성공하고_재시도는_잔액부터_확인해_이미_취소됐으면_다시_보내지_않는다()
             throws Exception {
         Order order = paidByToss();
@@ -419,6 +433,8 @@ class TossPaymentIntegrationTest {
         Order order = paidByToss();
         User admin = userRepository.save(new User("admin1", "encoded-password", Role.ADMIN));
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.ORDER_ACCEPTED);
+        orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.COOKING);
+        orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERING);
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERY_COMPLETED);
         given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), anyString(), any(), anyString())).willReturn(canceled("x"));
         Long paymentId = paymentRepository.findByOrderId(order.getId()).orElseThrow().getId();
@@ -516,6 +532,8 @@ class TossPaymentIntegrationTest {
         Order order = paidByToss();
         userRepository.save(new User("admin1", "encoded-password", Role.ADMIN));
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.ORDER_ACCEPTED);
+        orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.COOKING);
+        orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERING);
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERY_COMPLETED);
         return order;
     }

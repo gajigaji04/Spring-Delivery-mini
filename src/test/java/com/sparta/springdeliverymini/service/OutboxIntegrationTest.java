@@ -145,7 +145,7 @@ class OutboxIntegrationTest {
 
     private DeliveryEventMessage message(OutboxEventType type) {
         return new DeliveryEventMessage(UUID.randomUUID(), type, 1L, 2L, store.id(),
-                customer.getId(), owner.getId(), PRICE, NOW);
+                customer.getId(), owner.getId(), PRICE, NOW, null);
     }
 
     // ===== 원자성 =====
@@ -155,6 +155,8 @@ class OutboxIntegrationTest {
         PaymentResponse payment = pay();
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.ORDER_ACCEPTED);
         clock.set(NOW.plusHours(1));
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERY_COMPLETED);
         clock.set(NOW.plusDays(1));
         adminPaymentService.refund(payment.id(), "admin");

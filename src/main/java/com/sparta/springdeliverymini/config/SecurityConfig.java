@@ -115,6 +115,9 @@ public class SecurityConfig {
                         // 매장 생성은 OWNER만 가능
                         .requestMatchers(HttpMethod.POST, "/api/stores").hasRole("OWNER")
 
+                        // 가게 정보 수정은 OWNER만 가능 (본인 매장 여부는 Service에서 확인)
+                        .requestMatchers(HttpMethod.PUT, "/api/stores/*").hasRole("OWNER")
+
                         // 메뉴 조회는 로그인하지 않아도 가능
                         .requestMatchers(HttpMethod.GET, "/api/menus/**").permitAll()
 
@@ -129,6 +132,10 @@ public class SecurityConfig {
 
                         // 주문 상태 변경(수락/배달완료)은 OWNER만 가능 (CUSTOMER → 403)
                         .requestMatchers(HttpMethod.PATCH, "/api/orders/*/status").hasRole("OWNER")
+
+                        // 주문 거절과 거절 사유 목록은 OWNER만 가능, 본인 매장 주문인지는 Service에서 확인 (V27)
+                        .requestMatchers(HttpMethod.PATCH, "/api/orders/*/reject").hasRole("OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/order-reject-reasons").hasRole("OWNER")
 
                         // 결제는 CUSTOMER만 가능 (OWNER → 403)
                         .requestMatchers(HttpMethod.POST, "/api/payments/**").hasRole("CUSTOMER")
@@ -193,7 +200,7 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(corsProperties.allowedOrigins());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        // 요청 헤더: JWT, JSON 본문, 결제 멱등성 키(#41), 클라이언트가 정하는 추적 id(#38). 목록에 없는 헤더를 보내면 Preflight가 거부됨
+        // 요청 헤더: JWT, JSON 본문, 주문·결제 멱등성 키(#41, V28), 클라이언트가 정하는 추적 id(#38). 목록에 없는 헤더를 보내면 Preflight가 거부됨
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Trace-Id"));
         // 응답 헤더: 브라우저 JS는 기본 헤더 외에는 노출 목록에 있는 것만 읽을 수 있음
         //   목록 페이징(X-Has-Next·X-Page·X-Size, keyset X-Next-After-Id), 오류 추적(X-Trace-Id), 멱등 재전송 여부(Idempotent-Replayed)

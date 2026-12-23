@@ -6,6 +6,7 @@ import com.sparta.springdeliverymini.entity.Role;
 import com.sparta.springdeliverymini.entity.Store;
 import com.sparta.springdeliverymini.entity.User;
 import com.sparta.springdeliverymini.exception.ApiException;
+import com.sparta.springdeliverymini.repository.StoreFeeRateHistoryRepository;
 import com.sparta.springdeliverymini.repository.StoreRepository;
 import com.sparta.springdeliverymini.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +34,7 @@ class AdminStoreServiceTest {
 
     @Mock private StoreRepository storeRepository;
     @Mock private UserRepository userRepository;
+    @Mock private StoreFeeRateHistoryRepository historyRepository;
 
     private AdminStoreService service;
     private Store store;
@@ -39,7 +42,8 @@ class AdminStoreServiceTest {
     @BeforeEach
     void setUp() {
         service = new AdminStoreService(storeRepository, userRepository,
-                new PaymentFeeProperties(new BigDecimal("0.05")), DemoAdminScopes.disabled());
+                new PaymentFeeProperties(new BigDecimal("0.05")), historyRepository, Clock.systemUTC(),
+                DemoAdminScopes.disabled());
         store = new Store("치킨집", new User("owner1", "pw", Role.OWNER));
         ReflectionTestUtils.setField(store, "id", 1L);
     }
@@ -51,7 +55,7 @@ class AdminStoreServiceTest {
     @Test
     void 관리자는_매장_수수료율을_설정할_수_있다() {
         givenUser("admin", Role.ADMIN);
-        given(storeRepository.findById(1L)).willReturn(Optional.of(store));
+        given(storeRepository.findByIdForUpdate(1L)).willReturn(Optional.of(store));
 
         AdminStoreFeeRateResponse response = service.changeFeeRate(1L, new BigDecimal("0.03"), "admin");
 
@@ -66,7 +70,7 @@ class AdminStoreServiceTest {
     void 관리자는_매장_수수료율을_해제할_수_있고_공통_수수료율이_적용된다() {
         store.changeFeeRate(new BigDecimal("0.03"));
         givenUser("admin", Role.ADMIN);
-        given(storeRepository.findById(1L)).willReturn(Optional.of(store));
+        given(storeRepository.findByIdForUpdate(1L)).willReturn(Optional.of(store));
 
         AdminStoreFeeRateResponse response = service.clearFeeRate(1L, "admin");
 
@@ -88,7 +92,7 @@ class AdminStoreServiceTest {
                     .isInstanceOf(ApiException.class)
                     .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
         }
-        verify(storeRepository, never()).findById(anyLong());
+        verify(storeRepository, never()).findByIdForUpdate(anyLong());
     }
 
     @Test
@@ -103,7 +107,7 @@ class AdminStoreServiceTest {
     @Test
     void 매장이_없으면_404() {
         givenUser("admin", Role.ADMIN);
-        given(storeRepository.findById(99L)).willReturn(Optional.empty());
+        given(storeRepository.findByIdForUpdate(99L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.changeFeeRate(99L, new BigDecimal("0.03"), "admin"))
                 .isInstanceOf(ApiException.class)

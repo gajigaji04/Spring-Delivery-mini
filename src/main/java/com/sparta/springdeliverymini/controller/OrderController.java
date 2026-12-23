@@ -4,11 +4,14 @@ import lombok.RequiredArgsConstructor;
 import com.sparta.springdeliverymini.dto.KeysetQuery;
 import com.sparta.springdeliverymini.dto.OrderCreateRequest;
 import com.sparta.springdeliverymini.dto.OrderDetailResponse;
+import com.sparta.springdeliverymini.dto.OrderRejectReasonResponse;
+import com.sparta.springdeliverymini.dto.OrderRejectRequest;
 import com.sparta.springdeliverymini.dto.OrderResponse;
 import com.sparta.springdeliverymini.dto.OrderStatusUpdateRequest;
 import com.sparta.springdeliverymini.dto.PageQuery;
 import com.sparta.springdeliverymini.exception.ApiException;
 import com.sparta.springdeliverymini.service.OrderService;
+import com.sparta.springdeliverymini.service.OrderService.CreatedOrder;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,16 +29,22 @@ public class OrderController {
 
     // COSTOMER만 주문 생성 가능
     // CUSTOMER 권한 확인은 SecurityConfig에서 토큰의 role로 처리 (OWNER → 403)
+    // Idempotency-Key(선택, V28): 같은 키로 다시 보내면 새로 만들지 않고 이미 만든 주문을 201로 돌려줌 (없으면 매번 새 주문)
     @PostMapping("/orders")
     public ResponseEntity<OrderResponse> createOrder(
             @Valid @RequestBody OrderCreateRequest request,
+            @RequestHeader(name = PaymentController.IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             Authentication authentication) {
 
         // 주문자는 토큰에서 꺼낸 아이디로 Service에서 조회
-        OrderResponse order = orderService.createOrder(request, authentication.getName());
+        CreatedOrder created = orderService.createOrder(request, authentication.getName(), idempotencyKey);
 
         // 주문 생성 성공 시 201 Created와 생성된 주문 정보 반환
-        return ResponseEntity.status(HttpStatus.CREATED).body(order);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
+        if (created.replayed()) {
+            response.header(PaymentController.REPLAYED_HEADER, "true");
+        }
+        return response.body(created.order());
     }
 
     // 주문 목록 — 페이지 단위 (?page=0&size=20, size 최대 100), 본문은 배열 그대로이고 페이지 정보는 응답 헤더
@@ -79,6 +88,23 @@ public class OrderController {
     ) {
         orderService.cancelOrder(id, authentication.getName());
 
+        return ResponseEntity.noContent().build();
+    }
+
+    // 고를 수 있는 주문 거절 사유 (사장님 거절 화면용)
+    @GetMapping("/order-reject-reasons")
+    public List<OrderRejectReasonResponse> getRejectReasons() {
+        return orderService.getRejectReasons();
+    }
+
+    // OWNER의 주문 거절 — 수락 대기 주문만, 결제는 전액 자동 취소 (V27)
+    @PatchMapping("/orders/{id}/reject")
+    public ResponseEntity<Void> rejectOrder(
+            @PathVariable Long id,
+            @Valid @RequestBody OrderRejectRequest request,
+            Authentication authentication
+    ) {
+        orderService.rejectOrder(id, authentication.getName(), request.reasonCode(), request.detail());
         return ResponseEntity.noContent().build();
     }
 

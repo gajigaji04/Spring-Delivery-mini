@@ -108,6 +108,8 @@ public class SlackNotificationSender implements NotificationSender {
             case PAYMENT_COMPLETED -> "결제 완료";
             case PAYMENT_REFUNDED -> "환불 완료";
             case DELIVERY_COMPLETED -> "배달 완료";
+            case ORDER_REJECTED -> "주문 거절";
+            case ORDER_CANCELLED -> "주문 취소";
         };
     }
 

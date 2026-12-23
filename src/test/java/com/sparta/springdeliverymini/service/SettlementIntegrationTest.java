@@ -114,6 +114,8 @@ class SettlementIntegrationTest {
         OrderResponse order = paidOrder(store, ownerName, price);
         orderService.statusOrder(order.id(), ownerName, OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(order.id(), ownerName, OrderStatus.COOKING);
+        orderService.statusOrder(order.id(), ownerName, OrderStatus.DELIVERING);
         orderService.statusOrder(order.id(), ownerName, OrderStatus.DELIVERY_COMPLETED);
         return order;
     }

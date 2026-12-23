@@ -3,6 +3,7 @@ package com.sparta.springdeliverymini.service;
 import com.sparta.springdeliverymini.config.DemoDataProperties;
 import com.sparta.springdeliverymini.dto.PageQuery;
 import com.sparta.springdeliverymini.entity.OwnerApplication;
+import com.sparta.springdeliverymini.entity.OrderStatus;
 import com.sparta.springdeliverymini.entity.OwnerApplicationStatus;
 import com.sparta.springdeliverymini.entity.Role;
 import com.sparta.springdeliverymini.entity.User;
@@ -95,6 +96,13 @@ class OwnerApplicationServiceTest {
 
         assertStatus(catchThrowable(() -> service.apply("cus", "치킨집")), HttpStatus.CONFLICT);
         verify(ownerApplicationRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 배달완료와_취소가_아닌_주문은_모두_진행_중으로_본다() {
+        assertThat(OwnerApplicationService.IN_PROGRESS_ORDER_STATUSES).containsExactlyInAnyOrder(
+                OrderStatus.ORDER_REQUEST, OrderStatus.PAYMENT_COMPLETED, OrderStatus.ORDER_ACCEPTED,
+                OrderStatus.COOKING, OrderStatus.DELIVERING);
     }
 
     @Test

@@ -102,6 +102,8 @@ class SettlementAggregationIntegrationTest {
         paymentService.pay(new PaymentRequest(order.id(), "CARD"), "customer1");
         orderService.statusOrder(order.id(), ownerName, OrderStatus.ORDER_ACCEPTED);
         clock.set(deliveredAt);
+        orderService.statusOrder(order.id(), ownerName, OrderStatus.COOKING);
+        orderService.statusOrder(order.id(), ownerName, OrderStatus.DELIVERING);
         orderService.statusOrder(order.id(), ownerName, OrderStatus.DELIVERY_COMPLETED);
     }
 

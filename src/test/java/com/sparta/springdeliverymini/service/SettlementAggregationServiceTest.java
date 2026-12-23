@@ -74,7 +74,7 @@ class SettlementAggregationServiceTest {
         Order order = new Order(new User("customer1", "pw", Role.CUSTOMER), store, TestAddresses.seoul(), OrderStatus.DELIVERY_COMPLETED);
         ReflectionTestUtils.setField(order, "deliveredAt", LocalDateTime.of(2026, 11, 1, 12, 0));
         Payment payment = new Payment(order, amount, new BigDecimal("0.0500"), PaymentMethod.CARD, LocalDateTime.of(2026, 11, 1, 11, 0));
-        return payment.refund(refundedAt);
+        return payment.refund(refundedAt, new User("admin", "pw", Role.ADMIN));
     }
 
     private void givenStore(Long storeId) {

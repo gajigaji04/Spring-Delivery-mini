@@ -75,7 +75,7 @@ class PaymentTest {
     @Test
     void 환불된_결제는_취소할_수_없다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(REFUNDED_AT);
+        payment.refund(REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
         assertThatThrownBy(() -> payment.cancel(REFUNDED_AT.plusMinutes(1)))
                 .isInstanceOf(InvalidPaymentStatusException.class);
@@ -96,7 +96,7 @@ class PaymentTest {
     void 배달완료_주문의_결제를_환불하면_REFUNDED와_환불_시각이_기록된다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
 
-        payment.refund(REFUNDED_AT);
+        payment.refund(REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(payment.getRefundedAt()).isEqualTo(REFUNDED_AT);
@@ -112,7 +112,7 @@ class PaymentTest {
     void 배달완료_전_주문의_결제는_환불할_수_없다(OrderStatus status) {
         Payment payment = payment(status);
 
-        assertThatThrownBy(() -> payment.refund(REFUNDED_AT))
+        assertThatThrownBy(() -> payment.refund(REFUNDED_AT, new User("admin", "pw", Role.ADMIN)))
                 .isInstanceOf(InvalidPaymentStatusException.class);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
         assertThat(payment.getRefundedAt()).isNull();
@@ -121,9 +121,9 @@ class PaymentTest {
     @Test
     void 이미_환불된_결제는_다시_환불할_수_없고_환불_시각도_유지된다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(REFUNDED_AT);
+        payment.refund(REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
-        assertThatThrownBy(() -> payment.refund(REFUNDED_AT.plusDays(1)))
+        assertThatThrownBy(() -> payment.refund(REFUNDED_AT.plusDays(1), new User("admin", "pw", Role.ADMIN)))
                 .isInstanceOf(InvalidPaymentStatusException.class);
         assertThat(payment.getRefundedAt()).isEqualTo(REFUNDED_AT);
     }
@@ -133,7 +133,7 @@ class PaymentTest {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
         payment.cancel(PAID_AT.plusMinutes(5));
 
-        assertThatThrownBy(() -> payment.refund(REFUNDED_AT))
+        assertThatThrownBy(() -> payment.refund(REFUNDED_AT, new User("admin", "pw", Role.ADMIN)))
                 .isInstanceOf(InvalidPaymentStatusException.class);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELLED);
     }
@@ -142,8 +142,8 @@ class PaymentTest {
     void 환불_시각이_없거나_배달완료보다_앞서면_환불할_수_없다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
 
-        assertThatThrownBy(() -> payment.refund(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> payment.refund(DELIVERED_AT.minusSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> payment.refund(null, new User("admin", "pw", Role.ADMIN))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> payment.refund(DELIVERED_AT.minusSeconds(1), new User("admin", "pw", Role.ADMIN))).isInstanceOf(IllegalArgumentException.class);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
     }
 
@@ -153,7 +153,7 @@ class PaymentTest {
     void 일부_금액을_환불하면_PARTIALLY_REFUNDED이고_수수료는_환불액_비율로_취소된다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
 
-        PaymentRefund refund = payment.refund(1000, "콜라 누락", REFUNDED_AT);
+        PaymentRefund refund = payment.refund(1000, "콜라 누락", REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
         assertThat(payment.getRefundedAmount()).isEqualTo(1000);
@@ -172,9 +172,9 @@ class PaymentTest {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
 
         // 건별로 반올림하면 167 + 389 + 345 = 901이 될 수 있지만, 누적 기준 반올림이라 합계가 결제 수수료 900과 같음
-        PaymentRefund first = payment.refund(3333, "1차", REFUNDED_AT);
-        PaymentRefund second = payment.refund(7777, "2차", REFUNDED_AT.plusHours(1));
-        PaymentRefund last = payment.refund(6899, "3차", REFUNDED_AT.plusHours(2));
+        PaymentRefund first = payment.refund(3333, "1차", REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
+        PaymentRefund second = payment.refund(7777, "2차", REFUNDED_AT.plusHours(1), new User("admin", "pw", Role.ADMIN));
+        PaymentRefund last = payment.refund(6899, "3차", REFUNDED_AT.plusHours(2), new User("admin", "pw", Role.ADMIN));
 
         assertThat(first.getFeeAmount() + second.getFeeAmount() + last.getFeeAmount()).isEqualTo(payment.getFeeAmount());
         assertThat(first.getSettlementAmount() + second.getSettlementAmount() + last.getSettlementAmount())
@@ -186,9 +186,9 @@ class PaymentTest {
     @Test
     void 부분_환불_뒤_전액_환불은_남은_금액만_환불한다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(1000, "부분", REFUNDED_AT);
+        payment.refund(1000, "부분", REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
-        PaymentRefund rest = payment.refund(REFUNDED_AT.plusDays(1));
+        PaymentRefund rest = payment.refund(REFUNDED_AT.plusDays(1), new User("admin", "pw", Role.ADMIN));
 
         assertThat(rest.getAmount()).isEqualTo(17009);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
@@ -198,19 +198,19 @@ class PaymentTest {
     @Test
     void 남은_금액을_넘거나_0원인_환불은_할_수_없다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(18000, "부분", REFUNDED_AT);
+        payment.refund(18000, "부분", REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
-        assertThatThrownBy(() -> payment.refund(10, "초과", REFUNDED_AT)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> payment.refund(0, "0원", REFUNDED_AT)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> payment.refund(10, "초과", REFUNDED_AT, new User("admin", "pw", Role.ADMIN))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> payment.refund(0, "0원", REFUNDED_AT, new User("admin", "pw", Role.ADMIN))).isInstanceOf(IllegalArgumentException.class);
         assertThat(payment.getRefundedAmount()).isEqualTo(18000); // 실패한 요청은 반영되지 않음
     }
 
     @Test
     void 전액_환불이_끝난_결제는_부분_환불도_409() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
-        payment.refund(REFUNDED_AT);
+        payment.refund(REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
 
-        assertThatThrownBy(() -> payment.refund(100, "추가", REFUNDED_AT))
+        assertThatThrownBy(() -> payment.refund(100, "추가", REFUNDED_AT, new User("admin", "pw", Role.ADMIN)))
                 .isInstanceOfSatisfying(InvalidPaymentStatusException.class,
                         e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PAYMENT_ALREADY_REFUNDED));
     }

@@ -105,6 +105,8 @@ class PaymentQueryIntegrationTest {
     void 환불된_결제는_결제_직후가_아닌_현재_상태를_돌려준다() throws Exception {
         PaymentResponse payment = pay("customer1");
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.ORDER_ACCEPTED);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.COOKING);
+        orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERING);
         orderService.statusOrder(payment.orderId(), "owner1", OrderStatus.DELIVERY_COMPLETED);
         adminPaymentService.refund(payment.id(), "admin");
 

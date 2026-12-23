@@ -2,6 +2,7 @@ package com.sparta.springdeliverymini.service;
 
 import com.sparta.springdeliverymini.dto.StoreCreateRequest;
 import com.sparta.springdeliverymini.dto.StoreResponse;
+import com.sparta.springdeliverymini.dto.StoreUpdateRequest;
 import com.sparta.springdeliverymini.entity.Role;
 import com.sparta.springdeliverymini.entity.Store;
 import com.sparta.springdeliverymini.entity.User;
@@ -52,6 +53,42 @@ class StoreServiceTest {
         Store store = new Store("치킨집", owner);
         ReflectionTestUtils.setField(store, "id", 10L);
         return store;
+    }
+
+    // ===== 가게 정보 수정 (V30) =====
+
+    @Test
+    void 점주는_이름과_소개를_바꾸고_앞뒤_공백은_지우고_빈_소개는_없음으로_저장한다() {
+        Store store = store();
+        given(userRepository.findByUsername("owner1")).willReturn(Optional.of(owner));
+        given(storeRepository.findByIdForUpdate(10L)).willReturn(Optional.of(store));
+
+        StoreResponse response = storeService.updateStore(10L, new StoreUpdateRequest(" 새 치킨집 ", " 바삭해요 "), "owner1");
+        assertThat(response.name()).isEqualTo("새 치킨집");
+        assertThat(response.description()).isEqualTo("바삭해요");
+
+        for (String empty : new String[]{null, "", "  "}) {
+            assertThat(storeService.updateStore(10L, new StoreUpdateRequest("치킨집", empty), "owner1").description()).isNull();
+        }
+    }
+
+    @Test
+    void 다른_점주의_매장은_403_없는_매장은_404_점주가_아니면_403이고_바뀌지_않는다() {
+        Store store = store();
+        given(userRepository.findByUsername("owner1")).willReturn(Optional.of(owner));
+        given(userRepository.findByUsername("owner2")).willReturn(Optional.of(otherOwner));
+        given(userRepository.findByUsername("customer1")).willReturn(Optional.of(customer));
+        given(storeRepository.findByIdForUpdate(10L)).willReturn(Optional.of(store));
+        given(storeRepository.findByIdForUpdate(99L)).willReturn(Optional.empty());
+        StoreUpdateRequest request = new StoreUpdateRequest("바뀐 이름", null);
+
+        assertThatThrownBy(() -> storeService.updateStore(10L, request, "owner2"))
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> storeService.updateStore(99L, request, "owner1"))
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        assertThatThrownBy(() -> storeService.updateStore(10L, request, "customer1"))
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(store.getName()).isEqualTo("치킨집");
     }
 
     // ===== 매장 생성 =====

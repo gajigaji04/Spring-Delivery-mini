@@ -40,7 +40,7 @@ class SettlementRefundCarryoverTest {
         Order order = new Order(new User("customer1", "pw", Role.CUSTOMER), store, TestAddresses.seoul(), OrderStatus.DELIVERY_COMPLETED);
         ReflectionTestUtils.setField(order, "deliveredAt", LocalDateTime.of(2026, 11, 1, 12, 0));
         Payment payment = new Payment(order, 10000, new BigDecimal("0.05"), PaymentMethod.CARD, LocalDateTime.of(2026, 11, 1, 11, 0));
-        return payment.refund(refundedAt);
+        return payment.refund(refundedAt, new User("admin", "pw", Role.ADMIN));
     }
 
     // ===== 지급액·이월 계산 =====

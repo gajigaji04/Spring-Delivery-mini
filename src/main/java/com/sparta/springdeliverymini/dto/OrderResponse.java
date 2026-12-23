@@ -20,7 +20,8 @@ public record OrderResponse(
         OrderStatus status,
         LocalDateTime createdAt,  // 주문 시각 (BaseEntity)
         LocalDateTime updatedAt,  // 마지막 상태 변경 시각 (BaseEntity)
-        LocalDateTime deliveredAt) { // 배달완료 시각 (배달완료 전에는 null)
+        LocalDateTime deliveredAt, // 배달완료 시각 (배달완료 전에는 null)
+        OrderRejectionResponse rejection) { // 매장이 거절한 주문만 (V27)
 
     public static OrderResponse from(Order order) {
         return new OrderResponse(
@@ -37,7 +38,8 @@ public record OrderResponse(
                 order.getStatus(),
                 order.getCreatedAt(),
                 order.getUpdatedAt(),
-                order.getDeliveredAt()
+                order.getDeliveredAt(),
+                OrderRejectionResponse.from(order.getRejection())
         );
     }
 }

@@ -98,7 +98,7 @@ class DltReprocessIntegrationTest {
 
     private String payload(UUID eventId, OutboxEventType type) throws Exception {
         return objectMapper.writeValueAsString(new DeliveryEventMessage(eventId, type, 1L, null, STORE_ID,
-                CUSTOMER_ID, OWNER_ID, 10000, LocalDateTime.of(2026, 11, 15, 12, 0)));
+                CUSTOMER_ID, OWNER_ID, 10000, LocalDateTime.of(2026, 11, 15, 12, 0), null));
     }
 
     // OutboxPublisher처럼 업무 헤더(eventId·eventType)를 붙여 원래 토픽으로 보냄

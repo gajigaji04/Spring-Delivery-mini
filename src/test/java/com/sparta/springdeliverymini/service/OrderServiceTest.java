@@ -14,6 +14,7 @@ import com.sparta.springdeliverymini.exception.ApiException;
 import com.sparta.springdeliverymini.exception.ErrorCode;
 import com.sparta.springdeliverymini.exception.InvalidOrderStatusException;
 import com.sparta.springdeliverymini.repository.MenuRepository;
+import com.sparta.springdeliverymini.repository.OrderRejectReasonRepository;
 import com.sparta.springdeliverymini.repository.OrderRepository;
 import com.sparta.springdeliverymini.repository.PaymentRepository;
 import com.sparta.springdeliverymini.repository.UserRepository;
@@ -74,6 +75,9 @@ class OrderServiceTest {
     @Mock
     private PgCancelService pgCancelService; // 토스 결제 취소 요청 (V20)
 
+    @Mock
+    private OrderRejectReasonRepository rejectReasonRepository; // 거절 사유 공통코드 (V27)
+
     // 배달완료 시각을 고정해 deliveredAt이 Clock 기준으로 기록되는지 확인
     private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 11, 5, 23, 59, 59);
     private final Clock fixedClock = Clock.fixed(FIXED_NOW.atZone(TimeConfig.ZONE).toInstant(), TimeConfig.ZONE);
@@ -84,7 +88,8 @@ class OrderServiceTest {
     @BeforeEach
     void setUp() {
         orderService = new OrderService(orderRepository, menuRepository, userRepository, storeService,
-                paymentRepository, fixedClock, outboxEventRecorder, pgCancelService);
+                paymentRepository, fixedClock, outboxEventRecorder, pgCancelService,
+                rejectReasonRepository);
     }
 
     private final User customer = user(1L, "customer1", Role.CUSTOMER);
@@ -287,6 +292,7 @@ class OrderServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.ORDER_CANCELLED);
         verify(paymentRepository, never()).findByOrderId(any()); // 결제 전 주문은 결제 조회 안 함
+        verify(outboxEventRecorder, never()).orderCancelled(any());
     }
 
     @Test
@@ -303,6 +309,7 @@ class OrderServiceTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELLED);
         assertThat(payment.getCancelledAt()).isEqualTo(FIXED_NOW); // Clock 기준
         assertThat(payment.getAmount()).isEqualTo(18000); // 금액은 그대로 (전액 취소)
+        verify(outboxEventRecorder).orderCancelled(payment); // 사장님 알림 이벤트 (V31)
     }
 
     @Test
@@ -319,7 +326,7 @@ class OrderServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = OrderStatus.class, names = {"ORDER_ACCEPTED", "DELIVERY_COMPLETED", "ORDER_CANCELLED"})
+    @EnumSource(value = OrderStatus.class, names = {"ORDER_ACCEPTED", "COOKING", "DELIVERING", "DELIVERY_COMPLETED", "ORDER_CANCELLED"})
     void 주문수락_이후나_이미_취소된_주문은_취소할_수_없다(OrderStatus status) {
         Order order = order(status);
         given(userRepository.findByUsername("customer1")).willReturn(Optional.of(customer));
@@ -380,8 +387,23 @@ class OrderServiceTest {
     }
 
     @Test
-    void 수락된_주문을_배달완료한다() {
+    void 수락한_주문은_조리와_배달을_차례로_시작하고_수락에서_바로_배달완료할_수_없다() {
         Order order = order(OrderStatus.ORDER_ACCEPTED);
+        given(userRepository.findByUsername("owner1")).willReturn(Optional.of(owner));
+        given(orderRepository.findByIdForUpdate(10L)).willReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.statusOrder(10L, "owner1", OrderStatus.DELIVERY_COMPLETED))
+                .isInstanceOf(InvalidOrderStatusException.class);
+        orderService.statusOrder(10L, "owner1", OrderStatus.COOKING);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.COOKING);
+        orderService.statusOrder(10L, "owner1", OrderStatus.DELIVERING);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERING);
+        verify(outboxEventRecorder, never()).deliveryCompleted(any());
+    }
+
+    @Test
+    void 배달_중인_주문을_배달완료한다() {
+        Order order = order(OrderStatus.DELIVERING);
         given(userRepository.findByUsername("owner1")).willReturn(Optional.of(owner));
         given(orderRepository.findByIdForUpdate(10L)).willReturn(Optional.of(order));
 

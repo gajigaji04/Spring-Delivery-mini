@@ -80,7 +80,7 @@ class CorsSecurityTest {
         PageQuery firstPage = PageQuery.of(0, 20);
         given(orderService.getOrders("customer1", firstPage)).willReturn(
                 new SliceImpl<>(List.of(new OrderResponse(7L, 1L, "치킨집", List.of(), 10000L, "서울시", null, null, null, null,
-                        OrderStatus.ORDER_REQUEST, null, null, null)), firstPage.toPageable(), true));
+                        OrderStatus.ORDER_REQUEST, null, null, null, null)), firstPage.toPageable(), true));
 
         mockMvc.perform(get("/api/orders")
                         .header(HttpHeaders.ORIGIN, ALLOWED)

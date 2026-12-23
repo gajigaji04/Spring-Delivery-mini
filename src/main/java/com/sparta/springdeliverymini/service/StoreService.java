@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import com.sparta.springdeliverymini.dto.PageQuery;
 import com.sparta.springdeliverymini.dto.StoreCreateRequest;
 import com.sparta.springdeliverymini.dto.StoreResponse;
+import com.sparta.springdeliverymini.dto.StoreUpdateRequest;
 import com.sparta.springdeliverymini.entity.Role;
 import com.sparta.springdeliverymini.entity.Store;
 import com.sparta.springdeliverymini.entity.User;
@@ -14,6 +15,8 @@ import org.springframework.data.domain.Slice;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
@@ -40,6 +43,22 @@ public class StoreService {
         return StoreResponse.from(storeRepository.save(store));
     }
 
+    // 가게 정보 수정 (V30) — 이름·소개. 본인 매장만 (없으면 404, 다른 점주의 매장이면 403)
+    // 행 잠금으로 조회: JPA가 매장 행의 모든 컬럼을 UPDATE하므로, 잠그지 않으면 같은 순간 관리자가 바꾼
+    //   수수료율을 이전 값으로 되돌릴 수 있음 (AdminStoreService도 같은 잠금을 씀)
+    @Transactional
+    public StoreResponse updateStore(Long storeId, StoreUpdateRequest request, String username) {
+        User owner = userRepository.findByUsername(username)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        if (owner.getRole() != Role.OWNER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "OWNER만 가게 정보를 수정할 수 있습니다.");
+        }
+        Store store = requireOwned(storeRepository.findByIdForUpdate(storeId), owner);
+        store.updateInfo(request.name(), request.description());
+        storeRepository.flush(); // updatedAt은 UPDATE할 때 정해짐 → 응답에 새 수정 시각을 담기 위해 먼저 반영
+        return StoreResponse.from(store);
+    }
+
     // 매장 목록 (로그인 없이 조회 가능) — 페이지 단위, id 오름차순 (#40)
     public Slice<StoreResponse> getStores(PageQuery pageQuery) {
         return storeRepository.findAllBy(pageQuery.toPageable())
@@ -54,7 +73,11 @@ public class StoreService {
     // 매장 조회 + 소유권 검증 — 매장 소유권이 필요한 다른 Service(메뉴 등록, 매장별 주문 조회)에서 공통으로 사용
     // 매장이 없으면 404, 다른 점주의 매장이면 403
     public Store getOwnedStore(Long storeId, User user) {
-        Store store = findStore(storeId);
+        return requireOwned(storeRepository.findById(storeId), user);
+    }
+
+    private static Store requireOwned(Optional<Store> found, User user) {
+        Store store = found.orElseThrow(StoreService::notFound);
         if (!store.isOwnedBy(user)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "본인 매장이 아닙니다.");
         }
@@ -62,7 +85,10 @@ public class StoreService {
     }
 
     private Store findStore(Long id) {
-        return storeRepository.findById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "매장이 없습니다."));
+        return storeRepository.findById(id).orElseThrow(StoreService::notFound);
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "매장이 없습니다.");
     }
 }
