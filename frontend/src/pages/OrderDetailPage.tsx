@@ -5,10 +5,12 @@ import { isStaleOrderState } from '../api/errorMessages';
 import { useAuth } from '../auth/AuthContext';
 import { DelayedSpinner } from '../components/DelayedSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
-import { formatDateTime, Money, orderStatusLabel, paymentStatusLabel, StatusBadge } from '../components/format';
+import { formatDateTime, Money, orderLabel, paymentStatusLabel, rejectionText, StatusBadge } from '../components/format';
 import { useAsync } from '../hooks/useAsync';
 import { usePolling } from '../hooks/usePolling';
+import { nextStep } from '../orders/orderFlow';
 import { isAwaitingStoreUpdate, isCancellable, ORDER_POLL_MS } from '../orders/orderLive';
+import { RejectOrderForm } from './owner/RejectOrderForm';
 import { fakeTossCheckoutPath, openTossCardPayment } from '../payments/tossSdk';
 
 // 결제 응답을 못 받은 채(타임아웃·새로고침) 다시 누르면 같은 키로 보내야 이중 결제가 안 됨
@@ -49,6 +51,7 @@ export default function OrderDetailPage() {
   const mockPaymentEnabled = !tossEnabled && (tossConfig != null || tossConfigError != null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
 
   // after: 성공했거나 주문 상태가 이미 바뀌어(409 이미 결제·취소됨) 다시 할 일이 없을 때 실행
   const run = async (action: () => Promise<unknown>, after?: () => void) => {
@@ -70,7 +73,7 @@ export default function OrderDetailPage() {
     }
   };
 
-  // 고객: 사장님이 수락·배달완료하면 새로고침 없이 반영 (orders/orderLive — 결제완료·수락 상태에서만 10초마다 다시 조회)
+  // 고객: 사장님이 처리하면 새로고침 없이 반영 (orders/orderLive — 결제완료부터 배달 중까지만 10초마다 다시 조회)
   //   → 수락된 주문에 취소 버튼이 남아 있는 시간을 줄임. 그 사이 눌러도 서버가 409로 막고 화면을 다시 불러옴(isStaleOrderState)
   usePolling(isCustomer && order != null && isAwaitingStoreUpdate(order.status) && !busy, ORDER_POLL_MS, reload);
 
@@ -79,10 +82,12 @@ export default function OrderDetailPage() {
 
   const isOwner = me?.role === 'OWNER';
 
+  const step = nextStep(order.status); // 사장님의 다음 처리
+
   return (
     <section>
       <h1>
-        주문 #{order.id} <StatusBadge label={orderStatusLabel[order.status]} />
+        주문 #{order.id} <StatusBadge label={orderLabel(order)} />
       </h1>
       <p>
         {order.storeName} · {order.zipCode && <span className="muted num">({order.zipCode}) </span>}
@@ -91,6 +96,12 @@ export default function OrderDetailPage() {
       {order.deliveryRequest && (
         <p className="order-req">
           <span className="muted">요청사항</span> {order.deliveryRequest}
+        </p>
+      )}
+      {order.rejection && (
+        <p className="notice">
+          매장이 주문을 거절했습니다. 사유: {rejectionText(order.rejection)}
+          {order.payment && isCustomer && ' (결제는 전액 취소되었습니다)'}
         </p>
       )}
       <div className="table-wrap">
@@ -176,22 +187,25 @@ export default function OrderDetailPage() {
             주문 취소
           </button>
         )}
-        {isOwner && order.status === 'PAYMENT_COMPLETED' && (
-          <button type="button" className="btn" disabled={busy} onClick={() => run(() => orderApi.changeStatus(order.id, 'ORDER_ACCEPTED'))}>
-            주문 수락
+        {isOwner && step && (
+          <button type="button" className="btn" disabled={busy} onClick={() => run(() => orderApi.changeStatus(order.id, step.to))}>
+            {step.action}
           </button>
         )}
-        {isOwner && order.status === 'ORDER_ACCEPTED' && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => run(() => orderApi.changeStatus(order.id, 'DELIVERY_COMPLETED'))}
-          >
-            배달 완료
+        {isOwner && order.status === 'PAYMENT_COMPLETED' && !rejecting && (
+          <button type="button" className="btn btn--danger" disabled={busy} onClick={() => setRejecting(true)}>
+            거절
           </button>
         )}
       </div>
+      {isOwner && order.status === 'PAYMENT_COMPLETED' && rejecting && (
+        <RejectOrderForm
+          order={order}
+          busy={busy}
+          onReject={(code, detail) => run(() => orderApi.reject(order.id, code, detail), () => setRejecting(false))}
+          onClose={() => setRejecting(false)}
+        />
+      )}
     </section>
   );
 }

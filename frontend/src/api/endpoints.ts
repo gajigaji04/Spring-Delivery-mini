@@ -1,14 +1,16 @@
 import type { AddressInput } from '../address/validateAddress';
 import type { DemoAccount } from '../auth/demoAccounts';
+import type { OwnerTransition } from '../orders/orderFlow';
 import { ApiError, get, getPage, request } from './client';
 import type {
+  CodeGroup,
+  CommonCode,
   AdminSettlement,
   Menu,
   MyInfo,
   Notification,
   Order,
   OrderDetail,
-  OrderStatus,
   OutboxEvent,
   OutboxStatus,
   OwnerApplication,
@@ -20,6 +22,11 @@ import type {
   TokenResponse,
   TossCheckout,
   TossConfig,
+  HistoryItem,
+  HistoryType,
+  RejectReason,
+  SalesStatistics,
+  SearchResult,
 } from './types';
 
 // 화면에서 쓰는 API 모음 — URL·파라미터 기준은 docs/api.md "API 목록"
@@ -81,6 +88,9 @@ export const storeApi = {
   list: (page: number, size = 20) => getPage<Store>('/api/stores', { page, size }, false),
   get: (id: number) => get<Store>(`/api/stores/${id}`, undefined, false),
   create: async (name: string) => (await request<Store>('/api/stores', { method: 'POST', body: { name } })).data,
+  // 통째로 바꿈 — 소개를 비우면 지워짐 (V30)
+  update: async (id: number, body: { name: string; description: string }) =>
+    (await request<Store>(`/api/stores/${id}`, { method: 'PUT', body })).data,
   orders: (id: number, page: number, size = 20) => getPage<Order>(`/api/stores/${id}/orders`, { page, size }),
 };
 
@@ -102,7 +112,13 @@ export const orderApi = {
   get: (id: number) => get<OrderDetail>(`/api/orders/${id}`),
   // 주소는 우편번호·도로명·상세로 나눠 보냄 (#77) — 상세 주소가 비면 보내지 않음(서버는 null로 저장)
   // 배달 요청사항은 비면 보내지 않음(서버는 null로 저장)
-  create: async (items: { menuId: number; quantity: number }[], address: AddressInput, deliveryRequest = '') =>
+  // idempotencyKey: 같은 키로 다시 보내면 서버가 새로 만들지 않고 이미 만든 주문을 돌려줌 (V28, cart/orderKey)
+  create: async (
+    items: { menuId: number; quantity: number }[],
+    address: AddressInput,
+    deliveryRequest: string,
+    idempotencyKey: string,
+  ) =>
     (
       await request<Order>('/api/orders', {
         method: 'POST',
@@ -113,10 +129,15 @@ export const orderApi = {
           detailAddress: address.detailAddress || undefined,
           deliveryRequest: deliveryRequest || undefined,
         },
+        headers: { 'Idempotency-Key': idempotencyKey },
       })
     ).data,
   cancel: (id: number) => request(`/api/orders/${id}/cancel`, { method: 'PATCH' }),
-  changeStatus: (id: number, status: Extract<OrderStatus, 'ORDER_ACCEPTED' | 'DELIVERY_COMPLETED'>) =>
+  /** 사장님 주문 거절 (V27) — 수락 대기 주문만, 결제는 서버가 전액 취소 */
+  rejectReasons: () => get<RejectReason[]>('/api/order-reject-reasons'),
+  reject: (id: number, reasonCode: string, detail: string) =>
+    request(`/api/orders/${id}/reject`, { method: 'PATCH', body: { reasonCode, detail: detail || undefined } }),
+  changeStatus: (id: number, status: OwnerTransition) =>
     request(`/api/orders/${id}/status`, { method: 'PATCH', body: { status } }),
 };
 
@@ -212,4 +233,32 @@ export const adminApi = {
     getPage<OutboxEvent>('/api/admin/outbox-events', { status, page, size }),
   republish: async (id: number) =>
     (await request<OutboxEvent>(`/api/admin/outbox-events/${id}/republish`, { method: 'POST' })).data,
+};
+
+// 운영 관리 모듈(backoffice, 별도 앱) — 토큰은 기존 앱이 발급한 것을 그대로 씀
+const CODE_GROUPS = '/api/backoffice/code-groups';
+const backoffice = async <T>(path: string, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown): Promise<T> =>
+  (await request<T>(path, { method, body, baseUrl: '' })).data;
+
+export const backofficeApi = {
+  search: (q: string) => backoffice<SearchResult>(`/api/backoffice/search?q=${encodeURIComponent(q)}`),
+  /** 최신순 20건씩. type이 빈 문자열이면 전체 */
+  histories: (type: HistoryType | '', page: number) =>
+    backoffice<{ items: HistoryItem[]; hasNext: boolean }>(
+      `/api/backoffice/histories?page=${page}${type ? `&type=${type}` : ''}`,
+    ),
+  /** from·to 모두 포함 (yyyy-MM-dd), 최대 90일 */
+  sales: (from: string, to: string) =>
+    backoffice<SalesStatistics>(`/api/backoffice/statistics/sales?from=${from}&to=${to}`),
+  codeGroups: () => backoffice<CodeGroup[]>(CODE_GROUPS),
+  createCodeGroup: (body: { groupCode: string; name: string; description: string | null }) =>
+    backoffice<CodeGroup>(CODE_GROUPS, 'POST', body),
+  codes: (groupCode: string) => backoffice<CommonCode[]>(`${CODE_GROUPS}/${groupCode}/codes`),
+  createCode: (groupCode: string, body: { code: string; name: string; sortOrder: number }) =>
+    backoffice<CommonCode>(`${CODE_GROUPS}/${groupCode}/codes`, 'POST', body),
+  updateCode: (
+    groupCode: string,
+    code: string,
+    body: { name: string; sortOrder: number; enabled: boolean; version: number },
+  ) => backoffice<CommonCode>(`${CODE_GROUPS}/${groupCode}/codes/${code}`, 'PUT', body),
 };

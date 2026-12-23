@@ -210,7 +210,7 @@ const FEATURES: Record<Audience, { title: string; body: string; points: string[]
   owner: [
     {
       title: '새 주문을 놓치지 않아요',
-      body: '고객이 결제를 마치면 주문 목록이 바로 바뀌고 알림음이 울려요. 수락 대기 주문을 눌러 수락하고, 배달이 끝나면 배달 완료로 바꾸면 끝이에요.',
+      body: '고객이 결제를 마치면 주문 목록이 바로 바뀌고 알림음이 울려요. 수락 대기 주문을 눌러 수락하고, 조리 시작·배달 출발·배달 완료를 차례로 누르면 끝이에요.',
       points: ['연결이 끊기면 자동 재연결 · 실패 시 30초 확인', '오늘 매출과 처리 대기 건수를 홈에서 바로'],
       mock: <OwnerOrdersMock />,
     },
@@ -325,8 +325,8 @@ function Features() {
 const FLOW: { label: string; who: string; desc: string }[] = [
   { label: '주문 요청', who: '고객', desc: '메뉴와 배달 주소를 담아 주문' },
   { label: '결제 완료', who: '고객', desc: '카드 결제 · 사장님께 즉시 알림' },
-  { label: '주문 수락', who: '사장님', desc: '조리 시작 · 이후에는 취소 불가' },
-  { label: '배달 완료', who: '사장님', desc: '배달 완료 시각이 정산 기준' },
+  { label: '주문 수락', who: '사장님', desc: '수락한 뒤에는 취소 불가' },
+  { label: '조리 · 배달', who: '사장님', desc: '조리 중 → 배달 중 → 배달 완료 (정산 기준 시각)' },
   { label: '정산', who: '관리자', desc: '정산 예정 → 입금 대기 → 지급 완료' },
 ];
 

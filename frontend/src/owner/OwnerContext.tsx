@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { orderApi, storeApi } from '../api/endpoints';
+import { isStaleOrderState } from '../api/errorMessages';
 import type { Order, OwnerOrderEvent, Store } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { won } from '../components/format';
 import { useToast } from '../components/Toast';
 import type { StreamStatus } from './orderStreamController';
+import { nextStep } from '../orders/orderFlow';
 import { effectiveStoreId, ordersOfStore } from './derive';
+import { orderEventToast } from './orderEventToast';
 import { disableSound, enableSound, playNewOrderSound, soundSupported } from './sound';
 import { useOrderStream } from './useOrderStream';
 
@@ -23,8 +25,6 @@ const STORE_KEY = 'owner:selectedStoreId';
 // 실시간 알림이 짧은 간격으로 여러 건 오면 목록 조회(전체 keyset)를 한 번으로 모음
 const REFRESH_COALESCE_MS = 400;
 
-type Transition = 'ORDER_ACCEPTED' | 'DELIVERY_COMPLETED';
-
 interface OwnerValue {
   stores: Store[];
   store: Store | null;
@@ -38,7 +38,10 @@ interface OwnerValue {
   /** 성공하면 true — 실패는 error로 화면에 표시 */
   reload: () => Promise<boolean>;
   busyId: number | null;
-  changeStatus: (order: Order, next: Transition) => Promise<void>;
+  /** 다음 단계로 한 칸 (수락 → 조리 → 배달 → 완료, orders/orderFlow) */
+  advance: (order: Order) => Promise<void>;
+  /** 주문 거절 + 결제 전액 취소 (V27) — 끝났거나 이미 다른 상태로 바뀌었으면 true (입력을 닫아도 됨) */
+  rejectOrder: (order: Order, reasonCode: string, detail: string) => Promise<boolean>;
   waitCount: number;
   /** 실시간 주문 알림 연결 상태 (#76) — 사장님이 아니면 null */
   streamStatus: StreamStatus | null;
@@ -145,14 +148,8 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
   const onStreamEvent = useCallback(
     (e: OwnerOrderEvent) => {
       scheduleRefresh();
-      const storeName = storesRef.current.find((s) => s.id === e.storeId)?.name;
-      const where = storeName ? ` · ${storeName}` : '';
-      if (e.type === 'PAYMENT_COMPLETED') {
-        notify(`새 주문 #${e.orderId}${where} · ${won(e.amount)}`);
-        playNewOrderSound();
-      } else {
-        notify(`주문 #${e.orderId}${where} 고객 취소 · ${won(e.amount)} 환불`);
-      }
+      notify(orderEventToast(e, storesRef.current.find((s) => s.id === e.storeId)?.name));
+      if (e.type === 'PAYMENT_COMPLETED') playNewOrderSound();
     },
     [scheduleRefresh, notify],
   );
@@ -186,22 +183,48 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
 
   const orders = useMemo(() => ordersOfStore(allOrders, store?.id ?? null), [allOrders, store]);
 
-  const changeStatus = useCallback(
-    async (order: Order, next: Transition) => {
-      if (busyId !== null) return;
+  const advance = useCallback(
+    async (order: Order) => {
+      const next = nextStep(order.status);
+      if (busyId !== null || !next) return;
       setBusyId(order.id);
       try {
-        await orderApi.changeStatus(order.id, next);
+        await orderApi.changeStatus(order.id, next.to);
         // 응답 본문이 없어(204) 성공한 전이만 화면에 반영 — 실제 값은 다음 새로고침 때 서버 기준으로 맞춰짐
-        setAllOrders((list) => list.map((o) => (o.id === order.id ? { ...o, status: next } : o)));
-        notify(`${next === 'ORDER_ACCEPTED' ? '주문을 수락했어요' : '배달 완료로 처리했어요'} · #${order.id}`);
+        setAllOrders((list) => list.map((o) => (o.id === order.id ? { ...o, status: next.to } : o)));
+        notify(`${next.done} · #${order.id}`);
       } catch (e) {
         notifyError(e);
+        // 다른 기기에서 먼저 처리했거나 고객이 취소함 → 최신 상태로
+        if (isStaleOrderState(e)) await reload();
       } finally {
         setBusyId(null);
       }
     },
-    [busyId, notify, notifyError],
+    [busyId, notify, notifyError, reload],
+  );
+
+  const rejectOrder = useCallback(
+    async (order: Order, reasonCode: string, detail: string) => {
+      if (busyId !== null) return false;
+      setBusyId(order.id);
+      try {
+        await orderApi.reject(order.id, reasonCode, detail);
+        notify(`주문을 거절하고 결제를 취소했어요 · #${order.id}`);
+        // 저장된 사유 이름은 서버가 정함 → 화면에서 만들지 않고 목록을 다시 받음
+        await reload();
+        return true;
+      } catch (e) {
+        notifyError(e);
+        // 그 사이 고객이 취소했거나 다른 화면에서 수락함 → 최신 상태로
+        if (!isStaleOrderState(e)) return false;
+        await reload();
+        return true;
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [busyId, notify, notifyError, reload],
   );
 
   const waitCount = useMemo(() => orders.filter((o) => o.status === 'PAYMENT_COMPLETED').length, [orders]);
@@ -218,7 +241,8 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       loadedAt,
       reload,
       busyId,
-      changeStatus,
+      advance,
+      rejectOrder,
       waitCount,
       streamStatus,
       soundOn,
@@ -236,7 +260,8 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       loadedAt,
       reload,
       busyId,
-      changeStatus,
+      advance,
+      rejectOrder,
       waitCount,
       streamStatus,
       soundOn,

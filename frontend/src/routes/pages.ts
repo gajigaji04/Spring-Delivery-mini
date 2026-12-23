@@ -29,6 +29,9 @@ const loaders = {
   adminSettlements: () => import('../pages/admin/AdminSettlementsPage'),
   adminOutbox: () => import('../pages/admin/AdminOutboxPage'),
   adminOwnerApplications: () => import('../pages/admin/AdminOwnerApplicationsPage'),
+  adminLookup: () => import('../pages/admin/AdminLookupPage'),
+  adminStatistics: () => import('../pages/admin/AdminStatisticsPage'),
+  adminCodes: () => import('../pages/admin/AdminCodesPage'),
   notFound: () => import('../pages/NotFoundPage'),
 } satisfies Record<string, () => PageModule>;
 

@@ -37,6 +37,7 @@ function order(id: number, status: OrderStatus, createdAt: string, totalPrice = 
     createdAt,
     updatedAt: createdAt,
     deliveredAt: null,
+    rejection: null,
   };
 }
 
@@ -109,13 +110,15 @@ describe('주문 집계', () => {
       order(4, 'ORDER_CANCELLED', '2026-11-21T12:30:00', 40000),
       order(5, 'ORDER_REQUEST', '2026-11-21T13:00:00', 50000),
       order(6, 'DELIVERY_COMPLETED', '2026-11-20T12:00:00', 60000),
+      order(7, 'COOKING', '2026-11-21T14:00:00', 5000),
+      order(8, 'DELIVERING', '2026-11-21T14:10:00', 15000),
     ];
     expect(todayStats(orders, '2026-11-21')).toEqual({
-      count: 5,
-      sales: 60000,
-      avgTicket: 20000,
+      count: 7,
+      sales: 80000,
+      avgTicket: 16000,
       wait: 1,
-      accepted: 1,
+      inProgress: 3,
       done: 1,
       cancelled: 1,
     });

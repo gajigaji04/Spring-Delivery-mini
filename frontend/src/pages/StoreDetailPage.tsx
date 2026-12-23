@@ -44,6 +44,7 @@ export default function StoreDetailPage() {
     <section>
       <ErrorMessage error={store.error} />
       {store.data && <h1>{store.data.name}</h1>}
+      {store.data?.description && <p className="store-intro">{store.data.description}</p>}
       <h2>메뉴</h2>
       <ErrorMessage error={menuError} />
       <ul className="list">

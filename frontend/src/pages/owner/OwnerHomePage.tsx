@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { Order } from '../../api/types';
 import { DelayedSpinner } from '../../components/DelayedSpinner';
 import { ErrorMessage } from '../../components/ErrorMessage';
-import { won } from '../../components/format';
+import { ownerStatusLabel, won } from '../../components/format';
 import { IconArrowRight, IconCheck } from '../../components/Icons';
 import { PrefetchLink } from '../../components/PrefetchLink';
 import {
@@ -22,6 +22,7 @@ import {
   todayStats,
   trendVsAverage,
 } from '../../owner/derive';
+import { isInProgress, nextStep } from '../../orders/orderFlow';
 import { useOwner } from '../../owner/OwnerContext';
 import { useStoreSettlements } from '../../owner/useStoreSettlements';
 import { LiveStatus, NoStore, TruncatedNotice } from './OwnerCommon';
@@ -35,14 +36,14 @@ function greeting(hour: number): string {
 }
 
 export default function OwnerHomePage() {
-  const { store, stores, orders, loading, error, truncated, loadedAt, busyId, changeStatus } = useOwner();
+  const { store, stores, orders, loading, error, truncated, loadedAt, busyId, advance } = useOwner();
   const now = loadedAt ?? new Date();
   const today = seoulDate(now);
 
   const stats = useMemo(() => todayStats(orders, today), [orders, today]);
   // 처리 대기열: 오래 기다린 주문부터 (목록은 주문 시각 최신순이라 뒤집음)
   const waitList = useMemo(() => orders.filter((o) => o.status === 'PAYMENT_COMPLETED').reverse(), [orders]);
-  const accList = useMemo(() => orders.filter((o) => o.status === 'ORDER_ACCEPTED').reverse(), [orders]);
+  const progressList = useMemo(() => orders.filter((o) => isInProgress(o.status)).reverse(), [orders]);
   const bars = useMemo(() => dailySales(orders, today), [orders, today]);
   const trend = trendVsAverage(bars);
 
@@ -50,7 +51,7 @@ export default function OwnerHomePage() {
   if (loading && !loadedAt) return <DelayedSpinner />;
 
   const oldest = waitList[0];
-  const flowTotal = stats.wait + stats.accepted + stats.done + stats.cancelled;
+  const flowTotal = stats.wait + stats.inProgress + stats.done + stats.cancelled;
 
   return (
     <div className="page">
@@ -116,7 +117,7 @@ export default function OwnerHomePage() {
             {flowTotal > 0 && (
               <>
                 <i style={{ flex: stats.wait, background: 'var(--tomato)' }} />
-                <i style={{ flex: stats.accepted, background: 'var(--prog-fg)' }} />
+                <i style={{ flex: stats.inProgress, background: 'var(--prog-fg)' }} />
                 <i style={{ flex: stats.done, background: 'var(--done-bar)' }} />
                 <i style={{ flex: stats.cancelled, background: 'var(--mute-bar)' }} />
               </>
@@ -128,8 +129,8 @@ export default function OwnerHomePage() {
               <span>대기</span>
             </div>
             <div>
-              <b className="num fg-prog">{stats.accepted}</b>
-              <span>배달 중</span>
+              <b className="num fg-prog">{stats.inProgress}</b>
+              <span>진행 중</span>
             </div>
             <div>
               <b className="num fg-done">{stats.done}</b>
@@ -147,7 +148,7 @@ export default function OwnerHomePage() {
         <section>
           <div className="sec-h">
             <h2>
-              지금 처리할 주문 <span className="cnt num">{waitList.length + accList.length}</span>
+              지금 처리할 주문 <span className="cnt num">{waitList.length + progressList.length}</span>
             </h2>
             <PrefetchLink to="/owner/orders" page="ownerOrders" className="link">
               전체 주문 보기 →
@@ -161,20 +162,20 @@ export default function OwnerHomePage() {
                 now={now}
                 busy={busyId === o.id}
                 disabled={busyId !== null}
-                onAct={() => changeStatus(o, 'ORDER_ACCEPTED')}
+                onAct={() => advance(o)}
               />
             ))}
-            {accList.map((o) => (
+            {progressList.map((o) => (
               <Ticket
                 key={o.id}
                 order={o}
                 now={now}
                 busy={busyId === o.id}
                 disabled={busyId !== null}
-                onAct={() => changeStatus(o, 'DELIVERY_COMPLETED')}
+                onAct={() => advance(o)}
               />
             ))}
-            {waitList.length + accList.length === 0 && (
+            {waitList.length + progressList.length === 0 && (
               <div className="surface empty">
                 <div className="empty__icon">
                   <IconCheck />
@@ -238,7 +239,7 @@ function Ticket({
       <div className="t-time">
         <b className="num">{order.createdAt.slice(11, 16)}</b>
         <span className={waiting ? 'fg-wait' : 'fg-prog'}>
-          {waiting ? agoLabel(minutesSince(order.createdAt, now)) : '배달 중'}
+          {waiting ? agoLabel(minutesSince(order.createdAt, now)) : ownerStatusLabel[order.status]}
         </span>
       </div>
       <div className="t-body">
@@ -251,7 +252,7 @@ function Ticket({
       <div className="t-amt num">{won(order.totalPrice)}</div>
       <div className="t-act">
         <button type="button" className={`btn${waiting ? '' : ' btn--ink'}`} onClick={onAct} disabled={disabled}>
-          {busy ? '처리 중…' : waiting ? '주문 수락' : '배달 완료'}
+          {busy ? '처리 중…' : nextStep(order.status)?.action}
         </button>
       </div>
     </div>

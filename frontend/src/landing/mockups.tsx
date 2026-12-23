@@ -5,7 +5,7 @@ import { useCountUp, useInView } from './motion';
 /*
  * 랜딩용 화면 목업 — 실제 화면(주문 티켓·정산 블록·주소 입력)의 구성과 문구를 그대로 옮긴 축소판.
  * 금액·시각·매장명은 예시 값. 목업 내부는 장식이라 aria-hidden, 바깥 figure의 aria-label이 대체 텍스트.
- * 상태 문구는 components/format.tsx·사장님 화면과 같은 값 (수락 대기·배달 중·배달 완료 / 정산 예정·입금 대기·지급 완료)
+ * 상태 문구는 components/format.tsx·사장님 화면과 같은 값 (수락 대기·조리 중·배달 중·배달 완료 / 정산 예정·입금 대기·지급 완료)
  */
 
 function Frame({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {

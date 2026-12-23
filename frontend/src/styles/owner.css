@@ -395,7 +395,7 @@
 
 .orow {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) 130px 120px 140px;
+  grid-template-columns: 150px minmax(0, 1fr) 120px 110px 200px;
   align-items: center;
   gap: var(--s-5);
   padding: 0 var(--s-6);
@@ -468,6 +468,33 @@
 
 .o-act {
   text-align: right;
+}
+
+.o-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+.o-btns .btn {
+  white-space: nowrap;
+}
+
+/* 휴대폰 카드 — 수락을 넓게, 거절은 옆에 작게 */
+.ocard .o-btns .btn--block {
+  flex: 1;
+}
+
+.o-reject {
+  display: block;
+  margin: 2px 0 0;
+  font-size: var(--fs-min);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.olist .reject-form {
+  padding: var(--s-5) var(--s-6);
 }
 
 .ocards {
@@ -1185,4 +1212,8 @@
   .acc {
     min-height: 64px;
   }
+}
+
+.reject-form p {
+  margin: 0;
 }

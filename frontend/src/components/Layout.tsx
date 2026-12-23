@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { BACKOFFICE_ENABLED } from '../admin/commonCodes';
 import { notificationApi } from '../api/endpoints';
 import type { Role } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -15,9 +16,12 @@ import {
   IconCheck,
   IconChevronDown,
   IconHome,
+  IconChart,
+  IconList,
   IconLogout,
   IconPulse,
   IconReceipt,
+  IconSearch,
   IconStore,
   IconUser,
   IconUserCheck,
@@ -55,6 +59,14 @@ const NAV: Record<Role | 'ANONYMOUS', NavItem[]> = {
     { to: '/admin/settlements', label: '정산 관리', page: 'adminSettlements', icon: <IconReceipt size={24} /> },
     { to: '/admin/owner-applications', label: '사장님 승인', page: 'adminOwnerApplications', icon: <IconUserCheck size={24} /> },
     { to: '/admin/outbox', label: '이벤트', page: 'adminOutbox', icon: <IconPulse size={24} /> },
+    // 운영 관리 모듈(backoffice)이 없는 배포에서는 API가 없으므로 숨김
+    ...(BACKOFFICE_ENABLED
+      ? [
+          { to: '/admin/lookup', label: '조회', page: 'adminLookup' as const, icon: <IconSearch size={24} /> },
+          { to: '/admin/statistics', label: '통계', page: 'adminStatistics' as const, icon: <IconChart size={24} /> },
+          { to: '/admin/codes', label: '공통코드', page: 'adminCodes' as const, icon: <IconList size={24} /> },
+        ]
+      : []),
   ],
 };
 
