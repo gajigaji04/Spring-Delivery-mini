@@ -1,12 +1,9 @@
-/*
- * 디자인 토큰 — 점주 콘솔 V3 디자인(2026-11-21) 기준.
- * 화면 CSS는 색·간격·글꼴을 직접 쓰지 않고 이 변수만 참조한다.
- * 디자인이 라이트 전용(오트 배경)이라 다크 모드는 두지 않음 — 시스템 다크 설정에서도 같은 화면
- */
+/* 디자인 토큰. 화면 CSS는 색과 간격을 직접 쓰지 않고 이 변수를 쓴다.
+   디자인이 밝은 배경 전용이라 다크 모드는 없다 */
 :root {
   color-scheme: light;
 
-  /* 브랜드 — 토마토는 "지금 해야 할 일"(대기 주문·주 버튼·로고)에만 */
+  /* 토마토는 대기 주문이나 주 버튼처럼 지금 해야 할 일에만 쓴다 */
   --tomato: #ff5b37; /* 로고·강조 면 */
   --tomato-600: #cf3e1e; /* 버튼·텍스트 (흰 글자 대비 4.5:1 이상) */
   --tomato-700: #b23214;
@@ -15,7 +12,7 @@
   --tomato-line: #f6cdbf;
   --tomato-select: #fff1ec;
 
-  /* 잉크·오트 — 오트 배경 → 흰 면 → 연한 상태 면, 구분선 대신 명도 차이 */
+  /* 구분선 대신 명도 차이로 나눈다 */
   --ink: #1b1a17;
   --ink-hover: #3a3833;
   --oat: #f6f4ef;
@@ -36,7 +33,7 @@
   --text-muted: #6b675f;
   --text-faint: #8c877c;
 
-  /* 상태 의미 — 대기(행동 필요)·진행·완료·예정·실패·취소 */
+  /* 상태의 의미별 색 */
   --wait-bg: #ffe9e1;
   --wait-fg: #b23214;
   --prog-bg: #e2f0f6;
@@ -54,14 +51,14 @@
   --mute-fg: #5e5a52;
   --mute-bar: #c9c3b7;
 
-  /* 잉크 다크 패널(돈) — 화면당 하나 */
+  /* 금액을 보여 주는 어두운 패널. 화면마다 하나만 쓴다 */
   --dark-label: #ffc56b;
   --dark-text: #bdb8ad;
   --dark-line: #4a4740;
   --dark-fee: #ff9a7e;
   --dark-ok: #8fd6a8;
 
-  /* 글꼴 — Plus Jakarta Sans(숫자·라틴) + Gothic A1(한글), 사용 굵기(400·600·700·800)만 직접 호스팅 */
+  /* 숫자와 라틴은 Plus Jakarta Sans, 한글은 Gothic A1 */
   --font-sans: 'Plus Jakarta Sans', 'Gothic A1', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --fs-mega: 56px; /* 화면당 하나의 핵심 금액 */
   --fs-title: 32px; /* 페이지 제목 */
@@ -71,7 +68,7 @@
   --fs-xs: 13px;
   --fs-min: 12.5px; /* 최소 */
 
-  /* 간격 4·8·12·16·20·24·32·40 */
+  /* 간격 */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
@@ -81,7 +78,7 @@
   --s-8: 32px;
   --s-10: 40px;
 
-  /* 모서리 3단계: 칩 999 · 버튼·입력 12 · 면 20 */
+  /* 모서리 */
   --r-chip: 999px;
   --r-ctl: 12px;
   --r-card: 16px;
@@ -91,7 +88,7 @@
   --content-max: 1280px;
   --gutter: 40px;
 
-  /* 그림자는 떠 있는 요소(메뉴·전표·토스트·로그인 패널)에만 */
+  /* 그림자는 떠 있는 요소에만 쓴다 */
   --shadow-menu: 0 16px 40px rgba(27, 26, 23, 0.12);
   --shadow-panel: 0 24px 60px rgba(27, 26, 23, 0.08);
   --shadow-toast: 0 12px 32px rgba(27, 26, 23, 0.25);
@@ -100,7 +97,7 @@
   --scrim: rgba(27, 26, 23, 0.45);
   --header-bg: rgba(246, 244, 239, 0.9);
 
-  /* 움직임 — transform·opacity 위주 */
+  /* 움직임 */
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);

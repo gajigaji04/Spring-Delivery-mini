@@ -1,5 +1,4 @@
-// Access Token은 메모리에만 둔다 — localStorage는 XSS로 읽히므로 쓰지 않음 (docs/api.md "인증 토큰")
-// 새로고침하면 사라지고, 앱 시작 시 refresh 쿠키로 다시 받는다
+// localStorage는 XSS로 읽힐 수 있어 Access Token을 메모리에만 둔다. 새로고침하면 Refresh 쿠키로 다시 받는다
 type Listener = (token: string | null) => void;
 
 let accessToken: string | null = null;

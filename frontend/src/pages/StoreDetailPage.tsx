@@ -15,8 +15,7 @@ export default function StoreDetailPage() {
   const cart = useCart();
   const store = useAsync(() => storeApi.get(storeId), [storeId]);
 
-  // 메뉴 API에 매장 필터가 없어 전체 메뉴를 페이지로 받아 거른다 (임시).
-  // 메뉴가 많아지면 서버에 storeId 조건을 추가하는 편이 맞음
+  // 메뉴 API에 매장 필터가 없어 전체를 받아 거른다. 메뉴가 많아지면 서버에 조건을 추가해야 한다
   const [menus, setMenus] = useState<Menu[]>([]);
   const [menuPage, setMenuPage] = useState(0);
   const [hasNext, setHasNext] = useState(false);

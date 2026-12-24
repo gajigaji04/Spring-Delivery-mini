@@ -9,9 +9,9 @@ type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
 interface AuthContextValue {
   status: AuthStatus;
   me: MyInfo | null;
-  /** 로그인 후 /me(DB 기준) 결과를 돌려줌 — 역할별 첫 화면 이동에 사용 */
+  /** 역할에 맞는 화면으로 이동할 수 있도록 /me 결과를 돌려준다 */
   login: (username: string, password: string) => Promise<MyInfo>;
-  /** 관리자 체험하기 — 비밀번호 없이 데모 관리자로 로그인 (데모 배포에서만) */
+  /** 데모 배포에서만 쓴다 */
   demoAdminLogin: () => Promise<MyInfo>;
   logout: () => Promise<void>;
   reloadMe: () => Promise<unknown>;
@@ -24,7 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MyInfo | null>(null);
 
   const loadMe = useCallback(async () => {
-    // 역할은 토큰이 아니라 DB 기준 /me 응답으로 판단 (발급 뒤 역할이 바뀌었을 수 있음)
+    // 발급한 뒤 역할이 바뀌었을 수 있어 토큰이 아니라 /me로 판단한다
     const info = await authApi.me();
     setMe(info);
     setStatus('authenticated');
@@ -32,8 +32,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // 새로고침하면 메모리 토큰이 사라짐 → 시작 시 refresh 1번으로 로그인 복구
-    // (StrictMode에서 effect가 두 번 돌아도 single-flight라 재발급은 1번)
+    // 새로고침하면 메모리의 토큰이 사라지므로 시작할 때 재발급으로 로그인을 복구한다.
+    // StrictMode에서 effect가 두 번 돌아도 재발급은 한 번만 한다
     let cancelled = false;
     refreshAccessToken()
       .then(async (ok) => {
@@ -74,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.logout();
     } finally {
-      // 서버는 Access를 만료(최대 15분)까지 거부하지 않음 → 클라이언트에서 반드시 지움
+      // 서버는 만료될 때까지 Access Token을 받아 주므로 여기서 반드시 지운다
       tokenStore.clear();
     }
   }, []);

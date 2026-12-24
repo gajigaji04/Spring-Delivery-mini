@@ -18,10 +18,10 @@ import { useAsync } from '../../hooks/useAsync';
 
 type Draft = { code: string; name: string; sortOrder: string };
 
-/** 공통코드 관리 (V26, 운영 관리 모듈 backoffice). 삭제는 없고 "사용 안 함"으로만 숨김 — 과거 기록이 코드를 참조하므로 */
+/** 과거 기록이 코드를 참조하므로 삭제는 없고 "사용 안 함"으로 숨긴다 */
 export default function AdminCodesPage() {
   const { me } = useAuth();
-  // 체험 관리자는 서버도 조회만 허용 (403 DEMO_ADMIN_SCOPE) → 누를 수 없는 버튼은 보이지 않게
+  // 체험 관리자는 서버가 조회만 허용하므로 버튼을 숨긴다
   const canWrite = !me?.demoAccount;
   const groups = useAsync(() => backofficeApi.codeGroups(), []);
   const [selected, setSelected] = useState<string | null>(null);
@@ -62,7 +62,7 @@ export default function AdminCodesPage() {
           }}
         />
       )}
-      {/* key: 그룹을 바꾸면 이전 그룹에서 입력하던 값·목록을 버림 */}
+      {/* 그룹을 바꾸면 입력하던 값을 버린다 */}
       {groupCode && (
         <CodeTable
           key={groupCode}
@@ -143,7 +143,7 @@ interface CodeTableProps {
 
 function CodeTable({ groupCode, description, canWrite, onCountChanged }: CodeTableProps) {
   const { data, error, loading, reload } = useAsync(() => backofficeApi.codes(groupCode), [groupCode]);
-  // 입력 중인 행 — 한 번에 하나만. target이 null이면 새 코드
+  // 한 번에 한 행만 고친다. target이 null이면 새 코드
   const [editing, setEditing] = useState<{ target: CommonCode | null; draft: Draft } | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -170,8 +170,8 @@ function CodeTable({ groupCode, description, canWrite, onCountChanged }: CodeTab
       return true;
     } catch (err) {
       setActionError(err);
-      // 수정 충돌: 이전 version으로는 다시 눌러도 계속 실패함 → 입력을 닫고 최신 목록을 보여 줌
-      // (새 코드의 409는 코드 중복이라 입력을 남겨 고칠 수 있게 함)
+      // 다른 관리자가 먼저 고쳤으면 다시 눌러도 실패하므로 입력을 닫고 목록을 새로 받는다.
+      // 새 코드의 409는 중복이라 고칠 수 있게 입력을 남긴다
       if (err instanceof ApiError && err.status === 409 && editing?.target !== null) {
         setEditing(null);
         reload();
@@ -255,7 +255,7 @@ function CodeTable({ groupCode, description, canWrite, onCountChanged }: CodeTab
   return (
     <>
       {description && <p className="muted">{description}</p>}
-      {/* 입력 중이면 오류는 폼 안에 — 표 아래에서 저장하면 위쪽 오류가 화면 밖이라 반응이 없어 보임 */}
+      {/* 표 아래에서 저장하면 위쪽 오류가 보이지 않으므로 입력 중이면 폼 안에 보여 준다 */}
       <ErrorMessage error={error ?? (editing ? null : actionError)} />
       {loading && !data && <DelayedSpinner />}
       {data && (
@@ -291,7 +291,7 @@ function CodeTable({ groupCode, description, canWrite, onCountChanged }: CodeTab
                             <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => open(c)}>
                               수정
                             </button>
-                            {/* 입력 중에는 막음 — 처리 후 목록을 다시 받으며 입력하던 값이 사라지지 않도록 */}
+                            {/* 목록을 다시 받으면 입력하던 값이 사라지므로 입력 중에는 막는다 */}
                             <button
                               type="button"
                               className="btn btn--ghost"

@@ -6,7 +6,7 @@ import { won } from '../../components/format';
 import { useAsync } from '../../hooks/useAsync';
 import { REJECT_DETAIL_MAX, rejectError } from '../../owner/rejectOrder';
 
-/** 주문 거절 입력 (사장님 주문 관리·주문 상세 공통) — 거절하면 되돌릴 수 없어 사유를 고른 뒤 한 번 더 누르게 함 */
+/** 거절하면 되돌릴 수 없어 사유를 고른 뒤 한 번 더 누르게 한다 */
 export function RejectOrderForm({
   order,
   busy,

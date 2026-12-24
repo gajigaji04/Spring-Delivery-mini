@@ -2,8 +2,7 @@ import { lazy, type ComponentType } from 'react';
 
 type PageModule = Promise<{ default: ComponentType }>;
 
-// 화면별 코드 분할: 각 화면은 처음 들어갈 때 청크를 받는다.
-// 같은 import()를 미리 호출하면(preloadPage) 모듈 캐시에 올라가 실제 이동 시 대기가 없음
+// 화면마다 처음 들어갈 때 코드를 받는다. 미리 불러 두면 이동할 때 기다리지 않는다
 const loaders = {
   landing: () => import('../pages/LandingPage'),
   stores: () => import('../pages/StoresPage'),
@@ -47,7 +46,7 @@ export function preloadPage(name: PageName): void {
   loaders[name]().catch(() => undefined);
 }
 
-/** 브라우저가 한가할 때 다음에 갈 가능성이 높은 화면을 미리 받아 둠 */
+/** 브라우저가 한가할 때 다음에 갈 만한 화면을 미리 받는다 */
 export function preloadWhenIdle(names: PageName[]): () => void {
   const run = () => names.forEach(preloadPage);
   if ('requestIdleCallback' in window) {

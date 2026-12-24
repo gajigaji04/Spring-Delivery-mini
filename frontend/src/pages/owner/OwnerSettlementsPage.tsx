@@ -18,7 +18,7 @@ import { NoStore } from './OwnerCommon';
 
 const PERIODS = [7, 14, 30] as const;
 
-// 정산 상태 → 사장님 관점 (확정 전 = 금액 미확정, 확정 = 입금 대기, 지급 = 끝남)
+// 사장님이 이해하기 쉬운 이름으로 바꾼다
 const CHIP: Record<SettlementStatus, [string, string]> = {
   PENDING: ['정산 예정', 'c-hold'],
   CONFIRMED: ['입금 대기', 'c-prog'],
@@ -53,7 +53,7 @@ export default function OwnerSettlementsPage() {
   const rate = feeRateLabel(all.sales, all.fee);
   const netPct = all.sales ? Math.round(((all.sales - all.fee) / all.sales) * 1000) / 10 : 0;
   const maxNet = Math.max(...rows.map((r) => r.settlementAmount), 1);
-  // 선택이 없으면 가장 최근 정산일을 전표로 (데스크톱). 모바일 시트는 직접 고를 때만 열림
+  // 고르지 않았으면 가장 최근 정산을 보여 준다. 모바일 시트는 직접 고를 때만 연다
   const sel = rows.find((r) => r.id === selId) ?? (selId === null ? rows[0] : undefined);
 
   const downloadCsv = () => {
@@ -309,7 +309,7 @@ export default function OwnerSettlementsPage() {
                   row={sel}
                   rate={rate}
                   onClose={() => {
-                    // 닫으면 선택 해제 → 데스크톱은 "정산일을 선택하세요", 모바일은 시트가 내려감
+                    // 선택을 해제하면 모바일에서는 시트가 내려간다
                     setSheetOpen(false);
                     setSelId(-1);
                   }}

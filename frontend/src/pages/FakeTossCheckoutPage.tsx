@@ -12,11 +12,7 @@ const SCENARIOS: { scenario: FakeTossScenario; label: string; description: strin
   { scenario: 'PG_DELAYED', label: 'PG 지연', description: '첫 승인 요청이 처리되지 않음 → 결과 확인 중 → 자동 재시도로 승인' },
 ];
 
-/**
- * 가짜 결제창 (서버 toss.payments.mode=fake, V21) — 토스 서버에 접속하지 않고 결제 흐름 전체를 시연.
- * 실제 결제창이 하는 일(카드 인증 → 결제 키 발급 → successUrl/failUrl 이동)만 흉내 내고,
- * 이후의 성공 화면·서버 승인·금액 대조·멱등 처리는 실제 토스 결제와 같은 코드로 동작.
- */
+/** 가짜 PG 모드의 결제창. 카드 인증과 결제 키 발급만 흉내 내고, 이후 서버 승인은 실제 토스 결제와 같은 코드를 쓴다 */
 export default function FakeTossCheckoutPage() {
   const { search } = useLocation();
   const params = useMemo(() => {
@@ -43,7 +39,7 @@ export default function FakeTossCheckoutPage() {
 
   const urls = tossReturnUrls(window.location.origin, params.orderId);
 
-  // amount: 결제창에 넘어온 금액. "금액 조작"은 화면이 금액을 바꾼 경우를 재현 → 서버가 주문 총액과 대조해 거절해야 함
+  // 금액 조작은 화면이 금액을 바꾼 경우를 재현한다. 서버가 주문 총액과 비교해 거절해야 한다
   const pay = async (scenario: FakeTossScenario, amount = params.amount) => {
     setBusy(true);
     setError(null);

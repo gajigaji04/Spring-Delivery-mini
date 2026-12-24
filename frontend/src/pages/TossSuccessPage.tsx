@@ -11,15 +11,14 @@ import { confirmWithRetry, isRetryableConfirmError, parseSuccessParams } from '.
 type State = { status: 'pending' } | { status: 'done'; payment: Payment } | { status: 'error'; error: unknown };
 
 /**
- * 토스 결제창 성공 후 돌아오는 화면 (V20) — 여기서 서버 승인을 요청해야 실제 결제가 됨.
- * 결과를 모르는 오류(시간 초과 등)는 같은 요청으로 자동 재시도 → 그래도 모르면 '다시 확인' 버튼(같은 요청).
- * 결제창을 다시 여는 버튼은 두지 않음: 새 결제가 되어 이중 결제가 될 수 있음.
+ * 여기서 서버에 승인을 요청해야 결제가 끝난다. 결과를 모르는 오류면 같은 요청을 다시 보낸다.
+ * 결제창을 다시 열면 두 번 결제될 수 있어 그 버튼은 두지 않는다
  */
 export default function TossSuccessPage() {
   const { search } = useLocation();
   const params = useMemo(() => parseSuccessParams(search), [search]);
   const [state, setState] = useState<State>({ status: 'pending' });
-  // 가짜 PG 모드면 '토스 테스트 결제'가 아니라 데모 결제 승인으로 안내 (실제 결제 연동으로 오해하지 않도록)
+  // 가짜 PG 모드면 실제 결제로 오해하지 않게 안내를 바꾼다
   const { data: tossConfig } = useAsync(() => tossApi.config(), []);
   const started = useRef(false);
 
@@ -35,7 +34,7 @@ export default function TossSuccessPage() {
   }, [params]);
 
   useEffect(() => {
-    // 개발 모드(StrictMode)의 effect 두 번 실행에도 요청은 한 번 — 두 번 가도 서버가 멱등하게 처리하지만 불필요한 호출을 줄임
+    // StrictMode에서 effect가 두 번 돌아도 한 번만 요청한다
     if (started.current) return;
     started.current = true;
     void confirm();

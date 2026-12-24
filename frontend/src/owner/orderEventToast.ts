@@ -15,7 +15,7 @@ export function orderEventToast(e: OwnerOrderEvent, storeName?: string): string 
     case 'PAYMENT_REFUNDED':
       return `주문 ${order} · ${won(e.amount)} 환불`;
     default:
-      // 서버가 먼저 배포돼 모르는 종류가 와도 서버 문구는 보여 줌
+      // 서버가 먼저 배포돼 모르는 종류가 와도 문구는 보여 준다
       return e.message;
   }
 }

@@ -1,4 +1,4 @@
-/** page 방식 목록 공통 — 전체 개수는 서버가 주지 않으므로(X-Has-Next만) 이전·다음만 */
+/** 서버가 전체 개수를 주지 않아 이전과 다음만 있다 */
 export function Pager({ page, hasNext, onChange }: { page: number; hasNext: boolean; onChange: (p: number) => void }) {
   if (page === 0 && !hasNext) return null;
   return (

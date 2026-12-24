@@ -1,7 +1,4 @@
-/**
- * 배송 주소 입력 검증 (#77) — 서버 entity.DeliveryAddress와 같은 규칙.
- * 서버가 최종 판단(400 INVALID_ADDRESS)하지만, 제출 전에 막아 왕복 없이 바로 안내하기 위함.
- */
+/** 규칙은 서버의 DeliveryAddress와 같아야 한다. 최종 판단은 서버가 하고, 여기서는 제출하기 전에 바로 알려 준다 */
 export const ROAD_ADDRESS_MAX = 150;
 export const DETAIL_ADDRESS_MAX = 100;
 
@@ -17,7 +14,7 @@ export type AddressErrors = Partial<Record<keyof AddressInput, string>>;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
-/** 앞뒤 공백을 지운 값 — 서버도 같은 방식으로 저장하므로 미리 맞춰 보냄 */
+/** 서버도 앞뒤 공백을 지우고 저장한다 */
 export function normalizeAddress(input: AddressInput): AddressInput {
   return {
     zipCode: input.zipCode.trim(),

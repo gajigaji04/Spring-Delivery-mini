@@ -17,20 +17,19 @@ import { useAsync } from '../hooks/useAsync';
 export default function CartPage() {
   const cart = useCart();
   const navigate = useNavigate();
-  // 기본은 체험용 주소 — 데모 서비스에 실제 집 주소가 저장되지 않도록. 실제 주소는 '주소 검색'을 골랐을 때만
+  // 데모 서비스에 실제 집 주소가 저장되지 않도록 체험용 주소를 기본으로 쓴다
   const [mode, setMode] = useState<'demo' | 'search'>('demo');
   const [address, setAddress] = useState<AddressInput>({ zipCode: '', roadAddress: '', detailAddress: '' });
   const [deliveryRequest, setDeliveryRequest] = useState('');
   const requestError = validateDeliveryRequest(deliveryRequest);
-  // 제출을 한 번 시도한 뒤부터 입력할 때마다 다시 검사 (처음부터 빨간 안내를 띄우지 않도록)
+  // 처음부터 오류를 보이지 않도록 한 번 제출한 뒤부터 검사한다
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const target = mode === 'demo' ? DEMO_ADDRESS : address;
   const addressErrors: AddressErrors = touched && mode === 'search' ? validateAddress(address) : {};
   const onAddressChange = useCallback((next: AddressInput) => setAddress(next), []);
   const [submitting, setSubmitting] = useState(false);
-  // 담은 메뉴가 아직 판매 중인지 서버에 다시 확인 — 데모 데이터 초기화·메뉴 삭제를 브라우저 장바구니는 모름 (cart/cartValidation)
-  // 수량만 바뀔 때는 다시 묻지 않도록 메뉴 구성(id·매장)이 바뀔 때만
+  // 담은 메뉴가 아직 판매 중인지 확인한다. 수량만 바뀌면 다시 묻지 않는다
   const menuKey = cart.lines.map((l) => `${l.menu.id}:${l.menu.storeId}`).join(',');
   const check = useAsync(
     () => (cart.lines.length > 0 ? checkCartMenus(cart.lines, menuApi.get) : Promise.resolve(null)),
@@ -58,17 +57,17 @@ export default function CartPage() {
       const items = cart.lines.map((l) => ({ menuId: l.menu.id, quantity: l.quantity }));
       const destination = normalizeAddress(target);
       const note = deliveryRequest.trim();
-      // 응답을 못 받고 다시 눌러도 같은 키 → 이미 만들어진 주문으로 이동
+      // 응답을 받지 못하고 다시 눌러도 이미 만든 주문으로 이동한다
       const order = await placeOrder([items, destination, note], (key) =>
         orderApi.create(items, destination, note, key),
       );
       cart.clear();
-      // 주문 생성 후 결제는 주문 상세에서 (주문요청 → 결제 → 결제완료)
+      // 결제는 주문 상세에서 한다
       navigate(`/orders/${order.id}`);
     } catch (err) {
       // 서버 주소 검증 실패(INVALID_ADDRESS)는 주소 칸 안내도 함께 보이게
       if (err instanceof ApiError && err.code === 'INVALID_ADDRESS') setTouched(true);
-      // 확인 뒤에 메뉴가 사라진 경우 — 다시 확인해 어떤 메뉴인지 표시
+      // 확인한 뒤에 메뉴가 사라졌으면 다시 확인해 어떤 메뉴인지 보여 준다
       if (err instanceof ApiError && err.code === 'MENU_NOT_FOUND') check.reload();
       setError(err);
     } finally {

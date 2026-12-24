@@ -1,5 +1,4 @@
-/* 고객 매장 목록 (`/stores`) — StoresPage에서만 import (매장 목록 청크와 함께 받음)
-   색·간격은 tokens.css, 버튼·칩 모양은 base.css와 같은 규칙 */
+/* 매장 목록 화면. StoresPage에서만 불러온다 */
 
 .stores__head {
   display: flex;
@@ -43,7 +42,7 @@
   pointer-events: none;
 }
 
-/* base.css의 input:not(...) 규칙(우선순위 0,2,1)보다 높아야 여백·높이·배경이 적용됨 */
+/* base.css의 input:not(...)보다 우선순위가 높아야 적용된다 */
 .stores .ssearch input[type='search'] {
   width: 100%;
   height: 52px;
@@ -166,7 +165,7 @@
   font-weight: 700;
 }
 
-/* ---- 카드 그리드: 모바일 1열 → 2열 → 3열 → 4열 ---- */
+/* 카드 그리드. 폭에 따라 1열에서 4열까지 늘어난다 */
 .sgrid {
   list-style: none;
   margin: 0;
@@ -210,7 +209,7 @@
   outline-offset: 2px;
 }
 
-/* 모바일: 가로형 카드 (커버 왼쪽) — 한 화면에 더 많은 매장이 보이도록 */
+/* 한 화면에 더 많이 보이도록 모바일에서는 가로형으로 놓는다 */
 .scard__media {
   position: relative;
   flex: none;
@@ -296,7 +295,7 @@
 }
 
 .scover::after {
-  /* 오른쪽 아래 큰 원 — 단색 면이 밋밋하지 않게 */
+  /* 단색이 밋밋하지 않도록 넣은 원 */
   content: '';
   position: absolute;
   width: 70%;

@@ -11,18 +11,13 @@ import { orderEventToast } from './orderEventToast';
 import { disableSound, enableSound, playNewOrderSound, soundSupported } from './sound';
 import { useOrderStream } from './useOrderStream';
 
-/*
- * 사장님 화면 공통 상태: 내 매장 목록·선택 매장·주문 목록·주문 상태 변경
- * 헤더(매장 전환·주문 배지)와 홈·주문 화면이 같은 데이터를 쓰므로 한 곳에서 받는다
- */
+/* 헤더, 홈, 주문 화면이 같은 매장과 주문을 쓰므로 한 곳에서 받는다 */
 
-// 선택 매장의 주문만 매장별 주문 API(GET /api/stores/{id}/orders — 서버가 본인 매장인지 확인, 아니면 403)로 받음 (2026-11-24)
-//   이전에는 내 모든 매장 주문(GET /api/orders)을 받아 화면에서 걸렀음 → 다른 매장 주문이 섞여 보일 수 있다는 배포 확인 결과로 서버 범위로 좁힘
-// 목록 API는 id 오름차순만 지원 → 최신 주문을 보려면 끝까지 받아야 함. 상한을 넘으면 화면에 알림 (백엔드 후보: 최신순·기간 필터)
+// 끝까지 받아야 하므로 상한을 두고, 넘으면 화면에 알린다
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 const STORE_KEY = 'owner:selectedStoreId';
-// 실시간 알림이 짧은 간격으로 여러 건 오면 목록 조회(전체 keyset)를 한 번으로 모음
+// 알림이 짧은 간격으로 여러 건 와도 목록은 한 번만 다시 받는다
 const REFRESH_COALESCE_MS = 400;
 
 interface OwnerValue {
@@ -35,15 +30,15 @@ interface OwnerValue {
   error: unknown;
   truncated: boolean;
   loadedAt: Date | null;
-  /** 성공하면 true — 실패는 error로 화면에 표시 */
+  /** 실패하면 error로 화면에 표시한다 */
   reload: () => Promise<boolean>;
   busyId: number | null;
-  /** 다음 단계로 한 칸 (수락 → 조리 → 배달 → 완료, orders/orderFlow) */
+  /** orders/orderFlow의 다음 단계로 바꾼다 */
   advance: (order: Order) => Promise<void>;
-  /** 주문 거절 + 결제 전액 취소 (V27) — 끝났거나 이미 다른 상태로 바뀌었으면 true (입력을 닫아도 됨) */
+  /** 이미 다른 상태로 바뀌었어도 true를 돌려줘 입력을 닫게 한다 */
   rejectOrder: (order: Order, reasonCode: string, detail: string) => Promise<boolean>;
   waitCount: number;
-  /** 실시간 주문 알림 연결 상태 (#76) — 사장님이 아니면 null */
+  /** 사장님이 아니면 null */
   streamStatus: StreamStatus | null;
   soundOn: boolean;
   /** 클릭 핸들러에서만 호출 (브라우저 자동 재생 정책) */
@@ -66,7 +61,7 @@ function saveStore(id: number): void {
   try {
     localStorage.setItem(STORE_KEY, String(id));
   } catch {
-    // 저장소를 못 쓰는 환경 — 다음 방문 때 첫 매장으로 시작할 뿐
+    // 저장하지 못하면 다음에 첫 매장으로 시작할 뿐이다
   }
 }
 
@@ -134,8 +129,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
     void reload();
   }, [isOwner, reload]);
 
-  // ---- 실시간 주문 알림 (#76) ----
-  // 화면 데이터는 항상 목록 API 결과 — 이벤트는 "다시 받을 때"라는 신호와 토스트 문구로만 씀
+  // 이벤트는 목록을 다시 받을 때라는 신호와 토스트 문구로만 쓰고, 화면은 항상 목록 API의 결과를 보여 준다
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const scheduleRefresh = useCallback(() => {
     clearTimeout(refreshTimer.current);
@@ -168,7 +162,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
   }, [soundOn, notify]);
   const soundAvailable = useMemo(soundSupported, []);
 
-  // 주문을 받은 매장과 같은 기준(effectiveStoreId)으로 고름 → 화면의 매장 이름과 주문 목록이 어긋나지 않음
+  // 매장 이름과 주문 목록이 어긋나지 않도록 같은 기준으로 고른다
   const store = stores.find((s) => s.id === targetStoreId) ?? null;
 
   const selectStore = useCallback(
@@ -190,12 +184,12 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       setBusyId(order.id);
       try {
         await orderApi.changeStatus(order.id, next.to);
-        // 응답 본문이 없어(204) 성공한 전이만 화면에 반영 — 실제 값은 다음 새로고침 때 서버 기준으로 맞춰짐
+        // 응답 본문이 없어 화면의 상태만 바꾼다. 다음에 새로 받을 때 서버 값으로 맞춰진다
         setAllOrders((list) => list.map((o) => (o.id === order.id ? { ...o, status: next.to } : o)));
         notify(`${next.done} · #${order.id}`);
       } catch (e) {
         notifyError(e);
-        // 다른 기기에서 먼저 처리했거나 고객이 취소함 → 최신 상태로
+        // 다른 기기에서 먼저 처리했거나 고객이 취소했다
         if (isStaleOrderState(e)) await reload();
       } finally {
         setBusyId(null);
@@ -211,12 +205,12 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       try {
         await orderApi.reject(order.id, reasonCode, detail);
         notify(`주문을 거절하고 결제를 취소했어요 · #${order.id}`);
-        // 저장된 사유 이름은 서버가 정함 → 화면에서 만들지 않고 목록을 다시 받음
+        // 저장된 사유 이름은 서버가 정하므로 목록을 다시 받는다
         await reload();
         return true;
       } catch (e) {
         notifyError(e);
-        // 그 사이 고객이 취소했거나 다른 화면에서 수락함 → 최신 상태로
+        // 그 사이 고객이 취소했거나 다른 화면에서 수락했다
         if (!isStaleOrderState(e)) return false;
         await reload();
         return true;

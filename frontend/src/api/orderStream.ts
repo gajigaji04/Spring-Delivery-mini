@@ -2,14 +2,9 @@ import { tokenStore } from '../auth/tokenStore';
 import { ApiError, STREAM_BASE_URL, buildUrl, refreshAccessToken, toApiError } from './client';
 import type { OwnerOrderEvent } from './types';
 
-/*
- * 사장님 실시간 주문 알림 연결 (SSE, GET /api/owner/order-events, #76)
- *
- * 브라우저 EventSource 대신 fetch 스트림을 쓰는 이유:
- * EventSource는 헤더를 못 붙여 Access Token을 URL(쿼리)에 넣어야 함 → 서버·프록시 접근 로그와 브라우저 기록에 토큰이 남음.
- * fetch는 다른 API와 같이 Authorization: Bearer를 쓰고, 401의 code로 재발급 여부를 판단할 수 있음 (docs/api.md "인증 토큰")
- * 대신 재연결은 직접 함 → owner/orderStreamController.ts
- */
+/* 사장님 실시간 주문 알림(SSE) 연결.
+   EventSource는 헤더를 붙일 수 없어 토큰을 URL에 넣어야 하고, 그러면 접근 로그에 남는다. 그래서 fetch로 받는다.
+   재연결은 owner/orderStreamController.ts가 한다 */
 
 const STREAM_PATH = '/api/owner/order-events';
 
@@ -19,7 +14,7 @@ export interface SseMessage {
   id: string | null;
 }
 
-/** text/event-stream 파서 — 조각(chunk) 경계가 줄 중간이어도 다음 조각과 이어 붙여 해석 */
+/** 조각이 줄 중간에서 끊겨도 다음 조각과 이어서 해석한다 */
 export class SseParser {
   private buffer = '';
   private event = '';
@@ -41,7 +36,7 @@ export class SseParser {
 
   private handleLine(line: string, out: SseMessage[]): void {
     if (line === '') {
-      // 빈 줄 = 이벤트 끝. 데이터가 없는 이벤트는 표준대로 버림
+      // 빈 줄이면 이벤트가 끝난 것이다. 데이터가 없는 이벤트는 표준대로 버린다
       if (this.data.length > 0) out.push({ event: this.event || 'message', data: this.data.join('\n'), id: this.id });
       this.event = '';
       this.data = [];
@@ -62,11 +57,11 @@ export interface StreamHandlers {
   /** 서버가 connected 이벤트를 보냄 = 구독 성공 */
   onOpen: () => void;
   onEvent: (event: OwnerOrderEvent) => void;
-  /** 하트비트 포함, 무엇이든 받으면 호출 — 조용히 끊긴 연결을 찾는 데 씀 */
+  /** 하트비트를 포함해 무엇이든 받으면 부른다. 조용히 끊긴 연결을 찾는 데 쓴다 */
   onActivity: () => void;
 }
 
-/** 다시 연결해도 같은 결과인 오류 (권한 없음·매장 없음·로그인 만료) → 재연결·주기 조회를 멈춤 */
+/** 권한이 없는 경우처럼 다시 연결해도 같은 오류라 멈춘다 */
 export function isFatalStreamError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404);
 }
@@ -78,10 +73,7 @@ async function fetchStream(signal: AbortSignal): Promise<Response> {
   return fetch(buildUrl(STREAM_PATH, undefined, STREAM_BASE_URL), { headers, signal, cache: 'no-store' });
 }
 
-/**
- * 연결 1번 — 서버가 연결을 정상 종료하면 resolve, 실패하면 reject
- * Access 만료(TOKEN_EXPIRED)면 재발급 후 1번 다시 시도 (single-flight 재발급은 client.ts와 공유)
- */
+/** 서버가 정상 종료하면 resolve, 실패하면 reject. 토큰이 만료됐으면 재발급하고 한 번 더 시도한다 */
 export async function openOrderStream(signal: AbortSignal, handlers: StreamHandlers): Promise<void> {
   let res = await fetchStream(signal);
   if (res.status === 401) {

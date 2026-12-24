@@ -7,15 +7,14 @@ import { ErrorMessage } from '../../components/ErrorMessage';
 import { Money, settlementStatusLabel, StatusBadge } from '../../components/format';
 import { useAsync } from '../../hooks/useAsync';
 
-/** 어제(Asia/Seoul) — 정산이 하나도 없거나 최근 날짜 조회가 실패했을 때의 기본값 (정산은 D+1 01:10에 전날분 집계) */
+/** 정산이 없거나 최근 날짜를 조회하지 못했을 때의 기본값 */
 function yesterdayInSeoul(): string {
   const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d); // yyyy-MM-dd
 }
 
 export default function AdminSettlementsPage() {
-  // 기본 날짜 = 정산이 있는 가장 최근 날짜 (서버 조회, 하드코딩 없음) → 데이터가 없는 어제로 열려 빈 목록만 보이던 문제
-  //   (배포 데모는 정산이 데모 매장 생성일 이전 3일에만 있음). 정해지기 전(null)에는 목록을 조회하지 않음
+  // 어제로 열면 빈 목록만 보일 수 있어 정산이 있는 가장 최근 날짜로 연다. 정해지기 전에는 조회하지 않는다
   const [date, setDate] = useState<string | null>(null);
   const [status, setStatus] = useState<SettlementStatus | ''>('');
   const { data, error, loading, reload } = useAsync(
@@ -89,7 +88,7 @@ export default function AdminSettlementsPage() {
                   <td><StatusBadge label={settlementStatusLabel[s.status]} /></td>
                   <td className="amount"><Money value={s.settlementAmount} /></td>
                   <td>
-                    {/* 상태 전이는 서버가 판단(위반 409) — 버튼은 현재 상태에서 가능한 것만 보여줌 */}
+                    {/* 지금 상태에서 할 수 있는 버튼만 보여 준다. 최종 판단은 서버가 한다 */}
                     {s.status === 'PENDING' && (
                       <button type="button" className="btn" disabled={busyId === s.id} onClick={() => act(s.id, adminApi.confirm)}>
                         확정

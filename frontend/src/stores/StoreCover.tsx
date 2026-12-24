@@ -1,10 +1,6 @@
 import type { CSSProperties } from 'react';
 
-/**
- * 매장 대표 이미지 자리 — API에 이미지가 없어 매장 이름 첫 글자 + 브랜드 톤 무늬로 만든 기본 커버.
- * 같은 매장은 항상 같은 색 (id로 결정) → 목록을 다시 열어도 매장을 알아보기 쉬움. 장식이라 aria-hidden.
- * 이미지 필드가 생기면 이 컴포넌트에서 <img loading="lazy">로 바꾸고 없을 때만 지금 모양을 씀
- */
+/** API에 이미지가 없어 매장 이름의 첫 글자로 만든 기본 커버. 알아보기 쉽도록 같은 매장은 항상 같은 색을 쓴다 */
 const TONES = [
   { bg: 'var(--tomato-soft)', fg: 'var(--tomato-700)', dot: 'rgba(207, 62, 30, 0.14)' },
   { bg: 'var(--hold-bg)', fg: 'var(--hold-fg)', dot: 'rgba(138, 86, 0, 0.13)' },

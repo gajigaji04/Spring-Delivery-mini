@@ -21,7 +21,7 @@ function open(orders: Order[], routes: FakeRoutes = {}) {
   return view;
 }
 
-// 표(넓은 화면)와 카드(휴대폰)가 함께 그려지고 CSS로 하나만 보임 → 표의 행을 기준으로 검사
+// 표와 카드가 함께 그려지고 CSS로 하나만 보이므로 표의 행을 확인한다
 async function row(id: number) {
   const link = await screen.findByRole('link', { name: `#${id}` });
   return within(link.closest<HTMLElement>('.orow')!);

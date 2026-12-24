@@ -22,7 +22,7 @@ export default function SignupPage() {
     setError(null);
     try {
       await authApi.signup(username, password, email.trim() || undefined);
-      // 이메일은 인증 메일의 링크를 열어야 등록됨 (V24)
+      // 인증 메일의 링크를 열어야 이메일이 등록된다
       notify(email.trim() ? '가입했어요. 메일함의 인증 링크를 열어 이메일을 인증해 주세요' : '가입했어요. 로그인해 주세요');
       navigate('/login');
     } catch (err) {
@@ -42,7 +42,7 @@ export default function SignupPage() {
     >
       <div className="lpanel__head">
         <h2>회원가입</h2>
-        {/* 역할은 고르지 않음 — 서버가 고객으로만 가입시키고, 사장님은 승인제 */}
+        {/* 서버는 고객으로만 가입시킨다 */}
         <p>사장님은 가입 후 '내 정보'에서 전환을 신청하면 관리자 승인 뒤 이용할 수 있어요.</p>
       </div>
       <form className="lform" onSubmit={onSubmit}>
@@ -74,7 +74,7 @@ export default function SignupPage() {
           />
         </div>
         <div className="fld">
-          {/* 선택 (V23) — 비밀번호 찾기 메일을 받을 주소. 나중에 내 정보에서 등록해도 됨 */}
+          {/* 선택. 나중에 내 정보에서 등록할 수 있다 */}
           <label htmlFor="signup-email">이메일 (선택, 비밀번호 찾기용)</label>
           <input
             id="signup-email"

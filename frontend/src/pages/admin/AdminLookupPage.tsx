@@ -26,10 +26,7 @@ import {
 import { Pager } from '../../components/Pager';
 import { useAsync } from '../../hooks/useAsync';
 
-/**
- * 통합 검색·처리 이력 (운영 관리 모듈 backoffice)
- * 탭과 검색어를 주소에 둠 → 결과에서 회원·매장을 눌러 이어 찾은 뒤 뒤로 가기로 돌아올 수 있음
- */
+/** 결과에서 이어서 찾은 뒤 뒤로 가기로 돌아올 수 있도록 탭과 검색어를 주소에 둔다 */
 export default function AdminLookupPage() {
   const { me } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -71,7 +68,7 @@ export default function AdminLookupPage() {
 function SearchPanel({ keyword, onSearch }: { keyword: string; onSearch: (q: string) => void }) {
   const [input, setInput] = useState(keyword);
   const [invalid, setInvalid] = useState<string | null>(null);
-  // 주소로 바로 들어온 잘못된 검색어는 서버에 보내지 않음
+  // 주소로 바로 들어온 잘못된 검색어는 보내지 않는다
   const searchable = keyword !== '' && !keywordError(keyword);
   const { data, error, loading, reload } = useAsync(
     () => (searchable ? backofficeApi.search(keyword) : Promise.resolve(undefined)),
@@ -83,7 +80,7 @@ function SearchPanel({ keyword, onSearch }: { keyword: string; onSearch: (q: str
     const problem = keywordError(input);
     setInvalid(problem);
     if (problem) return;
-    // 같은 검색어면 주소가 그대로라 다시 조회되지 않음 → 직접 새로 읽음
+    // 같은 검색어면 주소가 바뀌지 않아 직접 다시 읽는다
     if (input.trim() === keyword) reload();
     else onSearch(input.trim());
   };

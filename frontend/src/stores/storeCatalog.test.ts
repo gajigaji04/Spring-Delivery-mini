@@ -15,7 +15,7 @@ function menu(id: number, storeId: number, name: string, price: number): Menu {
 const stores = [
   store(1, '샘플매장 성수점', '2026-01-10T10:00:00'),
   store(2, '가나다 분식', '2026-11-15T10:00:00'), // 신규
-  store(3, '피자 하우스', '2026-06-01T10:00:00'), // 메뉴 없음
+  store(3, '피자 하우스', '2026-06-01T10:00:00'), // 메뉴가 없는 매장
 ];
 const menus = summarizeMenus([
   menu(1, 1, '아메리카노', 4500),

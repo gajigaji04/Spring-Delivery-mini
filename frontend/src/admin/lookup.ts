@@ -2,10 +2,10 @@ import type { HistoryItem, HistoryType, Role } from '../api/types';
 
 export const SEARCH_MAX = 50;
 
-/** 서버 SearchService와 같은 규칙 — 통과하면 null, 아니면 화면에 보일 안내 문장 */
+/** 통과하면 null. 규칙은 서버의 SearchService와 같아야 한다 */
 export function keywordError(input: string): string | null {
   const keyword = input.trim();
-  if (/^#?\d{1,18}$/.test(keyword)) return null; // 주문번호는 한 자리도 있음
+  if (/^#?\d{1,18}$/.test(keyword)) return null; // 주문번호는 한 자리도 있다
   if (keyword.length < 2) return '두 글자 이상 입력해 주세요. 주문번호는 한 자리도 됩니다.';
   return keyword.length > SEARCH_MAX ? `검색어는 ${SEARCH_MAX}자 이하로 입력해 주세요.` : null;
 }
@@ -36,12 +36,12 @@ export function historyLabel(item: Pick<HistoryItem, 'action'>): string {
 
 const TARGET_LABEL: Record<HistoryType, string> = { SETTLEMENT: '정산', OWNER_APPLICATION: '신청', REFUND: '주문', FEE_RATE: '매장' };
 
-/** 처리자가 없을 때 — 환불은 V29 이전 기록이 없거나 체험 관리자에게 가려진 것이고, 응답만으로는 구분할 수 없음 */
+/** V29 이전 환불인지, 체험 관리자에게 가려진 것인지는 응답만으로 구분할 수 없다 */
 export function missingActorLabel(item: Pick<HistoryItem, 'type'>): string {
   return item.type === 'REFUND' ? '기록 없음·비공개' : '비공개';
 }
 
-/** 주문 #12 · 데모 치킨 */
+/** 예: 주문 #12 · 데모 치킨 */
 export function historyTarget(item: Pick<HistoryItem, 'type' | 'targetId' | 'subject'>): string {
   return `${TARGET_LABEL[item.type]} #${item.targetId} · ${item.subject}`;
 }

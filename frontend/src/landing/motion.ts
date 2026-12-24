@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
 /**
- * 랜딩 애니메이션 도구 — 라이브러리(Framer Motion 등) 없이 IntersectionObserver + CSS 전환만 사용.
- * 랜딩 한 화면을 위해 의존성을 늘리지 않기 위함 (등장·순차 등장·카운트업 정도는 CSS로 충분).
- * 동작 줄이기(prefers-reduced-motion)면 처음부터 최종 상태로 보여 줌.
+ * 한 화면 때문에 의존성을 늘리지 않도록 IntersectionObserver와 CSS만 쓴다.
+ * 동작 줄이기 설정이면 처음부터 최종 상태로 보여 준다
  */
 
 export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 }
 
-// 요소마다 관찰자를 만들지 않고 하나를 공유 — 탭 전환으로 나중에 나타나는 요소도 같은 관찰자에 등록
+// 요소마다 만들지 않고 관찰자 하나를 함께 쓴다
 type Listener = (visible: boolean) => void;
 let observer: IntersectionObserver | null = null;
 const listeners = new WeakMap<Element, Listener>();
@@ -21,11 +20,11 @@ function sharedObserver(): IntersectionObserver {
       for (const entry of entries) {
         if (entry.isIntersecting) {
           listeners.get(entry.target)?.(true);
-          observer?.unobserve(entry.target); // 한 번 나타나면 끝 (스크롤을 올려도 다시 숨기지 않음)
+          observer?.unobserve(entry.target); // 한 번 나타나면 다시 숨기지 않는다
         }
       }
     },
-    // 화면 아래쪽 10%에 닿기 전에 시작 → 사용자가 빈 자리를 보지 않음
+    // 빈 자리가 보이지 않도록 화면에 조금 들어왔을 때 시작한다
     { rootMargin: '0px 0px -10% 0px', threshold: 0.12 },
   );
   return observer;
@@ -51,7 +50,7 @@ export function useInView<T extends Element>(): [RefObject<T | null>, boolean] {
   return [ref, visible];
 }
 
-/** 0 → target 카운트업 (easeOutCubic). start가 true가 될 때 한 번 */
+/** start가 true가 되면 0부터 target까지 한 번 센다 */
 export function useCountUp(target: number, start: boolean, durationMs = 1100): number {
   const [value, setValue] = useState(() => (prefersReducedMotion() ? target : 0));
 
@@ -79,10 +78,7 @@ export function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
-/**
- * 화면별 title·description. 떠날 때는 leaveTitle로 바꿈 —
- * index.html의 기본 title이 랜딩 문구(검색엔진이 `/`에서 처음 받는 HTML)라 "이전 값 복원"으로는 다른 화면에 랜딩 문구가 남음
- */
+/** index.html의 기본 title이 랜딩 문구라 떠날 때 이전 값으로 되돌리면 다른 화면에 남는다. 그래서 leaveTitle로 바꾼다 */
 export function usePageMeta(title: string, description: string, leaveTitle: string): void {
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');

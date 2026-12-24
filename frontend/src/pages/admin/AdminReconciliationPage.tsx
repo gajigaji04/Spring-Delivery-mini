@@ -17,7 +17,7 @@ const TABS = [
   { key: 'runs', label: '실행 기록' },
 ] as const;
 
-/** 대사 결과 확인·처리 (V33 토스, V34 정산). 화면은 결제·정산 금액을 바꾸지 않고 확인 결과만 남김 */
+/** 결제와 정산 금액은 바꾸지 않고 확인한 결과만 남긴다 */
 export default function AdminReconciliationPage() {
   const { me } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -56,7 +56,7 @@ export default function AdminReconciliationPage() {
   );
 }
 
-/** 버튼 요청 공통 — 진행 중에는 같은 줄의 버튼을 막고, 실패하면 오류를 보여 줌 */
+/** 요청하는 동안 같은 줄의 버튼을 막는다 */
 function useAction() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -76,7 +76,7 @@ function useAction() {
   return { busyId, error, act };
 }
 
-/** 처리 내용을 적고 닫는 폼 — 표의 행 아래에 펼침 */
+/** 표의 행 아래에 펼치는 처리 내용 입력 */
 function CloseForm({ colSpan, guide, busy, onSubmit, onCancel }: {
   colSpan: number;
   guide: ReactNode;

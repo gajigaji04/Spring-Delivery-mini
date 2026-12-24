@@ -30,8 +30,7 @@ export default function LoginPage() {
     setSubmitting(true);
     setError(null);
     try {
-      // 역할은 로그인 직후 받은 /me(DB 기준)로 판단 → 막혀 있던 화면이 이 역할에 맞으면 그리로, 아니면 역할별 첫 화면
-      // (예: 고객 화면에서 로그아웃 후 관리자로 로그인하면 고객 화면이 아니라 관리자 화면)
+      // 막혀 있던 화면이 이 역할에 맞으면 그리로, 아니면 역할의 첫 화면으로 보낸다
       const info = await login(username.trim(), password);
       navigate(postLoginPath(from, info.role, ROLE_HOME), { replace: true });
     } catch (err) {
@@ -40,8 +39,8 @@ export default function LoginPage() {
     }
   };
 
-  // 체험하기 — 고객·사장님은 아이디·공개 데모 비밀번호를 채우고 로그인은 직접 누름
-  // 관리자는 비밀번호를 화면·빌드 결과에 두지 않으므로 서버의 체험 로그인으로 바로 들어감 (데모 데이터만 다룸)
+  // 고객과 사장님은 아이디와 공개 비밀번호를 채워 준다.
+  // 관리자는 비밀번호를 화면에 두지 않으려고 서버의 체험 로그인을 쓴다
   const onDemo = async (account: DemoAccount) => {
     setUsername(account.username);
     setError(null);

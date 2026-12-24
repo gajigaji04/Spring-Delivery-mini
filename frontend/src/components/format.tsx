@@ -9,7 +9,7 @@ export function Money({ value }: { value: number }) {
   return <span className="num">{won(value)}</span>;
 }
 
-/** 서버 시각은 Asia/Seoul 기준 오프셋 없는 문자열 → Date로 바꾸면 브라우저 시간대가 섞이므로 문자열 그대로 자름 */
+/** 서버 시각에는 시간대가 없어 Date로 바꾸면 브라우저 시간대가 섞인다. 그래서 문자열을 그대로 자른다 */
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '-';
   return value.replace('T', ' ').slice(0, 16);
@@ -25,7 +25,7 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
   ORDER_CANCELLED: '취소',
 };
 
-/** 사장님 관점 — 결제 완료 = 수락 대기, 수락 = 조리 대기 (다음에 할 일이 보이도록) */
+/** 사장님이 다음에 할 일이 보이는 이름을 쓴다. 결제 완료는 수락 대기, 수락은 조리 대기다 */
 export const ownerStatusLabel: Record<OrderStatus, string> = {
   ...orderStatusLabel,
   PAYMENT_COMPLETED: '수락 대기',
@@ -41,7 +41,7 @@ export function rejectionText(rejection: OrderRejection): string {
   return rejection.detail ? `${rejection.reason} · ${rejection.detail}` : rejection.reason;
 }
 
-/** 상태 의미 색 — 대기(행동 필요)·진행·완료·예정·취소 (디자인 03 상태 의미) */
+/** 상태의 의미별 색 */
 export const orderStatusTone: Record<OrderStatus, Tone> = {
   ORDER_REQUEST: 'warn',
   PAYMENT_COMPLETED: 'wait',

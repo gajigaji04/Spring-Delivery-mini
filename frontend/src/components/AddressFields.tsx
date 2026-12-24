@@ -9,9 +9,8 @@ interface Props {
 }
 
 /**
- * 배송 주소 입력 (#77) — 우편번호·도로명은 다음 우편번호 검색 결과로 채우고, 상세 주소만 직접 입력.
- * 검색 창은 팝업 대신 화면 안에 띄움(embed): 모바일·팝업 차단에서도 동작.
- * 검색 스크립트를 못 불러오면(차단·오프라인) 우편번호·도로명을 직접 입력할 수 있게 열어 줌 — 주문이 막히지 않도록.
+ * 우편번호와 도로명은 검색 결과로 채우고 상세 주소만 입력받는다.
+ * 팝업이 막힌 환경에서도 쓸 수 있도록 검색 창을 화면 안에 띄운다. 검색 스크립트를 불러오지 못하면 직접 입력하게 한다
  */
 export function AddressFields({ value, onChange, errors }: Props) {
   const [searching, setSearching] = useState(false);
@@ -19,7 +18,7 @@ export function AddressFields({ value, onChange, errors }: Props) {
   const [loadError, setLoadError] = useState(false);
   const layerRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLInputElement>(null);
-  // embed 콜백이 최신 value를 쓰도록 (검색 중에 상세 주소를 바꿔도 덮어쓰지 않음)
+  // 검색하는 동안 바꾼 상세 주소를 덮어쓰지 않도록 최신 값을 쓴다
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -90,7 +89,7 @@ export function AddressFields({ value, onChange, errors }: Props) {
         />
       </label>
       <label>
-        {/* .form label은 grid라 글자와 span을 한 덩어리로 묶어야 한 줄에 나옴 */}
+        {/* .form label이 grid라 한 덩어리로 묶어야 한 줄에 나온다 */}
         <span>
           상세 주소 <span className="muted">(선택)</span>
         </span>

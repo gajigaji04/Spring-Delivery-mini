@@ -13,8 +13,7 @@ import { isAwaitingStoreUpdate, isCancellable, ORDER_POLL_MS } from '../orders/o
 import { RejectOrderForm } from './owner/RejectOrderForm';
 import { fakeTossCheckoutPath, openTossCardPayment } from '../payments/tossSdk';
 
-// 결제 응답을 못 받은 채(타임아웃·새로고침) 다시 누르면 같은 키로 보내야 이중 결제가 안 됨
-// → 주문별로 키를 sessionStorage에 두고, 결제가 끝나면 지움 (docs/api.md 멱등성 키)
+// 응답을 받지 못하고 다시 눌러도 두 번 결제되지 않도록 주문별 키를 sessionStorage에 두고, 결제가 끝나면 지운다
 function idempotencyKeyFor(orderId: number): string {
   const storageKey = `pay-key:${orderId}`;
   try {
@@ -32,7 +31,7 @@ function forgetIdempotencyKey(orderId: number): void {
   try {
     sessionStorage.removeItem(`pay-key:${orderId}`);
   } catch {
-    // 저장소를 못 쓰는 환경 — 지울 것도 없음
+    // 저장소를 쓸 수 없으면 지울 것도 없다
   }
 }
 
@@ -41,7 +40,7 @@ export default function OrderDetailPage() {
   const { me } = useAuth();
   const navigate = useNavigate();
   const { data: order, error, loading, reload } = useAsync(() => orderApi.get(orderId), [orderId]);
-  // 토스 결제 사용 여부 (V20) — 키가 없거나 조회에 실패하면 모의 결제 버튼
+  // 키가 없거나 조회에 실패하면 모의 결제 버튼을 보여 준다
   const isCustomer = me?.role === 'CUSTOMER';
   const { data: tossConfig, error: tossConfigError } = useAsync(
     () => (isCustomer ? tossApi.config() : Promise.resolve(null)),
@@ -63,7 +62,7 @@ export default function OrderDetailPage() {
       reload();
     } catch (err) {
       setActionError(err);
-      // 다른 탭·기기에서 이미 결제·취소된 경우 — 버튼이 최신 상태와 맞도록 주문을 다시 불러옴 (#77)
+      // 다른 탭에서 이미 결제하거나 취소했으면 주문을 다시 불러온다
       if (isStaleOrderState(err)) {
         after?.();
         reload();
@@ -73,8 +72,7 @@ export default function OrderDetailPage() {
     }
   };
 
-  // 고객: 사장님이 처리하면 새로고침 없이 반영 (orders/orderLive — 결제완료부터 배달 중까지만 10초마다 다시 조회)
-  //   → 수락된 주문에 취소 버튼이 남아 있는 시간을 줄임. 그 사이 눌러도 서버가 409로 막고 화면을 다시 불러옴(isStaleOrderState)
+  // 사장님이 처리하면 새로고침 없이 반영한다. 그 사이 취소를 눌러도 서버가 409로 막는다
   usePolling(isCustomer && order != null && isAwaitingStoreUpdate(order.status) && !busy, ORDER_POLL_MS, reload);
 
   if (loading && !order) return <DelayedSpinner />;
@@ -153,7 +151,7 @@ export default function OrderDetailPage() {
       <ErrorMessage error={actionError} />
       <div className="row">
         {isCustomer && order.status === 'ORDER_REQUEST' && tossEnabled && (
-          // 서버가 정한 금액·주문번호로 결제창을 엶 → 성공하면 /payments/toss/success로 이동해 서버 승인 (V20)
+          // 성공하면 /payments/toss/success로 이동해 서버에 승인을 요청한다
           <button
             type="button"
             className="btn"
@@ -161,13 +159,13 @@ export default function OrderDetailPage() {
             onClick={() =>
               run(async () => {
                 const checkout = await tossApi.checkout(order.id);
-                // 가짜 PG 모드(V21)면 토스 SDK 대신 이 앱의 가짜 결제창으로
+                // 가짜 PG 모드면 이 앱의 가짜 결제창으로 간다
                 if (tossConfig?.mode === 'FAKE') navigate(fakeTossCheckoutPath(checkout, order.id));
                 else await openTossCardPayment(checkout, order.id);
               })
             }
           >
-            {/* 가짜 PG 모드는 실제 토스 결제창이 아님 → '토스 결제창'으로 오해하지 않도록 '데모 결제 승인'으로 표시 */}
+            {/* 실제 토스 결제창으로 오해하지 않게 이름을 바꾼다 */}
             {tossConfig?.mode === 'FAKE' ? '데모 결제 승인 (실제 결제 없음)' : '토스페이먼츠로 결제 (테스트)'}
           </button>
         )}

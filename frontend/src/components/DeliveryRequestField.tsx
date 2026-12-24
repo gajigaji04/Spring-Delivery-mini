@@ -6,7 +6,7 @@ interface Props {
   error: string | null;
 }
 
-/** 배달 요청사항 (선택) — 자주 쓰는 문구 칩 + 직접 입력. 같은 칩을 다시 누르면 지움 */
+/** 같은 칩을 다시 누르면 지운다 */
 export function DeliveryRequestField({ value, onChange, error }: Props) {
   const length = value.trim().length;
   return (

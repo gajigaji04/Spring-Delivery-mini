@@ -5,7 +5,7 @@ interface Props {
   children: ReactNode;
   as?: ElementType;
   className?: string;
-  /** 순차 등장용 지연(ms) — 같은 묶음 안에서 80~120ms씩 늘림 */
+  /** 차례로 나타나게 하는 지연(ms) */
   delay?: number;
   id?: string;
 }

@@ -11,7 +11,7 @@ export interface NextStep {
   done: string;
 }
 
-// 서버 Order의 전이 규칙과 같은 순서 — 홈·주문 관리·주문 상세가 함께 써서 화면마다 다음 단계가 어긋나지 않게 함
+// 순서는 서버의 Order와 같아야 한다. 화면마다 다음 단계가 어긋나지 않도록 여기에만 둔다
 const NEXT: Partial<Record<OrderStatus, NextStep>> = {
   PAYMENT_COMPLETED: { to: 'ORDER_ACCEPTED', action: '주문 수락', done: '주문을 수락했어요' },
   ORDER_ACCEPTED: { to: 'COOKING', action: '조리 시작', done: '조리를 시작했어요' },
@@ -19,12 +19,12 @@ const NEXT: Partial<Record<OrderStatus, NextStep>> = {
   DELIVERING: { to: 'DELIVERY_COMPLETED', action: '배달 완료', done: '배달 완료로 처리했어요' },
 };
 
-/** 사장님이 할 다음 처리 — 결제 전이거나 끝난 주문이면 undefined */
+/** 결제 전이거나 끝난 주문이면 undefined */
 export function nextStep(status: OrderStatus): NextStep | undefined {
   return NEXT[status];
 }
 
-/** 수락한 뒤 배달이 끝나기 전 (조리 대기·조리 중·배달 중) */
+/** 수락한 뒤 배달이 끝나기 전 */
 export function isInProgress(status: OrderStatus): boolean {
   return status === 'ORDER_ACCEPTED' || status === 'COOKING' || status === 'DELIVERING';
 }

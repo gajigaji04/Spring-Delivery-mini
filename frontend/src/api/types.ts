@@ -1,4 +1,4 @@
-// 백엔드 응답 형식 — 기준은 docs/api.md. 날짜·시각은 Asia/Seoul 기준 문자열(ISO, 오프셋 없음)
+// 기준은 docs/api.md. 시각은 시간대 표시가 없는 Asia/Seoul 문자열이다
 export type Role = 'CUSTOMER' | 'OWNER' | 'ADMIN';
 
 export type OrderStatus =
@@ -26,22 +26,22 @@ export interface MyInfo {
   role: Role;
   createdAt: string;
   storeIds: number[];
-  /** 비밀번호 찾기 메일 주소 (V23), 없으면 null */
+  /** 없으면 null */
   email: string | null;
-  /** false면 소셜 전용 회원 — 현재 비밀번호 없이 비밀번호를 설정 */
+  /** false면 소셜로만 가입한 회원이라 현재 비밀번호 없이 설정한다 */
   hasPassword: boolean;
-  /** 공개 데모 계정 — 비밀번호·이메일 변경 불가 */
+  /** 공개 데모 계정은 비밀번호와 이메일을 바꿀 수 없다 */
   demoAccount: boolean;
-  /** email이 인증된 주소인지 (V24) — false면 비밀번호 찾기에 쓸 수 없음 */
+  /** false면 비밀번호 찾기에 쓸 수 없다 */
   emailVerified: boolean;
-  /** 인증 메일을 보내고 링크를 기다리는 주소 (V24), 없으면 null — 인증 전까지 email은 그대로 */
+  /** 인증을 기다리는 주소. 없으면 null */
   pendingEmail: string | null;
 }
 
 export interface Store {
   id: number;
   name: string;
-  /** 가게 소개 (V30), 없으면 null */
+  /** 없으면 null */
   description: string | null;
   ownerId: number;
   createdAt: string;
@@ -72,19 +72,19 @@ export interface Order {
   storeName: string;
   items: OrderItem[];
   totalPrice: number;
-  /** 한 줄 주소 (도로명 + 상세) — 기존 주문도 항상 있음. 화면 표시는 이 값 */
+  /** 도로명과 상세 주소를 합친 한 줄. 화면에는 이 값을 보여 준다 */
   deliveryAddress: string;
-  /** 나눈 주소 (#77) — V18 이전 주문은 null */
+  /** V18 이전 주문은 null */
   zipCode: string | null;
   roadAddress: string | null;
   detailAddress: string | null;
-  /** 배달 요청사항 (선택, V19) — 없으면 null */
+  /** 없으면 null */
   deliveryRequest: string | null;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
   deliveredAt: string | null;
-  /** 매장이 거절한 주문만 (V27) — 고객이 취소한 주문은 null */
+  /** 고객이 취소한 주문은 null */
   rejection: OrderRejection | null;
 }
 
@@ -199,7 +199,7 @@ export type MismatchType =
   | 'CARRYOVER_MISMATCH'
   | 'REFUND_NOT_DEDUCTED';
 
-/** 대사 실행 1회 (V33, V34). compared*는 토스 금액 또는 정산에 적힌 금액 */
+/** compared로 시작하는 값은 토스 금액, 정산 대사는 정산에 적힌 금액 */
 export interface ReconciliationRun {
   id: number;
   kind: ReconciliationKind;
@@ -240,7 +240,7 @@ export interface ReconciliationMismatch {
   handleNote: string | null;
 }
 
-/** 토스 승인 시도 (V32) — 관리자 화면은 자동으로 판단하지 못한 NEEDS_REVIEW만 조회 */
+/** 관리자 화면에서는 자동으로 판단하지 못한 NEEDS_REVIEW만 조회한다 */
 export interface PaymentAttempt {
   id: number;
   orderId: number;
@@ -257,7 +257,7 @@ export interface PaymentAttempt {
 
 export type OwnerApplicationStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED';
 
-/** 사장님 전환 신청 (V17 승인제) */
+/** 사장님 전환 신청 */
 export interface OwnerApplication {
   id: number;
   userId: number;
@@ -279,10 +279,10 @@ export interface ApiErrorBody {
   traceId: string;
 }
 
-/** 사장님 실시간 주문 알림 (SSE `order` 이벤트, #76) — 토스트용. 목록은 API로 다시 받음 */
+/** 토스트에만 쓰고 목록은 API로 다시 받는다 */
 export interface OwnerOrderEvent {
   notificationId: number;
-  /** 새 주문 / 고객 취소 (V31) / 배달 완료 후 관리자 환불 */
+  /** 새 주문, 고객 취소, 배달완료 후 관리자 환불 */
   type: 'PAYMENT_COMPLETED' | 'ORDER_CANCELLED' | 'PAYMENT_REFUNDED';
   orderId: number;
   storeId: number;
@@ -291,15 +291,15 @@ export interface OwnerOrderEvent {
   occurredAt: string;
 }
 
-/** 토스 결제 사용 여부 (V20) — 키가 없으면 enabled=false, 화면은 모의 결제 버튼 */
+/** 키가 없으면 enabled가 false이고 화면은 모의 결제를 보여 준다 */
 export interface TossConfig {
   enabled: boolean;
   clientKey: string | null;
-  /** REAL: 토스 테스트 결제창 / FAKE: 토스에 접속하지 않는 가짜 결제창 (V21) */
+  /** FAKE면 토스에 접속하지 않는 가짜 결제창을 쓴다 */
   mode: 'REAL' | 'FAKE';
 }
 
-/** 결제창(requestPayment)에 그대로 넘길 값 — 금액·주문번호는 서버가 정함 */
+/** 결제창에 그대로 넘기는 값. 금액과 주문번호는 서버가 정한다 */
 export interface TossCheckout {
   clientKey: string;
   customerKey: string;
@@ -308,7 +308,7 @@ export interface TossCheckout {
   orderName: string;
 }
 
-/** 공통코드 그룹·코드 (V26, backoffice) — version은 수정할 때 그대로 돌려보냄 (동시 수정이면 409) */
+/** version은 수정할 때 그대로 돌려보낸다. 그 사이 다른 관리자가 고쳤으면 409 */
 export interface CodeGroup {
   groupCode: string;
   name: string;
@@ -328,7 +328,7 @@ export interface CommonCode {
   updatedAt: string;
 }
 
-/** 주문·매출 통계 (backoffice) — 매출은 결제일, 환불은 환불일, 주문 상태는 주문일 기준 */
+/** 매출은 결제일, 환불은 환불일, 주문 상태는 주문일 기준 */
 export interface DailySales {
   date: string;
   paymentCount: number;
@@ -357,7 +357,7 @@ export interface SalesStatistics {
   topStores: { storeId: number; storeName: string; paymentCount: number; salesAmount: number }[];
 }
 
-/** 통합 검색 (backoffice) — 종류마다 10건까지. hasMore면 더 있음 */
+/** 종류마다 10건까지. 더 있으면 hasMore가 true */
 export interface SearchSection<T> {
   items: T[];
   hasMore: boolean;
@@ -378,7 +378,7 @@ export interface SearchResult {
   }>;
 }
 
-/** 처리 이력 (backoffice) — targetId는 정산·신청 번호, 환불이면 주문 번호 */
+/** targetId는 정산이나 신청 번호. 환불이면 주문 번호 */
 export type HistoryType = 'SETTLEMENT' | 'OWNER_APPLICATION' | 'REFUND' | 'FEE_RATE';
 
 export interface HistoryItem {

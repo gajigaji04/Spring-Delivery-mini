@@ -10,7 +10,7 @@ describe('서버 깨우기', () => {
     vi.useRealTimers();
   });
 
-  // 가짜 시계: sleep만큼 시간이 흐름
+  // sleep한 만큼 시간이 흐르는 가짜 시계
   function clock() {
     let t = 0;
     return {

@@ -1,10 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { serverWake } from '../api/client';
 
-/**
- * 서버가 절전에서 깨어나는 동안 화면 위에 띄우는 안내 (api/serverWake.ts)
- * 깨어 있는 서버에서는 확인 응답이 2초 안에 와서 보이지 않음
- */
+/** 서버가 절전에서 깨어나는 동안 띄우는 안내. 깨어 있으면 2초 안에 응답이 와서 보이지 않는다 */
 export function ServerWakeBanner() {
   const state = useSyncExternalStore(serverWake.subscribe, serverWake.getState);
   if (state === 'waking') {

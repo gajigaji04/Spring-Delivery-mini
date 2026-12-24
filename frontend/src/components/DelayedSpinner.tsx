@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** 0.4초 안에 끝나는 로딩은 표시하지 않음 — 짧은 깜빡임이 더 느리게 느껴지므로 */
+/** 금방 끝나는 로딩에 표시가 깜빡이면 더 느리게 느껴지므로 0.4초 뒤에 보여 준다 */
 export function DelayedSpinner({ delayMs = 400 }: { delayMs?: number }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {

@@ -10,7 +10,7 @@ import { formatDateTime } from '../../components/format';
 import { Pager } from '../../components/Pager';
 import { useAsync } from '../../hooks/useAsync';
 
-/** 사장님 전환 신청 승인·거절 (V17). 상태 전이 판단은 서버(이미 처리된 신청 409, 진행 중 주문 409) */
+/** 이미 처리됐거나 진행 중인 주문이 있으면 서버가 409로 막는다 */
 export default function AdminOwnerApplicationsPage() {
   const { me } = useAuth();
   const { data: demoAccounts } = useAsync(loadDemoAccounts, []);
@@ -19,8 +19,7 @@ export default function AdminOwnerApplicationsPage() {
   const { data, error, loading, reload } = useAsync(() => adminApi.ownerApplications(status, page), [status, page]);
   const [actionError, setActionError] = useState<unknown>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
-  // 거절 사유를 입력 중인 신청 — 한 번에 한 건만 펼침
-  // (예전 window.prompt는 브라우저가 대화상자를 막으면 창 없이 바로 취소되어 "눌러도 반응 없음"으로 보였음)
+  // 한 번에 한 건만 펼친다. window.prompt는 브라우저가 막으면 눌러도 반응이 없어 보여 쓰지 않는다
   const [rejecting, setRejecting] = useState<{ id: number; reason: string; touched: boolean } | null>(null);
 
   const act = async (id: number, action: () => Promise<unknown>, { reloadList = true } = {}) => {
@@ -46,9 +45,8 @@ export default function AdminOwnerApplicationsPage() {
       return;
     }
     const { id, reason } = rejecting;
-    // 실패하면 입력한 사유를 남겨 다시 시도할 수 있게 함
-    // 성공하면 거절됨 탭으로 옮겨 방금 처리한 신청(사유·처리자)을 바로 보여 줌 — 승인 대기에 남으면 빈 목록만 보여 "처리됐나?"가 됨
-    // 탭이 바뀌면 목록을 새로 읽으므로 reload는 생략 (같은 요청 두 번 방지)
+    // 실패하면 입력한 사유를 남긴다. 성공하면 거절됨 탭으로 옮겨 방금 처리한 신청을 보여 준다.
+    // 탭이 바뀌면 목록을 새로 읽으므로 reload는 부르지 않는다
     if (await act(id, () => adminApi.rejectOwner(id, reason.trim()), { reloadList: false })) {
       setRejecting(null);
       setPage(0);

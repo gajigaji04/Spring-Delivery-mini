@@ -1,10 +1,8 @@
 /**
- * 카카오(구 다음) 우편번호 서비스 (#77) — https://postcode.map.kakao.com/guide
- * 키 발급 없이 쓰는 공개 스크립트. 장바구니에서 '주소 검색'을 누를 때 처음 한 번만 불러옴
- * (모든 화면의 첫 로딩에 외부 스크립트를 넣지 않도록).
+ * 카카오 우편번호 서비스. https://postcode.map.kakao.com/guide
+ * 첫 로딩이 느려지지 않도록 주소 검색을 누를 때 한 번만 불러온다
  */
-// 쿼리 파라미터를 붙이지 않음 — 현재 스크립트는 파라미터가 있으면 "허용되지 않는 파라미터" 오류를 띄움
-// (예전 가이드의 ?autoload=false는 없어짐). 스크립트가 실행되면 kakao.Postcode가 바로 생기므로 onload에서 꺼내 씀
+// 쿼리 파라미터를 붙이면 "허용되지 않는 파라미터" 오류가 난다
 const SCRIPT_URL = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 const LOAD_TIMEOUT_MS = 10_000;
 
@@ -27,7 +25,7 @@ interface PostcodeConstructor {
   new (options: { oncomplete: (data: PostcodeData) => void; width?: string; height?: string }): PostcodeInstance;
 }
 
-// 현재 이름은 kakao, daum은 예전 코드 호환용 별칭 (스크립트가 둘을 같은 객체로 맞춤)
+// daum은 예전 코드를 위한 별칭이다
 declare global {
   interface Window {
     kakao?: { Postcode?: PostcodeConstructor };
@@ -73,14 +71,11 @@ export function loadPostcode(): Promise<PostcodeConstructor> {
   return loading;
 }
 
-/**
- * 검색 결과 → 저장할 도로명 주소.
- * 지번을 골라도 도로명으로 저장(서버·배달은 도로명 기준), 아파트·건물명은 공식 가이드처럼 괄호로 덧붙임.
- */
+/** 지번을 골라도 도로명으로 저장하고, 건물명은 공식 가이드처럼 괄호로 붙인다 */
 export function toRoadAddress(data: PostcodeData): string {
   const road = data.roadAddress || data.autoRoadAddress;
   const extras: string[] = [];
-  // 법정동은 '동·로·가'로 끝날 때만 (리 단위는 주소에 이미 포함)
+  // 리 단위는 주소에 이미 들어 있다
   if (data.bname && /[동로가]$/.test(data.bname)) extras.push(data.bname);
   if (data.buildingName && data.apartment === 'Y') extras.push(data.buildingName);
   return extras.length > 0 ? `${road} (${extras.join(', ')})` : road;

@@ -54,13 +54,13 @@ export default function MePage() {
       </dl>
       {notice && <p className="muted" role="status">{notice}</p>}
       {me.demoAccount ? (
-        // 방문자 모두가 같이 쓰는 계정 — 계정 정보·소셜 연결·역할을 바꾸는 기능은 숨김 (서버도 403 DEMO_ACCOUNT_PROTECTED)
+        // 방문자가 함께 쓰는 계정이라 바꾸는 기능을 숨긴다. 서버도 403으로 막는다
         <p className="muted">공개 데모 계정이라 비밀번호·이메일 변경, 소셜 계정 연결, 사장님 전환 신청은 할 수 없어요.</p>
       ) : (
         <>
           <EmailSection me={me} />
           <PasswordSection me={me} />
-          {/* 관리자는 소셜 연결 불가 (서버도 403) — 관리자 권한이 소셜 계정 보안에 의존하지 않도록 */}
+          {/* 관리자는 소셜 계정을 연결할 수 없다. 서버도 403으로 막는다 */}
           {me.role !== 'ADMIN' && <SocialAccountsSection />}
           {me.role === 'CUSTOMER' && <OwnerApplicationSection />}
         </>
@@ -70,8 +70,8 @@ export default function MePage() {
 }
 
 /**
- * 이메일 등록·변경 (V23) — 비밀번호가 있는 회원은 현재 비밀번호 확인 (토큰만 훔친 사람이 주소를 바꿔 계정을 가져가지 못하도록)
- * V24: 바로 바뀌지 않고 입력한 주소로 인증 메일 → 링크를 열어야 확정. 미인증 주소는 같은 주소를 다시 입력해 인증 메일을 받음
+ * 토큰만 훔친 사람이 주소를 바꿔 계정을 가져가지 못하도록 현재 비밀번호를 받는다.
+ * 입력한 주소는 인증 메일의 링크를 열어야 확정된다
  */
 function EmailSection({ me }: { me: MyInfo }) {
   const { reloadMe } = useAuth();
@@ -135,7 +135,7 @@ function EmailSection({ me }: { me: MyInfo }) {
   );
 }
 
-/** 비밀번호 변경 (V23) — 소셜 전용 회원은 현재 비밀번호 없이 첫 설정. 성공하면 다른 기기의 로그인은 서버가 끊음 */
+/** 소셜로만 가입한 회원은 현재 비밀번호 없이 설정한다. 성공하면 서버가 다른 기기의 로그인을 끊는다 */
 function PasswordSection({ me }: { me: MyInfo }) {
   const { reloadMe } = useAuth();
   const { notify } = useToast();
@@ -156,7 +156,7 @@ function PasswordSection({ me }: { me: MyInfo }) {
       setCurrentPassword('');
       setNewPassword('');
       setConfirm('');
-      // 소셜 전용 → 비밀번호 있음으로 바뀜 (다음 변경부터 현재 비밀번호 필요)
+      // 다음부터는 현재 비밀번호를 받아야 한다
       if (!me.hasPassword) await reloadMe();
       notify(
         me.hasPassword
@@ -226,7 +226,7 @@ function PasswordSection({ me }: { me: MyInfo }) {
   );
 }
 
-/** 소셜 계정 연결·해제 (V22) — 연결은 로그인한 상태에서만, 공급자 화면에 다녀온 뒤 /oauth/callback → 이 화면 */
+/** 연결하러 공급자에 다녀오면 /oauth/callback을 거쳐 이 화면으로 돌아온다 */
 function SocialAccountsSection() {
   const { data: providers } = useAsync(() => socialApi.providers(), []);
   const { data: mine, error, reload } = useAsync(() => socialApi.mine(), []);
@@ -294,7 +294,7 @@ function SocialAccountsSection() {
   );
 }
 
-/** 고객 → 사장님 전환 신청 (V17 승인제). 승인되면 토큰을 재발급받아 사장님 화면으로 */
+/** 승인되면 토큰을 다시 받아 사장님 화면으로 간다 */
 function OwnerApplicationSection() {
   const { reloadMe } = useAuth();
   const navigate = useNavigate();
@@ -318,7 +318,7 @@ function OwnerApplicationSection() {
     }
   };
 
-  // 승인 뒤에도 지금 Access Token의 role은 CUSTOMER → 재발급해야 사장님 API가 허용됨 (서버는 DB 역할로 새 토큰 발급)
+  // 승인돼도 지금 토큰의 역할은 고객이라 재발급해야 사장님 API를 쓸 수 있다
   const onSwitch = async () => {
     setBusy(true);
     setActionError(null);

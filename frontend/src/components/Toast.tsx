@@ -7,14 +7,14 @@ type Tone = 'ok' | 'error';
 
 interface ToastValue {
   notify: (message: string, tone?: Tone) => void;
-  /** 오류는 문의 코드(traceId)를 붙여 보여 줌 — 문의 시 서버 로그를 찾을 수 있도록 */
+  /** 문의할 때 서버 로그를 찾을 수 있도록 traceId를 붙인다 */
   notifyError: (error: unknown) => void;
 }
 
 const ToastContext = createContext<ToastValue | null>(null);
 
 export function errorText(error: unknown): string {
-  const base = userMessage(error); // 오류 코드별 문구 (#77)
+  const base = userMessage(error);
   return error instanceof ApiError && error.traceId ? `${base} · 문의 코드 ${error.traceId}` : base;
 }
 
@@ -25,7 +25,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((message: string, tone: Tone = 'ok') => {
     clearTimeout(timer.current);
     setToast({ message, tone });
-    // 오류는 문의 코드를 옮겨 적을 시간이 필요해 더 오래 둠
+    // 문의 코드를 옮겨 적을 수 있도록 오류는 더 오래 보여 준다
     timer.current = setTimeout(() => setToast(null), tone === 'error' ? 6000 : 2400);
   }, []);
 

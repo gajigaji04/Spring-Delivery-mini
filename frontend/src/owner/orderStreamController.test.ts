@@ -14,7 +14,7 @@ const EVENT: OwnerOrderEvent = {
   occurredAt: '2026-11-21T12:00:00',
 };
 
-/** connect 호출마다 서버 역할을 테스트가 직접 함 — open·event·close·fail */
+/** 테스트가 서버 역할을 직접 한다 */
 interface FakeConnection {
   handlers: StreamHandlers;
   signal: AbortSignal;
@@ -49,7 +49,7 @@ function setup() {
   return { controller, connections, statuses, onEvent, onPoll, onResync, last };
 }
 
-/** 실패 처리는 Promise 다음 틱에서 일어남 → 타이머 진행 전에 마이크로태스크를 비움 */
+/** 실패 처리는 Promise의 다음 틱에서 일어나므로 타이머를 돌리기 전에 비운다 */
 async function flush(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
@@ -91,14 +91,14 @@ describe('OrderStreamController', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(t.onPoll).toHaveBeenCalledTimes(2);
 
-    // 뒤에서 재연결은 계속 시도 (마지막 대기 5초) → 붙으면 live
+    // 재연결은 뒤에서 계속 시도하고 연결되면 live로 돌아간다
     expect(t.connections).toHaveLength(4);
     t.last().handlers.onOpen();
     expect(t.statuses.at(-1)).toBe('live');
     expect(t.onResync).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(t.onPoll).toHaveBeenCalledTimes(2); // live가 된 뒤로는 주기 조회 없음
+    expect(t.onPoll).toHaveBeenCalledTimes(2); // live가 되면 주기 조회를 멈춘다
     t.controller.stop();
   });
 
@@ -140,7 +140,7 @@ describe('OrderStreamController', () => {
     first.handlers.onActivity();
 
     await vi.advanceTimersByTimeAsync(59_000);
-    first.handlers.onActivity(); // 하트비트 → 감시 시간 초기화
+    first.handlers.onActivity(); // 하트비트를 받으면 감시 시간을 다시 센다
     await vi.advanceTimersByTimeAsync(59_000);
     expect(first.signal.aborted).toBe(false);
 
