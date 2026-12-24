@@ -138,6 +138,11 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── OwnerSettlementService.java      # 사장님 일 정산 기록 목록·상세 (지급액·이월·상태, 차감 내역)
 │   ├── AdminOutboxService.java          # 관리자 Outbox 조회·재발행 (FAILED → PENDING, 행 잠금) (V14)
 │   ├── NotificationService.java         # 이벤트 → 알림 기록, eventId 기준 멱등성(consumed_events) (#42), 내 알림 목록 (V14), 읽음 처리·안 읽은 개수 (V15), 사장님 알림 저장 시 OwnerOrderNotified 발행 (#76)
+│   ├── TossPaymentService.java          # 토스 승인 순서 조립 (트랜잭션 없음), 고객이 받은 결과 메트릭 (V20)
+│   ├── PaymentAttemptService.java / PaymentRecoveryProcessor.java # 승인 시도 저장 / 결과를 모르는 승인을 조회로 결론 (V32)
+│   ├── PgCancelService.java / PgCancelDispatcher.java / PgCancelProcessor.java # 취소 요청 기록 / 커밋 직후 전용 스레드에서 시도 / 토스 호출·재시도 (V20)
+│   ├── ReconciliationService.java / SettlementReconciliationService.java / ReconciliationRecorder.java # 토스 대사(V33) / 정산 대사(V34) / 결과 저장 공통
+│   ├── AdminReconciliationService.java / AdminPaymentAttemptService.java # 대사 실행·불일치 닫기 / 확인 필요 결제 다시 확인·닫기 (V34)
 │   └── OwnerOrderStreamService.java     # 실시간 주문 알림 구독 전 DB 기준 역할·매장 소유권 확인 (#76)
 ├── event                                # Kafka Transactional Outbox (#42)
 │   ├── OutboxEventRecorder.java         # 업무 트랜잭션 안에서 이벤트 저장 (MANDATORY — 업무 데이터와 함께 커밋·롤백)
@@ -161,6 +166,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── TossPaymentsClient.java          # 토스 코어 API 인터페이스(승인·조회·취소) — toss.payments.mode로 구현 선택 (V20·V21)
 │   ├── TossPaymentsHttpClient.java      # real: 토스 테스트 서버 호출 — Basic 인증, 멱등 키, 확정 거절/결과 불명 예외 구분
 │   ├── FakeTossPaymentsClient.java      # fake: 토스에 접속하지 않는 가짜 PG (메모리, 장애 시나리오, prod 불가) (V21)
+│   ├── MeteredTossPaymentsClient.java   # 위 구현을 감싸 호출 시간·결과를 메트릭으로 남김 (@Primary — 서비스는 항상 이 빈을 받음)
 │   ├── TossPayment.java                 # 토스 Payment 응답 중 쓰는 값만 (상태·금액·승인 시각)
 │   └── TossApiException.java / TossUnknownResultException.java # 토스가 거절(4xx) / 처리 여부 모름(시간 초과·5xx·처리 중)
 ├── social                               # 소셜 로그인 (V22) — 공급자 인증 뒤 기존 인증으로 연결
@@ -273,8 +279,8 @@ src/main/resources
   - 식별자·금액·상태 전이(`status=A->B`)만 기록하고 회원 아이디·주소 등 개인정보는 남기지 않음
   - 엔티티 상태 변경 직후(커밋 전) 기록 → 커밋이 실패하면 같은 traceId의 500 에러 로그가 이어서 남음
 - DB 제약 위반 로그는 제약 조건 이름만 기록 (PostgreSQL 에러 상세에 입력값이 들어 있어서)
-- 메트릭: Actuator + Micrometer Prometheus. `docker compose --profile monitoring up`이면 Prometheus가 `app:8081`을 수집하고 Grafana가 데이터 소스·대시보드(`monitoring/grafana`)를 자동 등록
-  - 대시보드 `Delivery App` 4개 행: 알림 규칙 상태(`ALERTS` 표) / HTTP·DB(요청·5xx·응답 시간·힙·HikariCP·503) / Outbox·Kafka(대기·실패·최고 대기 시간·DLT·발행·소비·lag·처리 시간) / 알림 발송·Redis·정산 스케줄러. 규칙 임계값은 빨간 점선, 패널 설명에 대응 규칙·조치 (#67)
+- 메트릭: Actuator + Micrometer Prometheus. `docker compose --profile monitoring up`이면 Prometheus가 `app:8081`을 수집하고 Alertmanager가 알림을 Slack으로 보내며 Grafana가 데이터 소스·대시보드(`monitoring/grafana`)를 자동 등록
+  - 대시보드 `Delivery App` 5개 행: 알림 규칙 상태(`ALERTS` 표) / HTTP·DB(요청·5xx·응답 시간·힙·HikariCP·503) / Outbox·Kafka(대기·실패·최고 대기 시간·DLT·발행·소비·lag·처리 시간) / 알림 발송·Redis·정산 스케줄러 / 결제·토스·대사(승인 결과·토스 실패·응답 시간·미해결 승인·복구 결과·사람이 확인할 것). 규칙 임계값은 빨간 점선, 패널 설명에 대응 규칙·조치 (#67)
 - 노출 정책: 기본 설정은 health만·Swagger 비활성(운영 기준), local·dev 프로필에서만 prometheus·Swagger UI를 켬
 - 운영 프로필(#54): `prod` — Swagger 비활성(켜면 기동 실패), Actuator는 비공개 관리 포트(8081)에서 health·prometheus만 켜고 나머지 엔드포인트는 비활성, 접속 정보·비밀 값은 환경변수 필수(`config.ProdProfileGuard`), Flyway 자동 baseline 끔. 상세는 [운영 프로필](operations.md)
 - 커넥션 풀·DB 타임아웃(모든 프로필): 풀 10·커넥션 대기 10초, `lock_timeout` 5초·`statement_timeout` 30초 → 넘으면 503 ([운영 프로필 6장](operations.md))
@@ -831,5 +837,8 @@ sequenceDiagram
   - Kafka 컨테이너는 `KafkaTestcontainersConfiguration`을 함께 `@Import`한 클래스에서만 뜸. test 프로필은 토픽 생성·Consumer·주기 발행을 끄고(`application-test.yml`), Kafka 테스트 클래스가 속성으로 다시 켬. 발행은 `publishPending()`을 직접 호출해 시점을 고정
 - 알림 읽음·Refresh Token 테스트 (V15·V16): `RefreshTokenFamilyExpiryMigrationTest`(V15 토큰 위에 V16 적용 — 계열 절대 만료 백필·앞당기지 않음, NOT NULL·`expires_at <= family_expires_at`, 정리 인덱스), `NotificationReadRefreshTokenMigrationTest`(V14 데이터 위에 V15 적용 — 기존 알림 안 읽음·다른 값 유지, 부분 인덱스, `refresh_tokens` UNIQUE·CHECK·FK), `RefreshTokenTest`(발급·재발급 같은 계열·폐기 1회·만료 경계·절대 만료로 잘림), `NotificationReadIntegrationTest`(본인 알림 읽음 204, 다른 사람 403·없음 404·토큰 없음 401, 멱등 — 처음 읽은 시각 유지, 목록 `read`·`readAt`, 안 읽은 개수는 본인 것만, 발송 상태 변경과 서로 덮어쓰지 않음), `AuthTokenIntegrationTest`(로그인 쿠키 속성·본문에 Refresh 없음·DB 해시만, 재발급 rotation·DB 역할 반영, 재사용 시 계열 전체 폐기·다른 계열 유지, 만료·폐기·모르는 값 401 `code`, 동시 재발급 5건 중 1건만 성공, 계속 재발급해도 로그인 후 30일에 만료, 만료 후 7일 지난 행만 정리, 로그아웃 계열 폐기·멱등, 허용하지 않은 출처 403(CSRF), Access 만료 `TOKEN_EXPIRED`·위조 `TOKEN_INVALID`·없음 `code` 없음)
 - 실시간 주문 알림 테스트 (#76): `OwnerOrderStreamRegistryTest`(받는 사장님·매장 범위, 연결 상한 시 오래된 연결 종료, 전송·하트비트 실패 연결 정리), `OwnerOrderStreamIntegrationTest`(실제 서버 임의 포트 + HttpClient 스트림: 알림 저장 커밋 후 해당 사장님에게만 `order` 이벤트, 매장 지정 구독, 연결 유지 중 DB 커넥션 0, 401·403(토큰·DB 역할·다른 매장)·404 — `Accept: text/event-stream`에서도 원래 상태 코드)
+- 결제 복구·대사 테스트 (V32~V34): `PaymentRecoveryIntegrationTest`(서버 중단·주문 취소·늦은 발견·고객 재시도와 동시 실행), `ReconciliationIntegrationTest`·`SettlementReconciliationIntegrationTest`(불일치 발견·해결·닫기), `MeteredTossPaymentsClientTest`(거절·설정 문제·결과 불명 분류), `TossPaymentIntegrationTest`(토스를 기다리는 동안 DB 커넥션 0)
+  - 커밋 직후 취소는 다른 스레드에서 하므로 `PgCancelDispatcher.pending()`이 0이 된 뒤 결과를 확인하고 데이터를 지움
+- 알림 규칙은 앱 테스트가 아니라 `monitoring/alerts.test.yml`(CI `monitoring.yml`), 장애가 겹친 상황은 [결제 장애 실험](payment-chaos.md)(`perf/chaos`, 수동 실행)으로 확인
 - 스키마는 Flyway가 생성하므로 마이그레이션 SQL과 `ddl-auto: validate`도 함께 검증됨
 - 같은 설정을 쓰는 테스트 클래스끼리는 컨테이너 1개를 공유하고, 테스트가 끝나면 컨테이너는 자동 삭제됨
