@@ -123,6 +123,19 @@ toss:
       initial-backoff: 10s
       max-backoff: 10m
       lease: 1m
+    # 결과를 모르는 승인 자동 복구 (V32, config.PaymentRecoveryProperties)
+    # 첫 확인은 승인 요청 1분 뒤, 이후 30초부터 2배씩(최대 10분) 12번 = 약 85분 (토스의 미승인 결제 만료 10~30분보다 길게)
+    # record-within을 넘긴 승인은 주문으로 기록하지 않고 돌려줌
+    recovery:
+      enabled: true
+      fixed-delay: 30s
+      batch-size: 20
+      initial-delay: 1m
+      max-checks: 12
+      initial-backoff: 30s
+      max-backoff: 10m
+      record-within: 30m
+      lease: 5m
 
 # 일 정산 자동 확정 — scheduler.SettlementScheduler
 # enabled: false면 스케줄 실행 안 함 (config.SchedulingConfig)

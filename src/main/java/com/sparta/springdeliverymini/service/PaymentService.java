@@ -14,6 +14,7 @@ import com.sparta.springdeliverymini.event.OutboxEventRecorder;
 import com.sparta.springdeliverymini.exception.ApiException;
 import com.sparta.springdeliverymini.exception.ErrorCode;
 import com.sparta.springdeliverymini.repository.OrderRepository;
+import com.sparta.springdeliverymini.repository.PaymentAttemptRepository;
 import com.sparta.springdeliverymini.repository.PaymentIdempotencyKeyRepository;
 import com.sparta.springdeliverymini.repository.PaymentRepository;
 import com.sparta.springdeliverymini.repository.UserRepository;
@@ -49,6 +50,7 @@ public class PaymentService {
     private final PaymentFeeProperties feeProperties; // 공통 수수료율 (application.yml payment.fee.rate, 매장 수수료율이 없을 때 사용)
     private final OutboxEventRecorder outboxEventRecorder; // 결제 완료 이벤트 (#42)
     private final PaymentIdempotencyKeyRepository idempotencyKeyRepository; // DB 멱등성 기록 (V14)
+    private final PaymentAttemptRepository paymentAttemptRepository; // PG 승인 시도 (V32)
 
     // 토스 주문번호: order-{주문 id}-{난수 16자리} (토스 규칙: 영문·숫자·-·_·= 6~64자)
     static final String TOSS_ORDER_ID_PREFIX = "order-";
@@ -310,6 +312,22 @@ public class PaymentService {
         User currentUser = requireCustomer(username);
         // 승인 호출 동안 고객이 주문을 취소했을 수 있음 → 잠근 뒤 다시 확인 (취소됐으면 409 → 보상 취소)
         Order order = findOwnOrder(request.orderId(), currentUser, true);
+        return recordApproved(currentUser, order, approved, idempotencyKey, fingerprint);
+    }
+
+    // 고객이 결과를 받지 못하고 떠난 승인을 복구 작업이 기록 (V32, PaymentRecoveryProcessor)
+    // 본인·역할 확인은 승인 전에 이미 끝남(validateTossConfirm) → 그 사이 사장님으로 전환됐어도 낸 돈은 기록해야 하므로 다시 보지 않음
+    // 고객이 나중에 같은 요청을 다시 보내면 findTossPayment가 이 결제를 돌려줌
+    @Transactional
+    public void recordRecoveredTossPayment(Long orderId, TossPayment approved) {
+        Order order = orderRepository.findByIdForUpdate(orderId).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, ErrorCode.ORDER_NOT_FOUND, "주문이 없습니다."));
+        recordApproved(order.getUser(), order, approved, null, null);
+    }
+
+    // 주문 행을 잠근 상태에서 호출 — 잠금 순서는 항상 주문 → 승인 시도
+    private PaymentResponse recordApproved(User currentUser, Order order, TossPayment approved, String idempotencyKey,
+                                           String fingerprint) {
         order.pay();
 
         LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
@@ -324,6 +342,13 @@ public class PaymentService {
                 approved.paymentKey(),
                 approved.orderId(),
                 approvedAt != null ? approvedAt : now);
+        // 승인 시도도 같은 트랜잭션에서 완료 처리 — 복구 작업이 먼저 돌려주기로 했다면 기록하지 않음 (롤백)
+        paymentAttemptRepository.findByPaymentKeyForUpdate(approved.paymentKey()).ifPresent(attempt -> {
+            if (attempt.isCompensated()) {
+                throw PaymentAttemptService.alreadyCompensated();
+            }
+            attempt.markRecorded(now);
+        });
         completePayment(currentUser, order, payment, idempotencyKey, fingerprint);
         return PaymentResponse.from(payment);
     }

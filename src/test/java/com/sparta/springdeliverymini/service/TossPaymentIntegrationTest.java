@@ -81,6 +81,7 @@ class TossPaymentIntegrationTest {
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private PaymentIdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private PgCancelRequestRepository pgCancelRequestRepository;
+    @Autowired private PaymentAttemptRepository paymentAttemptRepository;
     @Autowired private PaymentRefundRepository paymentRefundRepository;
 
     private User customer;
@@ -106,6 +107,7 @@ class TossPaymentIntegrationTest {
         idempotencyKeyRepository.deleteAllInBatch();
         paymentRefundRepository.deleteAllInBatch();
         paymentRepository.deleteAllInBatch();
+        paymentAttemptRepository.deleteAllInBatch(); // orders 참조 (V32)
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
         storeRepository.deleteAllInBatch();

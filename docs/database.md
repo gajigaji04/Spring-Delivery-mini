@@ -39,6 +39,7 @@
 | `V29__add_refund_actor_and_store_fee_rate_histories.sql` | 처리자 기록: `payment_refunds.refunded_by`(기존 환불은 NULL — 누가 했는지 알 수 없어 채우지 않음), `store_fee_rate_histories`(매장 수수료율 변경 이력) 생성 |
 | `V30__add_store_description.sql` | `stores.description`(가게 소개, NULL 허용) 추가. 기존 매장은 NULL |
 | `V31__allow_order_cancelled_event.sql` | `outbox_events.event_type` CHECK에 `ORDER_CANCELLED`(고객의 결제완료 주문 취소 → 사장님 알림) 추가. 기존 행은 그대로 |
+| `V32__add_payment_attempts.sql` | PG 승인 시도 `payment_attempts`: 토스 승인을 부르기 **전에** 저장 → 결과를 모르는 승인을 복구 작업이 찾음. `payment_key` UNIQUE, 상태·완료 시각 CHECK, 열린 행·확인 필요 행 부분 인덱스. 기존 결제에는 만들지 않음 |
 | `V18__split_order_delivery_address.sql` | 배송 주소 분리(#77): `orders.zip_code varchar(5)`·`road_address varchar(150)`·`detail_address varchar(100)` 추가(NULL 허용, 기본값 없음 → 기존 행 재작성 없음) + `orders_address_parts_check`(셋 다 NULL이거나, 우편번호 숫자 5자리 + 도로명 있음). 기존 주문은 `delivery_address`만 유지하고 세 컬럼은 NULL(백필 안 함 — 한 줄 주소를 안전하게 나눌 수 없음) |
 
 - **빈 DB**: 애플리케이션 기동 시 V1부터 순서대로 실행
@@ -349,6 +350,25 @@
 
 > 주문 취소·관리자 환불·보상 취소 때 업무 트랜잭션 안에서 INSERT → 커밋 후 `PgCancelProcessor`가 토스 취소 API 호출 (Outbox와 같은 방식, [API · 토스페이먼츠 결제](api.md))
 > 처리 대상은 `FOR UPDATE SKIP LOCKED` + `next_attempt_at` 임대로 한 작업자만 가져감 — `idx_pg_cancel_requests_pending (next_attempt_at, id) WHERE status = 'PENDING'`, FAILED 확인용 `idx_pg_cancel_requests_failed`
+> 보관 기간 정리 대상 아님 (금전 처리 기록)
+
+### payment_attempts — PG 승인 시도 (V32)
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | bigint | PK | |
+| order_id | bigint | NOT NULL, FK → orders.id | 결제하려던 주문 (다른 결제 키로 다시 시도하면 여러 행) |
+| pg_provider | varchar(20) | NOT NULL, `TOSS` | |
+| payment_key | varchar(200) | NOT NULL, **UNIQUE** | 토스 결제 키 — 같은 승인 요청의 재시도는 같은 행 |
+| pg_order_id | varchar(64) | NOT NULL | 토스 주문번호 |
+| amount | bigint | NOT NULL, > 0 | 승인 요청 금액 (주문 총액과 대조한 값) |
+| status | varchar(20) | NOT NULL, `REQUESTED`/`UNKNOWN`/`RECORDED`/`REJECTED`/`COMPENSATED`/`NEEDS_REVIEW` | 앞의 둘이 자동 복구 대상 |
+| check_count | integer | NOT NULL | 복구 작업이 확인했지만 결론을 내지 못한 횟수 |
+| next_check_at | timestamp(6) | NOT NULL | 다음 확인 시각 / 확인 중이면 임대 만료 시각 |
+| last_error | varchar(500) | | 마지막 원인 (토스 code·예외 종류만) |
+| requested_at · completed_at | timestamp(6) | | 처음 승인을 요청한 시각 · 결과가 확정된 시각(`RECORDED`·`REJECTED`·`COMPENSATED`만 있음, CHECK) |
+| created_at · updated_at | timestamp(6) | | BaseEntity |
+
+> `RECORDED`는 결제 행과, `COMPENSATED`는 보상 취소 요청과 같은 트랜잭션에서 이 행을 잠그고 바꿈 → 같은 승인이 기록도 되고 취소도 되는 일이 없음
 > 보관 기간 정리 대상 아님 (금전 처리 기록)
 
 ### payment_refunds — 환불 1건 (V21)

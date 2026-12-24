@@ -48,6 +48,7 @@ class TossPaymentServiceTest {
     @Mock private PaymentService paymentService;
     @Mock private TossPaymentsClient tossPaymentsClient;
     @Mock private PgCancelService pgCancelService;
+    @Mock private PaymentAttemptService paymentAttemptService;
     @InjectMocks private TossPaymentService tossPaymentService;
 
     @BeforeEach

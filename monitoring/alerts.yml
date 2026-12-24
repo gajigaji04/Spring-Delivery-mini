@@ -23,6 +23,26 @@ groups:
           summary: "토스 결제 취소 최종 실패"
           description: "pg_cancel_requests에 FAILED 행이 생김. last_error로 원인 확인 후 토스 관리자 화면에서 취소하거나 status를 PENDING으로 되돌려 재시도"
 
+      # 결과를 모르는 승인이 복구되지 않고 남아 있음 (V32) — 정상이라면 1~2분 안에 결론이 남
+      # 승인되지 않은 채 떠난 결제는 토스에서 30분 뒤 만료되므로 그보다 긴 45분을 기준으로 함
+      - alert: PaymentAttemptStuck
+        expr: payment_attempts_oldest_open_age_seconds > 2700
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "결과가 정해지지 않은 결제 승인이 45분 넘게 남음"
+          description: "payment_attempts의 REQUESTED·UNKNOWN 행 확인 (last_error). 토스 조회 실패나 payment-recovery 작업 중단 여부를 볼 것"
+
+      # 자동으로 판단하지 못한 승인 (V32) — 고객 돈이 나갔는데 기록이 없을 수 있음
+      - alert: PaymentAttemptNeedsReview
+        expr: payment_attempts_needs_review > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "운영자 확인이 필요한 결제 승인 {{ $value }}건"
+          description: "payment_attempts의 NEEDS_REVIEW 행을 토스 관리자 화면과 대조. 일시 장애였다면 status를 UNKNOWN, check_count를 0, next_check_at을 현재 시각으로 바꿔 다시 확인"
+
       # Redis 장애로 일 정산 자동 집계를 건너뜀 → 다음 실행의 catch-up(최근 7일)으로 보충되는지 확인
       - alert: SettlementSchedulerSkippedByRedis
         expr: increase(settlement_scheduler_runs_total{result="skipped_redis_unavailable"}[1d]) > 0

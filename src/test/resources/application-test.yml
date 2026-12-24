@@ -38,3 +38,5 @@ toss:
   payments:
     cancel:
       enabled: false
+    recovery: # 테스트가 PaymentRecoveryProcessor를 직접 호출
+      enabled: false

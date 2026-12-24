@@ -91,7 +91,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── BackgroundTaskConfig.java        # 알림 발송·보관 기간 정리 주기 작업 등록, 발송기 선택(log·slack) 빈 (V14, #69)
 │   ├── OwnerStreamConfig.java           # 실시간 주문 알림 하트비트 주기 작업 등록 (#76)
 │   ├── TossPaymentsProperties.java      # 토스 키(test_ 키만)·시간 초과·취소 재시도 설정(toss.payments.*) 바인딩·검증 (V20)
-│   ├── TossPaymentsConfig.java          # PG 취소 재시도 주기 작업 등록 (V20)
+│   ├── TossPaymentsConfig.java          # PG 취소 재시도(V20)·승인 복구(V32) 주기 작업 등록
 │   ├── RedisClientConfig.java           # Lettuce DNS 조회 상한(= connect-timeout) — compose Redis 장애 시 5초 지연 원인 조치
 │   ├── OwnerStreamProperties.java       # 사장님 실시간 주문 알림 설정(owner-stream.*) 바인딩·검증 (#76)
 │   ├── OpenEntityManagerInViewConfig.java # open-in-view를 직접 등록하고 SSE 경로만 제외 — 긴 응답이 DB 커넥션을 잡지 않도록 (#76)
@@ -192,6 +192,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── OrderRepository.java
 │   ├── PaymentRepository.java
 │   ├── PgCancelRequestRepository.java   # PG 취소 요청 — 시도할 행 FOR UPDATE SKIP LOCKED, 같은 결제는 순서대로 (V20·V21)
+│   ├── PaymentAttemptRepository.java    # PG 승인 시도 — 동시 요청에도 1행(ON CONFLICT), 확인할 행 FOR UPDATE SKIP LOCKED (V32)
 │   ├── PaymentRefundRepository.java     # 환불 1건 — 미차감 환불·기간별 환불 (정산 차감 단위, V21)
 │   ├── SettlementRepository.java
 │   ├── SettlementStatusHistoryRepository.java       # 정산 상태 변경 이력 (처리자 함께 조회)
@@ -224,6 +225,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── PaymentIdempotencyKey.java       # DB 결제 멱등성 기록 — 결제와 같은 트랜잭션에 저장 (V14)
 │   ├── PaymentRefund.java               # 환불 1건 (V21) — 정산 차감 단위, 생성 후 불변
 │   ├── PgProvider.java / PgCancelRequest.java / PgCancelStatus.java # PG 공급자(TOSS), PG 취소 요청 PENDING → DONE / FAILED (V20)
+│   ├── PaymentAttempt.java / PaymentAttemptStatus.java # PG 승인 시도 — 결제 기록과 보상 취소 중 하나만 일어나게 하는 기준 행 (V32)
 │   └── RefreshToken.java / RefreshTokenRevokeReason.java # Refresh Token(해시만), 폐기 사유 ROTATED·LOGOUT·REUSE_DETECTED (V15)
 ├── dto                                  # 요청(Request) / 응답(Response) 객체, PageQuery(목록 page·size 검증, id 오름차순 고정), KeysetQuery(주문 목록 afterId·size, #54 — 주문 목록은 최신순 `OrderRepository.NEWEST_FIRST`, #98)
 └── exception
@@ -724,6 +726,7 @@ API·오류 코드·중복 방지 장치는 [API · 토스페이먼츠 결제](a
 TossPaymentController ─▶ PaymentIdempotencyService.confirmToss (Idempotency-Key 규칙, 모의 결제와 공통)
                           └▶ TossPaymentService.confirm   (@Transactional 없음 — 외부 호출을 트랜잭션 밖에서)
                                ├ PaymentService.findTossPayment / validateTossConfirm   (읽기 트랜잭션)
+                               ├ PaymentAttemptService.begin                            (승인 시도 저장·커밋, V32)
                                ├ TossPaymentsClient.confirm → (결과 불명) getPayment     (HTTP, 트랜잭션 밖)
                                ├ PaymentService.recordTossPayment                       (주문 행 잠금 → 기록, 모의 결제와 같은 completePayment)
                                └ (기록 불가) PgCancelService.requestCompensation        (REQUIRES_NEW)
@@ -732,6 +735,10 @@ OrderService.cancelOrder / AdminPaymentService.refund
   └ PgCancelService.requestCancel (MANDATORY — 같은 트랜잭션에 pg_cancel_requests INSERT + 이벤트)
        └ 커밋 후 PgCancelProcessor.onRequested (AFTER_COMMIT, 1회 시도)
          실패분은 pg-cancel-retry 주기 작업 → processDue (SKIP LOCKED + 임대, 백오프, FAILED + 메트릭)
+
+payment-recovery 주기 작업 → PaymentRecoveryProcessor.processDue   (V32, 끝나지 않은 승인 시도)
+  └ getPayment(조회만) → 승인됨: PaymentService.recordRecoveredTossPayment 또는 PgCancelService.requestCompensation
+                       → 거절·만료: REJECTED / 모름: 백오프 후 재확인 → 한도 초과·금액 불일치: NEEDS_REVIEW
 ```
 
 - **왜 승인 호출을 트랜잭션 밖에서**: 토스 응답(최대 15초)을 기다리는 동안 커넥션·주문 행 잠금을 잡으면 사장님 수락·고객 취소가 막히고 풀이 마름(#76 open-in-view와 같은 문제). 대신 승인 전후로 주문 상태를 두 번 확인하고, 그 사이 바뀌었으면 보상 취소
@@ -739,7 +746,13 @@ OrderService.cancelOrder / AdminPaymentService.refund
 - **부분 취소 (V21)**: 관리자 부분 환불 1건 = 취소 요청 1건(`amount`·`balance_after`). 같은 결제의 요청은 순서대로 하나씩, 결과 불명 뒤 재시도는 토스 잔액을 먼저 조회해 이미 반영됐으면 다시 보내지 않음
 - **가짜 PG 모드 (V21)**: `TossPaymentsClient`를 인터페이스로 나눠 `toss.payments.mode`로 구현 선택 — `real`(`TossPaymentsHttpClient`) / `fake`(`FakeTossPaymentsClient`, 메모리, prod 기동 불가). 서버의 승인·취소 코드는 그대로, PG만 바뀜 → 응답 유실·PG 지연 같은 장애를 버튼으로 재현
 - **메트릭**: `pg_cancel_attempts_total{result=done|retry|failed}` — 알림 `PgCancelFailed`(failed 증가, `monitoring/alerts.yml`)
-- **한계·후속**: 승인 결과를 끝내 확인하지 못한 채 고객이 떠나면 토스에는 승인됐지만 결제 기록이 없는 건이 남을 수 있음(화면이 자동 재시도하고, 로그에 결제 키를 남김). 주기적인 토스 대사(조회 API로 미기록 승인 찾기), 고객 화면의 환불 진행 상태 표시, 부분 취소는 후속
+- **결과를 모르는 승인 자동 복구 (V32)**: 승인을 부르기 전에 `payment_attempts`를 커밋 → 고객이 떠나거나 서버가 죽어도 첫 확인(1분 뒤)부터 토스 조회로 결론을 냄
+  - **조회만 하고 승인은 부르지 않음**: 고객이 떠난 뒤 서버가 새로 청구하는 일이 없도록. 승인되지 않은 결제는 토스에서 만료됨
+  - **기록과 취소 중 하나만**: 결제 기록과 보상 취소가 같은 시도 행을 잠그고 판단. 이 확인이 없으면 취소한 결제의 재시도에 토스가 (같은 멱등 키라) 처음 승인 응답을 돌려줘 다시 기록될 수 있음
+  - **30분(`record-within`)이 지난 승인은 돌려줌**: 고객이 이미 떠난 주문을 뒤늦게 매장에 넣지 않기 위해
+  - **금액·주문번호가 다르면 고치지 않음**: 어느 쪽이 맞는지 서버가 단정할 수 없어 `NEEDS_REVIEW`로 운영자에게
+  - 메트릭: `payment_recovery_total{result=recorded|compensated|rejected|retry|review}`, `payment_attempts_oldest_open_age_seconds`, `payment_attempts_needs_review` — 알림 `PaymentAttemptStuck`·`PaymentAttemptNeedsReview`
+- **한계·후속**: 하루 단위 토스 거래 전체 대사(시도 기록조차 없는 차이·취소 금액 차이 찾기), `NEEDS_REVIEW` 관리자 화면(지금은 SQL), 고객 화면의 환불 진행 상태 표시
 
 ## 요청 처리 흐름
 

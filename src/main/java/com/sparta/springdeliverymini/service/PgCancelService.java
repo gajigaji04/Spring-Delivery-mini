@@ -1,9 +1,11 @@
 package com.sparta.springdeliverymini.service;
 
 import com.sparta.springdeliverymini.entity.Payment;
+import com.sparta.springdeliverymini.entity.PaymentAttempt;
 import com.sparta.springdeliverymini.entity.PaymentRefund;
 import com.sparta.springdeliverymini.entity.PgCancelRequest;
 import com.sparta.springdeliverymini.entity.PgProvider;
+import com.sparta.springdeliverymini.repository.PaymentAttemptRepository;
 import com.sparta.springdeliverymini.repository.PgCancelRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 // PG 결제 취소 요청 기록 (V20) — 실제 토스 호출은 커밋 후 PgCancelProcessor가 함
 // 기록과 동시에 PgCancelRequested 이벤트를 내고, 커밋되면 같은 요청 스레드에서 바로 1회 시도
@@ -24,6 +27,7 @@ import java.time.LocalDateTime;
 public class PgCancelService {
 
     private final PgCancelRequestRepository pgCancelRequestRepository;
+    private final PaymentAttemptRepository paymentAttemptRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
@@ -55,10 +59,17 @@ public class PgCancelService {
     // 보상 취소 — 토스 승인은 됐지만 결제 행을 만들지 못함(그 사이 주문 취소·다른 결제로 이미 결제됨 등)
     // 실패한 기록 트랜잭션과 따로 커밋해야 하므로 REQUIRES_NEW
     // 같은 결제 키의 요청이 이미 있으면 새로 만들지 않음 (payment_key UNIQUE)
+    // 승인 시도(V32)를 먼저 잠그고 확인: 그 사이 결제로 기록됐으면 취소하지 않음 → 반환값은 취소하기로 했는지
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void requestCompensation(PgProvider provider, String paymentKey, long amount, String reason) {
+    public boolean requestCompensation(PgProvider provider, String paymentKey, long amount, String reason) {
+        Optional<PaymentAttempt> attempt = paymentAttemptRepository.findByPaymentKeyForUpdate(paymentKey);
+        if (attempt.filter(PaymentAttempt::isRecorded).isPresent()) {
+            log.info("이미 결제로 기록된 승인 — 보상 취소하지 않음 attemptId={}", attempt.get().getId());
+            return false;
+        }
+        attempt.ifPresent(a -> a.markCompensated(LocalDateTime.now(clock)));
         if (pgCancelRequestRepository.findByPaymentKeyAndPaymentRefundIsNull(paymentKey).isPresent()) {
-            return;
+            return true;
         }
         PgCancelRequest request = pgCancelRequestRepository.save(
                 PgCancelRequest.compensation(provider, paymentKey, amount, reason, LocalDateTime.now(clock)));
@@ -66,5 +77,6 @@ public class PgCancelService {
         // (결제 키는 시크릿 키 없이는 아무것도 할 수 없는 식별자)
         log.warn("PG 보상 취소 요청 기록 requestId={}, amount={}, paymentKey={}", request.getId(), amount, paymentKey);
         eventPublisher.publishEvent(new PgCancelRequested(request.getId()));
+        return true;
     }
 }

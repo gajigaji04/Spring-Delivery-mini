@@ -238,7 +238,7 @@ SELECT event_id, consumed_at FROM consumed_events WHERE event_id = '11111111-111
 docker compose --profile monitoring up   # Prometheus http://localhost:9090 (.env에 GRAFANA_ADMIN_PASSWORD 필요)
 ```
 
-- Prometheus `/alerts`에서 `monitoring/alerts.yml`의 규칙 9개 상태 확인
+- Prometheus `/alerts`에서 `monitoring/alerts.yml`의 규칙 12개 상태 확인
 - 2-2·2-3에서 Redis·Kafka를 내렸을 때 올라가는 값: `redis_failures_total`, `outbox_events{status="pending"}`, `outbox_oldest_pending_age_seconds`, `outbox_events{status="failed"}`
 - 2-4에서 DLT로 보냈을 때: `outbox_dlt_records_total` (DLT 전송 성공 건수만)
 - 알림 발송 결과: `notification_send_total{result}`
@@ -827,3 +827,11 @@ cd frontend && npm run dev                   # http://localhost:5173
 ### 11-4. 배포 확인 (재배포 후, 아직)
 - Render 로그 `now at version v25`(Neon에 V25 적용) → 관리자 "데모 데이터 초기화" 1번 → 고객 체험 주문 목록이 최신순(지난 3일 주문이 아래)
 - 실제 재설정 메일 링크 → 새 비밀번호 → 로그인 (10-4). Brevo 발신 도메인 인증·스팸 분류는 별도 운영 작업
+
+## 12. 결과를 모르는 승인 자동 복구 (V32)
+- 자동 테스트: `./gradlew test --tests '*PaymentRecovery*'` (서버 중단·주문 취소·다른 결제·늦은 발견·금액 불일치·동시 실행)
+- 수동 (`TOSS_MODE=fake`, 아직 — 사용자 확인 항목)
+  1. 결제창에서 **PG 지연**을 골라 결제하고, 화면이 재시도하기 전에 탭을 닫음 → `payment_attempts` `UNKNOWN`, 승인되지 않았으므로 약 30분 뒤 확인에서 `REJECTED`
+  2. 승인됐는데 서버가 죽은 상황은 화면만으로 만들기 어려움(응답 유실은 서버가 바로 조회해 기록) → 위 통합 테스트로 확인
+- 상태 확인: `SELECT id, order_id, status, check_count, next_check_at, last_error FROM payment_attempts ORDER BY id DESC;`
+- 가짜 PG는 메모리 보관이라 서버를 재시작하면 조회가 `NOT_FOUND_PAYMENT` → 재확인 끝에 `NEEDS_REVIEW`가 됨 (실제 토스에서는 일어나지 않음)

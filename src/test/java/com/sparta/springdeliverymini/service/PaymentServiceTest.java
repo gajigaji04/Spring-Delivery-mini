@@ -2,6 +2,7 @@ package com.sparta.springdeliverymini.service;
 
 
 import com.sparta.springdeliverymini.TestAddresses;
+import com.sparta.springdeliverymini.repository.PaymentAttemptRepository;
 import com.sparta.springdeliverymini.repository.PaymentIdempotencyKeyRepository;
 import com.sparta.springdeliverymini.dto.PaymentRequest;
 import com.sparta.springdeliverymini.dto.PaymentResponse;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -70,7 +72,7 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         paymentService = new PaymentService(paymentRepository, orderRepository, userRepository, fixedClock, feeProperties,
-                outboxEventRecorder, idempotencyKeyRepository);
+                outboxEventRecorder, idempotencyKeyRepository, mock(PaymentAttemptRepository.class));
     }
 
     private final User customer = user(1L, "customer1", Role.CUSTOMER);
