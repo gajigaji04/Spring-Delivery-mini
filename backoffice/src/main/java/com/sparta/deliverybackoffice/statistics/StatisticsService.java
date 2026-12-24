@@ -13,7 +13,7 @@ import java.util.List;
 @Service
 public class StatisticsService extends EgovAbstractServiceImpl {
 
-    // 기간 제한이 없으면 전체 주문을 훑는 조회가 기존 앱과 같은 DB에 부담을 줌
+    // 기존 앱과 DB를 함께 쓰므로 전체 주문을 읽는 조회를 막는다
     static final int MAX_DAYS = 90;
     static final int TOP_STORES = 10;
 
@@ -25,10 +25,10 @@ public class StatisticsService extends EgovAbstractServiceImpl {
         this.demoScope = demoScope;
     }
 
-    // REPEATABLE_READ: 조회 3번이 같은 시점을 보게 함 — 사이에 결제가 들어오면 합계와 매장별 금액이 어긋남
+    // 조회 3번 사이에 결제가 들어오면 합계와 매장별 금액이 어긋나므로 같은 시점을 보게 한다
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SalesStatistics getSales(LocalDate from, LocalDate to, String admin) throws Exception {
-        // 연도 범위: PostgreSQL이 다룰 수 없는 날짜가 500이 되지 않도록
+        // PostgreSQL이 다룰 수 없는 날짜가 500이 되지 않게 한다
         if (from.isAfter(to) || from.getYear() < 2000 || to.getYear() > 9998
                 || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
             throw processException("statistics.period.invalid", new String[]{String.valueOf(MAX_DAYS)});

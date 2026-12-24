@@ -5,11 +5,11 @@ import com.sparta.deliverybackoffice.schema.OrderStatusCount;
 import java.time.LocalDate;
 import java.util.List;
 
-// daily는 결제가 없는 날도 0으로 채워 기간의 모든 날짜를 담음
+// daily에는 결제가 없는 날도 0으로 들어간다
 public record SalesStatistics(LocalDate from, LocalDate to, Summary summary, List<DailySales> daily,
                               List<OrderStatusCount> orderStatuses, List<StoreSales> topStores) {
 
-    // netSalesAmount = 매출 - 환불. 기간 전 결제의 환불도 들어가므로 음수일 수 있음
+    // 기간 전에 결제한 주문의 환불도 들어가므로 netSalesAmount는 음수일 수 있다
     public record Summary(long paymentCount, long salesAmount, long refundAmount, long netSalesAmount,
                           long feeAmount) {
 

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!-- 처리 이력 — 새 이력 테이블을 만들지 않고 이미 있는 기록을 합쳐서 보여 줌
-     공통코드는 마지막 수정자만 남아 넣지 않음 (docs/egovframe-adoption.md) -->
+<!-- 이력 테이블을 새로 만들지 않고 이미 있는 기록을 합친다. 공통코드는 마지막 수정자만 남아 넣지 않았다 -->
 <mapper namespace="com.sparta.deliverybackoffice.history.HistoryMapper">
 
     <sql id="usernameList">
@@ -14,7 +13,7 @@
         </if>
     </sql>
 
-    <!-- 데모 매장의 정산을 실제 관리자가 처리했을 수 있음 → 체험 관리자에게는 그 아이디를 보이지 않음 -->
+    <!-- 데모 매장의 정산을 실제 관리자가 처리했으면 체험 관리자에게 그 아이디를 보이지 않는다 -->
     <sql id="actor">
         <choose>
             <when test="usernames != null">CASE WHEN a.username IN <include refid="usernameList"/> THEN a.username END</when>

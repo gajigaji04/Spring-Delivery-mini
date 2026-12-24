@@ -3,11 +3,11 @@ package com.sparta.deliverybackoffice.search;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 통합 검색 결과 — 이메일·주소·요청사항은 넣지 않음 (이 모듈의 DB 계정은 읽을 권한도 없음)
-// 안쪽 record의 필드 순서 = SearchMapper.xml의 SELECT 컬럼 순서
+// 이메일, 주소, 요청사항은 넣지 않는다. 이 모듈의 DB 계정은 읽을 권한도 없다.
+// 안쪽 record의 필드 순서는 SearchMapper.xml의 SELECT와 같아야 한다
 public record SearchResult(Section<Member> members, Section<StoreItem> stores, Section<OrderItem> orders) {
 
-    // hasMore: 보여 준 것 말고도 더 있음 → 검색어를 좁히라고 안내
+    // hasMore면 검색어를 좁히라고 안내한다
     public record Section<T>(List<T> items, boolean hasMore) {
 
         // rows는 한도보다 1건 더 읽은 결과
@@ -19,7 +19,7 @@ public record SearchResult(Section<Member> members, Section<StoreItem> stores, S
     public record Member(long id, String username, String role, LocalDateTime createdAt) {
     }
 
-    // ownerUsername은 항상 있음 — 체험 관리자는 데모 사장님의 매장만 보므로 가릴 값이 없음
+    // 체험 관리자는 데모 사장님의 매장만 보므로 ownerUsername은 가리지 않는다
     public record StoreItem(long id, String name, String ownerUsername, LocalDateTime createdAt) {
     }
 

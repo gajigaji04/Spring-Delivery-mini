@@ -4,8 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <!-- 버전은 eGovFrame 공식 부모 POM이 정한 조합(Boot 3.5.6 / Spring 6.2.11)을 그대로 따름
-         기존 앱(Boot 4.1)과 섞이지 않도록 빌드를 분리 — 이유는 docs/egovframe-adoption.md -->
+    <!-- 버전은 eGovFrame 부모 POM(Boot 3.5.6)을 따른다. 기존 앱(Boot 4.1)과 섞이지 않도록 빌드를 나눴다 -->
     <parent>
         <groupId>org.egovframe.boot</groupId>
         <artifactId>egovframe-boot-starter-parent</artifactId>
@@ -21,7 +20,7 @@
     <properties>
         <!-- 기존 앱과 같은 Java 버전 (eGovFrame 5.0 실행환경은 17 이상) -->
         <java.version>21</java.version>
-        <!-- Docker Engine 29는 구버전 API를 거절 → 이를 지원하는 1.21.4 이상 필요 (부모 기본값은 더 낮음) -->
+        <!-- Docker Engine 29는 구버전 API를 거절하므로 1.21.4 이상이 필요하다 -->
         <testcontainers.version>1.21.4</testcontainers.version>
         <jjwt.version>0.12.6</jjwt.version>
     </properties>
@@ -76,7 +75,7 @@
             <artifactId>egovframe-rte-psl-dataaccess</artifactId>
         </dependency>
 
-        <!-- 기존 앱이 발급한 Access Token 검증 — jjwt는 기존 앱과 같은 버전 -->
+        <!-- 기존 앱이 발급한 토큰을 검증하므로 jjwt 버전을 맞춘다 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
@@ -125,7 +124,7 @@
             <artifactId>postgresql</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- 테스트에서만 사용 — 실제 스키마 변경은 기존 앱의 Flyway만 실행 -->
+        <!-- 테스트에서만 쓴다. 실제 스키마는 기존 앱의 Flyway가 바꾼다 -->
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>

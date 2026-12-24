@@ -36,14 +36,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(status, e.getMessage(), request);
     }
 
-    // 내부 정보(SQL 등)가 섞일 수 있는 예외 메시지는 로그에만 남김
+    // SQL이 섞일 수 있어 예외 메시지는 로그에만 남긴다
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> handleUnexpected(Exception e, WebRequest request) {
         log.error("처리하지 못한 오류", e);
         return respond(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해주세요.", request);
     }
 
-    // 스프링이 던지는 요청 오류(400·404·405·415 등)도 같은 형식으로
+    // 404나 405 같은 스프링 오류도 같은 형식으로 응답한다
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception e, Object body, HttpHeaders headers,
                                                              HttpStatusCode statusCode, WebRequest request) {
@@ -59,7 +59,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (e instanceof MethodArgumentNotValidException invalid) {
             return invalid.getBindingResult().getAllErrors().stream()
                     .map(ObjectError::getDefaultMessage)
-                    .sorted() // 검증 순서가 매번 달라 같은 요청의 문구가 바뀌지 않도록
+                    .sorted() // 검증 순서가 매번 달라 정렬하지 않으면 문구가 바뀐다
                     .findFirst().orElse("요청 값이 올바르지 않습니다.");
         }
         return switch (status) {

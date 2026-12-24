@@ -7,8 +7,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-// 공통코드 요청 본문 — 길이·형식은 V26의 컬럼 길이·CHECK와 같음
-// 수정 요청에 코드 값이 없는 이유: 만든 뒤 바꾸지 않음. version은 화면이 조회할 때 받은 값
+// 길이와 형식은 V26의 컬럼과 같아야 한다.
+// 코드 값은 만든 뒤 바꾸지 않아 수정 요청에 없다. version은 화면이 조회할 때 받은 값이다
 final class CodeRequests {
 
     private static final String CODE_PATTERN = "[A-Z][A-Z0-9_]{0,49}";

@@ -11,7 +11,7 @@ import java.util.List;
 public class HistoryService extends EgovAbstractServiceImpl {
 
     static final int PAGE_SIZE = 20;
-    private static final int MAX_PAGE = 1000; // 뒤로 갈수록 건너뛸 행이 많아져 느려지므로 상한을 둠
+    private static final int MAX_PAGE = 1000; // 뒤로 갈수록 느려지므로 상한을 둔다
 
     private final HistoryMapper mapper;
     private final DemoScope demoScope;
@@ -26,7 +26,7 @@ public class HistoryService extends EgovAbstractServiceImpl {
         if (page < 0 || page > MAX_PAGE) {
             throw processException("history.page.invalid", new String[]{String.valueOf(MAX_PAGE)});
         }
-        // 한 건 더 읽어 다음 페이지가 있는지 판단 (전체 건수를 세지 않음)
+        // 한 건 더 읽어 다음 페이지가 있는지 판단한다
         List<HistoryItem> rows = mapper.findHistories(type, demoScope.visibleOwner(admin),
                 demoScope.visibleUsernames(admin), PAGE_SIZE + 1, page * PAGE_SIZE);
         return new HistoryPage(rows.subList(0, Math.min(rows.size(), PAGE_SIZE)), rows.size() > PAGE_SIZE);

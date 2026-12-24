@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-// 공통코드 관리 API — 권한은 SecurityConfig의 기본 규칙 (조회 ADMIN, 쓰기는 체험 관리자 제외)
 @RestController
 @RequestMapping("/api/backoffice/code-groups")
 public class CommonCodeController {

@@ -1,5 +1,4 @@
-# 운영 관리 모듈 이미지 — 빌드 컨텍스트는 backoffice/ (docker build -t delivery-backoffice backoffice)
-# 1단계: 빌드 — 테스트는 Testcontainers(Docker)와 기존 앱의 마이그레이션 파일이 필요해 제외 (CI에서 실행)
+# 테스트는 Docker와 기존 앱의 마이그레이션 파일이 필요해 이미지 빌드에서는 빼고 CI에서 실행한다
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /workspace
 
@@ -11,7 +10,7 @@ RUN chmod +x mvnw && ./mvnw -B -ntp -q dependency:go-offline
 COPY src src
 RUN ./mvnw -B -ntp package -Dmaven.test.skip=true
 
-# 2단계: 실행 — JRE만 포함
+# 실행에는 JRE만 있으면 된다
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
@@ -21,7 +20,6 @@ USER app
 
 COPY --from=build /workspace/target/delivery-backoffice-*.jar app.jar
 
-# 접속 정보·JWT_SECRET은 이미지에 넣지 않고 실행할 때 환경변수로 받음 (없으면 기동 실패)
-# 현재 시각은 config.TimeConfig가 Asia/Seoul로 고정하므로 컨테이너 TZ와 무관
+# 접속 정보와 JWT_SECRET은 이미지에 넣지 않고 실행할 때 환경변수로 받는다
 EXPOSE 8092
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

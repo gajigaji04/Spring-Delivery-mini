@@ -18,7 +18,7 @@ public interface CommonCodeMapper {
                      @Param("description") String description,
                      @Param("now") LocalDateTime now, @Param("admin") String admin);
 
-    // 바뀐 행 수 — 0이면 없거나 version이 다름
+    // 0이면 없거나 version이 다르다
     int updateGroup(@Param("groupCode") String groupCode, @Param("name") String name,
                     @Param("description") String description, @Param("version") int version,
                     @Param("now") LocalDateTime now, @Param("admin") String admin);
@@ -33,7 +33,7 @@ public interface CommonCodeMapper {
                     @Param("sortOrder") int sortOrder,
                     @Param("now") LocalDateTime now, @Param("admin") String admin);
 
-    // 바뀐 행 수 — 0이면 없거나 version이 다름
+    // 0이면 없거나 version이 다르다
     int updateCode(@Param("groupCode") String groupCode, @Param("code") String code, @Param("name") String name,
                    @Param("sortOrder") int sortOrder, @Param("enabled") boolean enabled, @Param("version") int version,
                    @Param("now") LocalDateTime now, @Param("admin") String admin);

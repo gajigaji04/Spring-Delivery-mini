@@ -9,8 +9,8 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 공통코드 관리 — 삭제 기능은 없음 (과거 기록이 참조하므로 "사용 안 함"으로만 숨김, V26)
-// rollbackFor: eGovFrame의 업무 예외는 체크 예외라, 지정하지 않으면 예외가 나도 커밋됨
+// 과거 기록이 참조하므로 삭제하지 않고 "사용 안 함"으로 숨긴다.
+// eGovFrame의 업무 예외는 체크 예외라 rollbackFor를 지정하지 않으면 예외가 나도 커밋된다
 @Service
 @Transactional(rollbackFor = Exception.class)
 public class CommonCodeService extends EgovAbstractServiceImpl {
@@ -38,7 +38,7 @@ public class CommonCodeService extends EgovAbstractServiceImpl {
         try {
             mapper.insertGroup(request.groupCode(), request.name().strip(), blankToNull(request.description()), now(), admin);
         } catch (DuplicateKeyException e) {
-            // 먼저 조회해서 확인하면 동시 요청이 둘 다 통과할 수 있음 → PK 위반으로 판단
+            // 먼저 조회하면 동시 요청이 둘 다 통과할 수 있어 PK 위반으로 판단한다
             throw processException("code.group.duplicate", new String[]{request.groupCode()}, e);
         }
         return mapper.findGroup(request.groupCode());

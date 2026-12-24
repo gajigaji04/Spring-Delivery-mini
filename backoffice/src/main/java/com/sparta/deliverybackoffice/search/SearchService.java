@@ -14,7 +14,7 @@ public class SearchService extends EgovAbstractServiceImpl {
 
     static final int LIMIT = 10;
     private static final int MAX_LENGTH = 50; // 매장 이름의 최대 길이
-    // "123" 또는 "#123" — 18자리까지는 항상 long 범위 안
+    // "123"이나 "#123". 18자리까지는 long 범위 안이다
     private static final Pattern ORDER_ID = Pattern.compile("#?([0-9]{1,18})");
 
     private final SearchMapper mapper;

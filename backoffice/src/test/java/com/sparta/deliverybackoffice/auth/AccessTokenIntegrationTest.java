@@ -30,8 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(AccessTokenIntegrationTest.ProbeController.class)
 class AccessTokenIntegrationTest extends IntegrationTestSupport {
 
-    // 기존 앱의 JwtProvider.createToken("bo_admin", ADMIN)을 테스트 키로 실제 실행해 얻은 토큰 (2026-12-23 발급, 만료 약 100년)
-    // 기존 앱의 토큰 형식이 바뀌면 같은 방법으로 다시 만들어야 함
+    // 기존 앱의 JwtProvider로 실제로 만든 토큰(만료 약 100년). 토큰 형식이 바뀌면 다시 만들어야 한다
     private static final String TOKEN_ISSUED_BY_MAIN_APP = "eyJhbGciOiJIUzI1NiJ9"
             + ".eyJzdWIiOiJib19hZG1pbiIsInJvbGUiOiJBRE1JTiIsImlhdCI6MTc5ODAwNTU4MiwiZXhwIjo0OTUxNjA1NTgyfQ"
             + ".by2_1NXY_r360PNBRnmSTPFRrvhNNjQ_h9AiiOkL-pU";
