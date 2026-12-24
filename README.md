@@ -8,14 +8,14 @@
 | 주제 | 결과 |
 |---|---|
 | 결제 정합성 | PG 승인 결과를 모르면 실패로 단정하지 않고 조회 → 같은 요청만 재시도. 중복 결제·환불은 DB UNIQUE + 토스 멱등 키 + 재시도 전 잔액 확인으로 차단 |
-| 장애 복구 | 토스 응답 유실·중단·앱 강제 종료를 넣은 실험에서 **결제 160건 3,084,000원이 모두 일치**. 장애 직후 기록이 없던 승인 60건은 자동으로 기록하거나 취소 ([실험 기록](docs/payment-chaos.md)) |
-| 외부 지연 격리 | 토스가 2초 느릴 때 다른 API가 **8.3초 멈추던 문제 → 0.085초** (외부 응답을 기다리며 DB 커넥션을 쥐던 원인 제거) |
+| 장애 복구 | 토스 응답 유실·중단·앱 강제 종료를 넣은 **로컬 실험**(노트북 1대, 가짜 토스 서버)에서 결제 160건의 청구액과 기록이 모두 일치. 장애 직후 기록이 없던 승인 60건은 자동으로 기록하거나 취소 ([실험 기록](docs/payment-chaos.md)) |
+| 외부 지연 격리 | 같은 실험에서 결제 20건 중 10건만 토스에 도착하는 것을 보고 DB 커넥션 점유를 발견. 토스가 2초 느릴 때 다른 API 최대 응답 **8.3초 → 0.085초** |
 | 대사 | 토스 ↔ 결제, 결제 ↔ 정산을 매일 대조. 정산을 다른 코드로 다시 계산해 기존 **정산 누락 버그를 발견·수정** |
 | 조회 성능 | 주문 30만 건에서 점주 주문 목록 **15,982ms → 19.0ms**(페이징·N+1 제거·EXPLAIN 근거 인덱스), 뒤쪽 페이지 keyset **426ms → 17.6ms** |
 | 정산 | 확정·지급된 기록은 고치지 않고 환불을 다음 정산에서 차감·이월, 회계 항등식을 테스트로 고정 |
 | 이벤트 | Transactional Outbox + 멱등 Consumer + DLT 재처리 → Kafka가 멈춰도 결제는 성공하고 이벤트는 회복 후 발행 |
 | 장애 분석 | SSE 연결이 DB 커넥션을 쥐던 문제(open-in-view) → 연결 유지 중 활성 커넥션 0, Redis 장애 응답 4~9초 → 1.02초(Netty DNS 조회 원인) |
-| 검증 | 테스트 129개 클래스 1,148건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 164건, 장애 실험, k6 부하 테스트, 알림 규칙 19개와 규칙 테스트 |
+| 검증 | 테스트 129개 클래스 1,148건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 164건, 장애 실험, k6 부하 테스트, 알림 규칙 테스트 |
 
 ## 결제 한 건이 지나가는 길
 
@@ -39,9 +39,22 @@ flowchart LR
 | 토스 중단 503 (20건) | 0원 | 14.9초 | 청구 없음 확인 20 |
 | 승인 중 앱 강제 종료 (20건) | 468,000원 | 재기동 후 7.3초 | 기록 20 |
 
-가짜 토스 서버와 짧게 바꾼 복구 주기로 잰 값입니다(운영 설정은 첫 확인이 1분 뒤). 장애 알림은 약 1분 30초 뒤 도착했습니다. 직접 실행: `./gradlew bootJar && node perf/chaos/run.mjs`
+**검증 범위**: 노트북 1대에서 가짜 토스 서버로 확인한 결과입니다. 앱·PostgreSQL·Redis·Kafka는 실제로 띄웠고, 복구 주기는 짧게 줄였습니다(운영 설정은 첫 확인이 1분 뒤). 실제 토스 테스트 키와 여러 대 구성에서는 아직 확인하지 않았습니다. 직접 실행: `./gradlew bootJar && node perf/chaos/run.mjs`
 
 <img src="docs/images/grafana-payment.png" alt="장애 실험 중 결제 대시보드" width="860">
+
+### 무엇을 알리고, 왜 그 지표인가
+
+| 알림 | 고른 이유 |
+|---|---|
+| `AppDown` | 앱이 죽으면 앱이 내보내는 메트릭으로는 알 수 없음 → 수집 실패 자체를 감시 |
+| `PgResultUnknown` | 결과를 모르는 승인이 늘면 토스 장애 신호. 카드 거절은 평소에도 생기므로 넣지 않음 |
+| `PaymentConfirmError` | 승인은 됐는데 기록하지 못했을 수 있음 |
+| `PaymentAttemptNeedsReview` | 자동 복구가 판단하지 못한 결제라 사람이 봐야 함 |
+| `ReconciliationMismatch` | 앞의 장치를 모두 통과한 오류를 잡는 마지막 확인 |
+| `ReconciliationOverdue` | 불일치가 0건이어도 대사가 돌지 않았으면 안전한 것이 아님 |
+
+앞의 두 알림은 장애 실험에서 발생부터 수신까지 확인했습니다(약 1분 30초, 가짜 Slack 웹훅). Redis·Kafka·정산 스케줄러 등 나머지 규칙은 [`monitoring/alerts.yml`](monitoring/alerts.yml)에 있습니다.
 
 ## 화면
 로컬 compose(가짜 PG 모드)와 더미 데이터로 찍은 화면입니다 (2026-11-22).
@@ -57,17 +70,24 @@ flowchart LR
 Grafana 대시보드의 Outbox·Kafka·알림 행: 결제 후 Kafka 발행·소비, 알림 Consumer 처리 시간, 알림 발송 누적이 보이고 Outbox 대기·DLT·Redis 실패는 0 ([로컬 확인 가이드 5장](docs/local-verification.md#5-모니터링--대시보드--알림-규칙-발생-67))
 
 ## 기술 스택
-| 구분 | 기술 |
+
+### 핵심 — 결제 정합성을 만드는 데 쓴 것
+| 기술 | 맡은 역할 |
 |---|---|
-| 언어 · 프레임워크 | Java 21 · Spring Boot 4.1.x |
-| 데이터베이스 | PostgreSQL 18 · Flyway · Redis 8 (결제 멱등성 키·스케줄러 분산 락) |
-| 메시징 | Kafka 4 (KRaft) · Spring Kafka — Transactional Outbox 이벤트 발행·알림 Consumer |
-| 결제 (PG) | 토스페이먼츠 결제창 SDK v2 · 코어 API (테스트 모드, JDK HttpClient) · 가짜 PG 모드 (#78) |
-| 사용 기술 | Spring Web · Spring Data JPA · Spring Security · JWT (JJWT) · Validation · Lombok |
-| 관측성 · 문서 | Spring Boot Actuator · Micrometer Prometheus · Alertmanager(Slack) · Grafana · springdoc-openapi (Swagger UI) |
-| 테스트 | JUnit 5 · Mockito · Awaitility · Testcontainers (PostgreSQL 18 · Redis · Kafka) |
-| 빌드 · 도구 | Gradle · Postman |
-| 프론트엔드 (#70, #76) | React 19 · TypeScript · Vite 7 · React Router 7 · Vitest · React Testing Library — 고객·점주·관리자 화면, 점주 실시간 주문 알림(SSE) ([frontend/README.md](frontend/README.md)) |
+| Java 21 · Spring Boot 4.1.x · Spring Data JPA | 짧은 트랜잭션과 외부 호출 분리, 상태 전이 규칙 |
+| PostgreSQL 18 · Flyway | 중복 결제·정산을 막는 최종 근거(UNIQUE·행 잠금·`SKIP LOCKED`), 스키마 이력 |
+| 토스페이먼츠 결제창 SDK v2 · 코어 API | 승인·조회·취소·거래 조회 (테스트 모드, 가짜 PG 모드) |
+| JUnit 5 · Mockito · Awaitility · Testcontainers | 실제 PostgreSQL·Redis·Kafka로 동시성·장애 테스트 |
+
+### 보조 — 없어도 돈의 정합성은 유지되는 것
+| 기술 | 맡은 역할 |
+|---|---|
+| Redis 8 | 결제 재전송 응답, 스케줄러 중복 실행 방지. 중복 결제·정산은 DB 제약이 막음 |
+| Kafka 4 (KRaft) · Spring Kafka | 결제·주문 이벤트 알림. 멈춰도 결제는 되고 이벤트는 Outbox에 남음 |
+| Prometheus · Alertmanager · Grafana | 메트릭 수집·장애 알림·대시보드 |
+| Spring Security · JWT (JJWT) · springdoc-openapi | 인증·인가, API 문서 |
+| React 19 · TypeScript · Vite 7 | 고객·사장님·관리자 화면 ([frontend/README.md](frontend/README.md)) |
+| eGovFrame 5 · MyBatis | 별도 운영 관리 모듈 `backoffice/` — 공통코드·통계·이력 조회 ([도입 이유](docs/egovframe-adoption.md)) |
 
 ## 아키텍처
 
@@ -100,7 +120,7 @@ flowchart LR
 | 이벤트 · 알림 | 결제 완료·환불·배달 완료 이벤트를 업무 데이터와 같은 트랜잭션에 저장(Transactional Outbox) → Kafka 발행(실패 시 지수 백오프 재시도, 한도 초과 FAILED), Consumer가 알림 기록 저장(`eventId` 기준 멱등성, 처리 실패는 재시도 후 DLT) → 발송기가 발송(재시도·FAILED), 내 알림 조회·읽음 처리·안 읽은 개수. FAILED 이벤트 관리자 재발행, 같은 주문 발행 순서 유지, 보관 기간 정리, 메트릭·알림 규칙. Kafka 장애여도 결제 등은 그대로 성공 |
 | 실시간 주문 알림 | 결제 완료·고객 취소를 접속 중인 사장님 화면에 SSE로 전달(알림 저장 커밋 후, 사장님·매장 권한 DB 기준 재확인), 화면은 토스트·목록 자동 갱신·알림 소리, 끊기면 재연결하고 계속 실패하면 30초 주기 조회로 대체 (#76) |
 | 정산 운영 | 확정·지급 처리자와 시각을 감사 이력으로 기록(처리자는 인증 정보 기준), 집계 실패를 DB에 기록하고 관리자가 누락·실패분만 재집계(기존 정산은 재계산하지 않음, 스케줄러와 동시 실행에도 매장·날짜당 1건), 여러 인스턴스 중 한 대만 스케줄러 실행(Redis 분산 락, 장애 시 건너뛰고 다음 실행에서 보충) |
-| 장애 알림 | Prometheus 규칙 19개 → Alertmanager → Slack. 앱 중단·토스 장애·키 오류·결제 기록 실패·대사 불일치 등, 해결되면 해결 메시지도 전송 |
+| 장애 알림 | Prometheus → Alertmanager → Slack. 같은 원인은 한 메시지로 묶고, 해결되면 해결 메시지도 전송 ([알림을 고른 이유](#무엇을-알리고-왜-그-지표인가)) |
 
 ## 문제 해결 사례
 각 사례는 문제 → 결정 → 검증 순서로 정리했고, 측정 방법·전체 수치는 링크한 문서에 있습니다.
