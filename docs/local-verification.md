@@ -238,7 +238,7 @@ SELECT event_id, consumed_at FROM consumed_events WHERE event_id = '11111111-111
 docker compose --profile monitoring up   # Prometheus http://localhost:9090 (.env에 GRAFANA_ADMIN_PASSWORD 필요)
 ```
 
-- Prometheus `/alerts`에서 `monitoring/alerts.yml`의 규칙 12개 상태 확인
+- Prometheus `/alerts`에서 `monitoring/alerts.yml`의 규칙 14개 상태 확인
 - 2-2·2-3에서 Redis·Kafka를 내렸을 때 올라가는 값: `redis_failures_total`, `outbox_events{status="pending"}`, `outbox_oldest_pending_age_seconds`, `outbox_events{status="failed"}`
 - 2-4에서 DLT로 보냈을 때: `outbox_dlt_records_total` (DLT 전송 성공 건수만)
 - 알림 발송 결과: `notification_send_total{result}`
@@ -835,3 +835,11 @@ cd frontend && npm run dev                   # http://localhost:5173
   2. 승인됐는데 서버가 죽은 상황은 화면만으로 만들기 어려움(응답 유실은 서버가 바로 조회해 기록) → 위 통합 테스트로 확인
 - 상태 확인: `SELECT id, order_id, status, check_count, next_check_at, last_error FROM payment_attempts ORDER BY id DESC;`
 - 가짜 PG는 메모리 보관이라 서버를 재시작하면 조회가 `NOT_FOUND_PAYMENT` → 재확인 끝에 `NEEDS_REVIEW`가 됨 (실제 토스에서는 일어나지 않음)
+
+## 13. 토스 일 대사 (V33)
+- 자동 테스트: `./gradlew test --tests '*Reconciliation*'`
+- 실제 토스 테스트 키 확인 (아직 — 사용자 확인 항목, 문서에 없는 부분이라 꼭 필요)
+  1. `TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`를 넣고 결제 1건, 결제 후 취소 1건
+  2. 다음 날 관리자로 `POST /api/admin/reconciliations?date=<어제>` → `status: COMPLETED`, `mismatchCount: 0`, `pgApprovedAmount`·`pgCanceledAmount`가 실제와 같은지
+  3. `FAILED`면 `error`로 테스트 모드 지원 여부 확인. `pgCanceledAmount`가 0이면 취소 거래의 상태 표기가 예상과 다른 것(판정은 결제 조회로 하므로 불일치는 생기지 않음)
+- 가짜 PG(`TOSS_MODE=fake`)는 관리자 실행만 되고, 서버를 재시작하면 이전 결제가 `INTERNAL_ONLY`로 보임

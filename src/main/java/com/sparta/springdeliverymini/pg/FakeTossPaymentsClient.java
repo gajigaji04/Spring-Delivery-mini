@@ -9,10 +9,13 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 // 가짜 PG (toss.payments.mode=fake) — 토스 서버에 접속하지 않고 결제창 인증·승인·조회·취소를 메모리에서 흉내 (V21)
 //
@@ -49,6 +52,8 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
     private final Clock clock;
     private final Map<String, FakePayment> payments = new ConcurrentHashMap<>();
     private final Map<String, Object> confirmResults = new ConcurrentHashMap<>(); // 멱등 키 → TossPayment 또는 TossApiException
+
+    private final List<TossTransaction> transactions = new CopyOnWriteArrayList<>(); // 승인·취소가 일어난 순서
 
     public FakeTossPaymentsClient(Clock clock) {
         this.clock = clock;
@@ -192,6 +197,7 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
             }
             payment.balanceAmount -= amount;
             payment.status = payment.balanceAmount == 0 ? "CANCELED" : "PARTIAL_CANCELED";
+            addTransaction(payment, amount);
             log.info("가짜 PG 취소 amount={}, balance={}", amount, payment.balanceAmount);
             return payment.snapshot();
         }
@@ -207,6 +213,24 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
     private void approve(FakePayment payment) {
         payment.status = "DONE";
         payment.approvedAt = OffsetDateTime.now(clock).toString();
+        addTransaction(payment, payment.totalAmount);
+    }
+
+    private void addTransaction(FakePayment payment, long amount) {
+        transactions.add(new TossTransaction("fake_tx_" + (transactions.size() + 1) + "_" + payment.paymentKey,
+                payment.paymentKey, payment.orderId, payment.status, OffsetDateTime.now(clock).toString(), amount));
+    }
+
+    @Override
+    public List<TossTransaction> getTransactions(LocalDateTime start, LocalDateTime end, String startingAfter,
+                                                 int limit, Duration timeout) {
+        return transactions.stream()
+                .dropWhile(t -> startingAfter != null && !t.transactionKey().equals(startingAfter))
+                .skip(startingAfter == null ? 0 : 1)
+                .filter(t -> !t.transactionAtIn(clock.getZone()).isBefore(start)
+                        && t.transactionAtIn(clock.getZone()).isBefore(end))
+                .limit(limit)
+                .toList();
     }
 
     private void remember(String idempotencyKey, Object result) {

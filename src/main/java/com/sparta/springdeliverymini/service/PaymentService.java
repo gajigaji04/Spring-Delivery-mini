@@ -57,6 +57,23 @@ public class PaymentService {
     private static final Pattern TOSS_ORDER_ID_PATTERN = Pattern.compile("order-(\\d{1,19})-[0-9a-f]{16}");
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    // 이 서비스가 발급한 토스 주문번호인지 — 대사에서 같은 상점의 다른 거래를 가려냄 (V33)
+    static boolean isTossOrderId(String tossOrderId) {
+        return tossOrderId != null && TOSS_ORDER_ID_PATTERN.matcher(tossOrderId).matches();
+    }
+
+    static Long orderIdOf(String tossOrderId) {
+        if (tossOrderId == null) {
+            return null;
+        }
+        Matcher matcher = TOSS_ORDER_ID_PATTERN.matcher(tossOrderId);
+        try {
+            return matcher.matches() ? Long.valueOf(matcher.group(1)) : null;
+        } catch (NumberFormatException e) {
+            return null; // 19자리지만 long 범위를 넘는 값 — 우리가 발급한 번호가 아님
+        }
+    }
+
     // DB에 남은 멱등성 기록 — fingerprint로 같은 요청인지 확인하고, response(결제 직후 응답)를 재전송
     public record IdempotentPayment(String fingerprint, PaymentResponse response) {
     }

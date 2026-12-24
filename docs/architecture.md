@@ -91,7 +91,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── BackgroundTaskConfig.java        # 알림 발송·보관 기간 정리 주기 작업 등록, 발송기 선택(log·slack) 빈 (V14, #69)
 │   ├── OwnerStreamConfig.java           # 실시간 주문 알림 하트비트 주기 작업 등록 (#76)
 │   ├── TossPaymentsProperties.java      # 토스 키(test_ 키만)·시간 초과·취소 재시도 설정(toss.payments.*) 바인딩·검증 (V20)
-│   ├── TossPaymentsConfig.java          # PG 취소 재시도(V20)·승인 복구(V32) 주기 작업 등록
+│   ├── TossPaymentsConfig.java          # PG 취소 재시도(V20)·승인 복구(V32)·일 대사(V33) 주기 작업 등록
 │   ├── RedisClientConfig.java           # Lettuce DNS 조회 상한(= connect-timeout) — compose Redis 장애 시 5초 지연 원인 조치
 │   ├── OwnerStreamProperties.java       # 사장님 실시간 주문 알림 설정(owner-stream.*) 바인딩·검증 (#76)
 │   ├── OpenEntityManagerInViewConfig.java # open-in-view를 직접 등록하고 SSE 경로만 제외 — 긴 응답이 DB 커넥션을 잡지 않도록 (#76)
@@ -193,6 +193,8 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── PaymentRepository.java
 │   ├── PgCancelRequestRepository.java   # PG 취소 요청 — 시도할 행 FOR UPDATE SKIP LOCKED, 같은 결제는 순서대로 (V20·V21)
 │   ├── PaymentAttemptRepository.java    # PG 승인 시도 — 동시 요청에도 1행(ON CONFLICT), 확인할 행 FOR UPDATE SKIP LOCKED (V32)
+│   ├── ReconciliationQueryRepository.java # 대사용 내부 기록 — 결제·취소 요청·승인 시도를 결제 키로 모아 조회 (V33)
+│   ├── ReconciliationRunRepository.java / ReconciliationMismatchRepository.java # 대사 실행·불일치 (V33)
 │   ├── PaymentRefundRepository.java     # 환불 1건 — 미차감 환불·기간별 환불 (정산 차감 단위, V21)
 │   ├── SettlementRepository.java
 │   ├── SettlementStatusHistoryRepository.java       # 정산 상태 변경 이력 (처리자 함께 조회)
@@ -226,6 +228,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── PaymentRefund.java               # 환불 1건 (V21) — 정산 차감 단위, 생성 후 불변
 │   ├── PgProvider.java / PgCancelRequest.java / PgCancelStatus.java # PG 공급자(TOSS), PG 취소 요청 PENDING → DONE / FAILED (V20)
 │   ├── PaymentAttempt.java / PaymentAttemptStatus.java # PG 승인 시도 — 결제 기록과 보상 취소 중 하나만 일어나게 하는 기준 행 (V32)
+│   ├── ReconciliationRun.java / ReconciliationMismatch.java # 토스 일 대사 실행 결과·불일치 OPEN → RESOLVED (V33)
 │   └── RefreshToken.java / RefreshTokenRevokeReason.java # Refresh Token(해시만), 폐기 사유 ROTATED·LOGOUT·REUSE_DETECTED (V15)
 ├── dto                                  # 요청(Request) / 응답(Response) 객체, PageQuery(목록 page·size 검증, id 오름차순 고정), KeysetQuery(주문 목록 afterId·size, #54 — 주문 목록은 최신순 `OrderRepository.NEWEST_FIRST`, #98)
 └── exception
@@ -752,7 +755,8 @@ payment-recovery 주기 작업 → PaymentRecoveryProcessor.processDue   (V32, �
   - **30분(`record-within`)이 지난 승인은 돌려줌**: 고객이 이미 떠난 주문을 뒤늦게 매장에 넣지 않기 위해
   - **금액·주문번호가 다르면 고치지 않음**: 어느 쪽이 맞는지 서버가 단정할 수 없어 `NEEDS_REVIEW`로 운영자에게
   - 메트릭: `payment_recovery_total{result=recorded|compensated|rejected|retry|review}`, `payment_attempts_oldest_open_age_seconds`, `payment_attempts_needs_review` — 알림 `PaymentAttemptStuck`·`PaymentAttemptNeedsReview`
-- **한계·후속**: 하루 단위 토스 거래 전체 대사(시도 기록조차 없는 차이·취소 금액 차이 찾기), `NEEDS_REVIEW` 관리자 화면(지금은 SQL), 고객 화면의 환불 진행 상태 표시
+- **토스 일 대사 (V33)**: `toss-reconciliation` 주기 작업 → `ReconciliationService`가 토스 거래 목록과 내부 기록을 1건씩 비교하고, 다르면 결제 조회로 확정해 `reconciliation_mismatches`에 남김(고치지 않음). 규칙은 [정산 기준 11장](settlement-policy.md). 메트릭 `reconciliation_mismatches_open{type}`·`reconciliation_overdue_dates`
+- **한계·후속**: 정산 합계 대사, `NEEDS_REVIEW`·불일치 관리자 화면(지금은 SQL), 고객 화면의 환불 진행 상태 표시
 
 ## 요청 처리 흐름
 

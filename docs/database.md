@@ -40,6 +40,7 @@
 | `V30__add_store_description.sql` | `stores.description`(가게 소개, NULL 허용) 추가. 기존 매장은 NULL |
 | `V31__allow_order_cancelled_event.sql` | `outbox_events.event_type` CHECK에 `ORDER_CANCELLED`(고객의 결제완료 주문 취소 → 사장님 알림) 추가. 기존 행은 그대로 |
 | `V32__add_payment_attempts.sql` | PG 승인 시도 `payment_attempts`: 토스 승인을 부르기 **전에** 저장 → 결과를 모르는 승인을 복구 작업이 찾음. `payment_key` UNIQUE, 상태·완료 시각 CHECK, 열린 행·확인 필요 행 부분 인덱스. 기존 결제에는 만들지 않음 |
+| `V33__add_reconciliation.sql` | 토스 일 대사: 실행 결과 `reconciliation_runs`, 불일치 `reconciliation_mismatches`(열린 행은 결제 키·종류당 1건, 부분 UNIQUE), `payments.pg_approved_at` 부분 인덱스 |
 | `V18__split_order_delivery_address.sql` | 배송 주소 분리(#77): `orders.zip_code varchar(5)`·`road_address varchar(150)`·`detail_address varchar(100)` 추가(NULL 허용, 기본값 없음 → 기존 행 재작성 없음) + `orders_address_parts_check`(셋 다 NULL이거나, 우편번호 숫자 5자리 + 도로명 있음). 기존 주문은 `delivery_address`만 유지하고 세 컬럼은 NULL(백필 안 함 — 한 줄 주소를 안전하게 나눌 수 없음) |
 
 - **빈 DB**: 애플리케이션 기동 시 V1부터 순서대로 실행
@@ -370,6 +371,31 @@
 
 > `RECORDED`는 결제 행과, `COMPENSATED`는 보상 취소 요청과 같은 트랜잭션에서 이 행을 잠그고 바꿈 → 같은 승인이 기록도 되고 취소도 되는 일이 없음
 > 보관 기간 정리 대상 아님 (금전 처리 기록)
+
+### reconciliation_runs — 토스 대사 실행 (V33)
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | bigint | PK | |
+| target_date | date | NOT NULL | 대사한 날짜 (토스 거래 시각, Asia/Seoul) |
+| status | varchar(20) | NOT NULL, `COMPLETED`/`FAILED` | `FAILED`면 판정하지 않음, `error` 있음 (CHECK) |
+| checked_count · in_progress_count · mismatch_count · ignored_count | integer | NOT NULL | 확인한 결제 · 판정을 미룬 결제 · 불일치 · 다른 서비스의 거래 |
+| internal_approved_amount · internal_canceled_amount · pg_approved_amount · pg_canceled_amount | bigint | NOT NULL | 그날의 합계 (참고 값, 판정은 1건씩) |
+| error | varchar(500) | | 실패 원인 |
+| started_at · finished_at | timestamp(6) | NOT NULL | |
+| created_at · updated_at | timestamp(6) | | BaseEntity |
+
+### reconciliation_mismatches — 토스 대사 불일치 (V33)
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | bigint | PK | |
+| first_run_id · last_run_id | bigint | NOT NULL, FK → reconciliation_runs.id | 처음 발견한 · 마지막으로 확인한 대사 |
+| type | varchar(30) | NOT NULL, `PG_ONLY`/`INTERNAL_ONLY`/`AMOUNT_MISMATCH`/`BALANCE_MISMATCH` | |
+| status | varchar(20) | NOT NULL, `OPEN`/`RESOLVED` | `RESOLVED`면 `resolved_at` 있음 (CHECK) |
+| payment_key | varchar(200) | NOT NULL, `OPEN`인 행끼리 `(payment_key, type)` UNIQUE | 토스 결제 키 |
+| order_id | bigint | FK 없음 | 주문이 없는 것 자체가 불일치일 수 있음 |
+| internal_amount · pg_amount | bigint | | 비교한 금액. 결제가 없는 쪽은 NULL |
+| resolved_at | timestamp(6) | | |
+| created_at · updated_at | timestamp(6) | | BaseEntity |
 
 ### payment_refunds — 환불 1건 (V21)
 | 컬럼 | 타입 | 제약 | 설명 |

@@ -43,6 +43,25 @@ groups:
           summary: "운영자 확인이 필요한 결제 승인 {{ $value }}건"
           description: "payment_attempts의 NEEDS_REVIEW 행을 토스 관리자 화면과 대조. 일시 장애였다면 status를 UNKNOWN, check_count를 0, next_check_at을 현재 시각으로 바꿔 다시 확인"
 
+      # 토스와 내부 결제 기록이 다름 (V33) — 자동으로 고치지 않으므로 사람이 확인해야 함
+      - alert: ReconciliationMismatch
+        expr: reconciliation_mismatches_open > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "토스 대사 불일치 {{ $value }}건 ({{ $labels.type }})"
+          description: "GET /api/admin/reconciliations/mismatches로 결제 키 확인 후 토스 관리자 화면과 대조. 원인을 해결하면 다음 대사에서 자동으로 해결 처리됨"
+
+      # 대사가 끝나지 않은 날짜가 있음 (V33) — 불일치 0건이어도 대사가 돌지 않았으면 안전한 것이 아님
+      - alert: ReconciliationOverdue
+        expr: reconciliation_overdue_dates > 0
+        for: 3h
+        labels:
+          severity: warning
+        annotations:
+          summary: "토스 대사가 끝나지 않은 날짜 {{ $value }}일"
+          description: "reconciliation_runs의 FAILED 행 error 확인. 행이 없으면 주기 작업·Redis 분산 락 상태를 볼 것"
+
       # Redis 장애로 일 정산 자동 집계를 건너뜀 → 다음 실행의 catch-up(최근 7일)으로 보충되는지 확인
       - alert: SettlementSchedulerSkippedByRedis
         expr: increase(settlement_scheduler_runs_total{result="skipped_redis_unavailable"}[1d]) > 0

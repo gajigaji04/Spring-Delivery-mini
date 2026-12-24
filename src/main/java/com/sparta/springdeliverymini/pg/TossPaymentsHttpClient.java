@@ -18,8 +18,11 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 // 토스페이먼츠 코어 API 호출 (테스트 모드) — 승인·조회·취소. toss.payments.mode=real(기본)일 때의 구현
@@ -38,6 +41,7 @@ import java.util.Map;
 public class TossPaymentsHttpClient implements TossPaymentsClient {
 
     private static final String IDEMPOTENT_REQUEST_PROCESSING = "IDEMPOTENT_REQUEST_PROCESSING";
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     private final TossPaymentsProperties properties;
     private final ObjectMapper objectMapper;
@@ -97,6 +101,16 @@ public class TossPaymentsHttpClient implements TossPaymentsClient {
                 properties.cancelTimeout(), "cancel");
     }
 
+    // 거래 조회 — 시각은 오프셋 없는 한국 시간 (토스 문서 형식 yyyy-MM-dd'T'HH:mm:ss)
+    @Override
+    public List<TossTransaction> getTransactions(LocalDateTime start, LocalDateTime end, String startingAfter,
+                                                 int limit, Duration timeout) {
+        String path = "/v1/transactions?startDate=" + encode(DATE_TIME.format(start))
+                + "&endDate=" + encode(DATE_TIME.format(end)) + "&limit=" + limit
+                + (startingAfter == null ? "" : "&startingAfter=" + encode(startingAfter));
+        return List.of(send(HttpRequest.newBuilder(uri(path)).GET(), timeout, "transactions", TossTransaction[].class));
+    }
+
     private HttpRequest.Builder post(String path, Map<String, Object> body, String idempotencyKey) {
         HttpRequest.Builder request = HttpRequest.newBuilder(uri(path))
                 .header("Content-Type", "application/json")
@@ -108,6 +122,10 @@ public class TossPaymentsHttpClient implements TossPaymentsClient {
     }
 
     private TossPayment send(HttpRequest.Builder builder, Duration timeout, String operation) {
+        return send(builder, timeout, operation, TossPayment.class);
+    }
+
+    private <T> T send(HttpRequest.Builder builder, Duration timeout, String operation, Class<T> responseType) {
         if (!properties.enabled()) {
             // 키 없이 호출 = 설정 문제. 요청을 보내지 않았으므로 결과는 확정(아무 일도 없음)
             throw new TossApiException(0, "PG_NOT_CONFIGURED", "토스페이먼츠 키가 설정되지 않았습니다.");
@@ -138,7 +156,7 @@ public class TossPaymentsHttpClient implements TossPaymentsClient {
         int status = response.statusCode();
         if (status >= 200 && status < 300) {
             try {
-                return objectMapper.readValue(response.body(), TossPayment.class);
+                return objectMapper.readValue(response.body(), responseType);
             } catch (JacksonException e) {
                 throw new TossUnknownResultException("토스페이먼츠 응답 해석 실패 operation=" + operation);
             }

@@ -1335,6 +1335,33 @@ Response `201 Created`
 
 ---
 
+## 관리자 — 토스 대사 (V33)
+ADMIN만(데모 관리자는 403 `DEMO_ADMIN_SCOPE` — 다른 방문자의 결제가 섞여 있음). 판정 규칙은 [정산 기준 11장](settlement-policy.md)
+
+### 대사 실행 `POST /api/admin/reconciliations?date=2026-12-23`
+자동 실행과 같은 처리. 같은 날짜를 여러 번 실행해도 됨. Response `201 Created`
+```json
+{ "id": 3, "targetDate": "2026-12-23", "status": "COMPLETED", "checkedCount": 12, "inProgressCount": 0,
+  "mismatchCount": 1, "ignoredCount": 0, "internalApprovedAmount": 396000, "internalCanceledAmount": 36000,
+  "pgApprovedAmount": 432000, "pgCanceledAmount": 36000, "error": null,
+  "startedAt": "2026-12-24T02:10:00", "finishedAt": "2026-12-24T02:10:02" }
+```
+- 토스 조회에 실패하면 오류 응답이 아니라 `status: "FAILED"`와 `error`인 실행 기록을 돌려줌 (판정한 것 없음)
+- 400: 오늘 이후 날짜 / 409: 다른 대사가 진행 중 / 503: 토스 미설정(`PG_NOT_CONFIGURED`)·Redis 장애
+
+### 실행 목록 `GET /api/admin/reconciliations?page=0&size=20`
+최신순, 다음 페이지 여부는 `X-Has-Next`
+
+### 불일치 목록 `GET /api/admin/reconciliations/mismatches?status=OPEN&page=0&size=20`
+`status`: `OPEN`(기본) / `RESOLVED`
+```json
+[{ "id": 1, "type": "PG_ONLY", "status": "OPEN", "paymentKey": "tgen_...", "orderId": 7,
+   "internalAmount": null, "pgAmount": 36000, "firstFoundDate": "2026-12-23",
+   "firstFoundAt": "2026-12-24T02:10:02", "lastCheckedAt": "2026-12-24T02:40:01", "resolvedAt": null }]
+```
+
+---
+
 ## 관리자 — 매장 수수료율
 
 매장별 플랫폼 수수료율을 설정·해제한다 ([금액 처리 정책](money-policy.md)).

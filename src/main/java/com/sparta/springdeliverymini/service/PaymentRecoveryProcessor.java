@@ -138,7 +138,7 @@ public class PaymentRecoveryProcessor {
             // 토스 관리자 화면 등에서 이미 전액 취소됨 — 돌려줄 돈이 없음
             update(attempt, a -> a.markCompensated(LocalDateTime.now(clock)));
             count("compensated");
-        } else if ("PARTIAL_CANCELED".equals(current.status())) {
+        } else if (TossPayment.PARTIAL_CANCELED.equals(current.status())) {
             review(attempt, "기록 없는 결제가 부분 취소됨");
         } else {
             inconclusive(attempt, "아직 승인되지 않음 status=" + current.status());

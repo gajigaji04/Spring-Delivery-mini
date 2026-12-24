@@ -17,6 +17,7 @@ public record TossPayment(String paymentKey, String orderId, String status, Long
 
     public static final String DONE = "DONE";
     public static final String CANCELED = "CANCELED";
+    public static final String PARTIAL_CANCELED = "PARTIAL_CANCELED";
 
     public boolean isDone() {
         return DONE.equals(status);
@@ -24,6 +25,25 @@ public record TossPayment(String paymentKey, String orderId, String status, Long
 
     public boolean isCanceled() {
         return CANCELED.equals(status);
+    }
+
+    // 한 번이라도 승인됐는지 (이후 취소된 것 포함) — 대사용 (V33)
+    public boolean wasApproved() {
+        return isDone() || isCanceled() || PARTIAL_CANCELED.equals(status);
+    }
+
+    // 취소하고 남은 금액. 잔액이 없는 응답이면 상태로 알 수 있는 경우만 계산하고, 부분 취소처럼 알 수 없으면 예외
+    public long remainingAmount() {
+        if (balanceAmount != null) {
+            return balanceAmount;
+        }
+        if (isCanceled()) {
+            return 0;
+        }
+        if (isDone() && totalAmount != null) {
+            return totalAmount;
+        }
+        throw new TossUnknownResultException("토스페이먼츠 결제의 남은 금액을 알 수 없음 status=" + status);
     }
 
     // 승인이 끝나지 않았고 앞으로도 승인될 수 없는 상태 — 결제창을 다시 열어야 함

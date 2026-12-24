@@ -136,6 +136,17 @@ toss:
       max-backoff: 10m
       record-within: 30m
       lease: 5m
+    # 토스 일 대사 (V33, config.ReconciliationProperties) — 30분마다 아직 대사하지 않은 최근 3일을 확인, 전날은 02:00부터
+    # 가짜 PG 모드에서는 자동 실행하지 않음 (관리자 실행만)
+    reconciliation:
+      enabled: true
+      fixed-delay: 30m
+      closing-delay: 2h
+      catch-up-days: 3
+      page-size: 1000
+      max-pages: 100
+      query-timeout: 60s
+      lock-at-most-for: 30m
 
 # 일 정산 자동 확정 — scheduler.SettlementScheduler
 # enabled: false면 스케줄 실행 안 함 (config.SchedulingConfig)
