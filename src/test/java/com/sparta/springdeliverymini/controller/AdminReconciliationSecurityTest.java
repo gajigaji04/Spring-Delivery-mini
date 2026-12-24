@@ -31,7 +31,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 관리자 토스 대사 API의 URL 단위 권한 규칙·요청 변환 (V33)
 @WebMvcTest({AdminReconciliationController.class, AdminPaymentAttemptController.class})
 @Import({SecurityConfig.class, JwtProvider.class})
 class AdminReconciliationSecurityTest {

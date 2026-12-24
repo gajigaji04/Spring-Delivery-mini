@@ -35,9 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 배송 주소 분리·주문/결제 오류 코드를 실제 HTTP 요청 + PostgreSQL로 검증 (#77)
-// - 주소: 서버 형식 검증(400 INVALID_ADDRESS), V18 이전 주문(한 줄 주소만)의 조회 응답 호환
-// - 오류 코드: 중복 결제·취소된 주문 결제·중복 취소·없는 주문이 상태 코드 + code로 일관되게 반환되는지
+// 주소 검증과 오류 코드를 HTTP로 확인한다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -67,8 +65,8 @@ class OrderAddressErrorCodeIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: payments → orders(order_items는 ON DELETE CASCADE) → menus → stores → users
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        // 참조하는 쪽부터 지운다
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -76,7 +74,7 @@ class OrderAddressErrorCodeIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 주소 =====
+    // 주소
 
     @Test
     void 나눈_주소로_주문하면_각_필드와_한_줄_주소가_함께_저장되고_응답된다() throws Exception {
@@ -103,7 +101,7 @@ class OrderAddressErrorCodeIntegrationTest {
         assertThat(orderRepository.count()).isZero();
     }
 
-    // 예전 클라이언트가 한 줄 주소(deliveryAddress)만 보내면 우편번호 누락으로 거부 — 나눠지지 않은 새 주문이 생기지 않도록
+    // 나눠지지 않은 주소로 새 주문이 생기지 않도록 우편번호가 없으면 거부한다
     @Test
     void 한_줄_주소만_보내면_400_INVALID_ADDRESS() throws Exception {
         mockMvc.perform(auth(post("/api/orders"), customer)
@@ -114,7 +112,7 @@ class OrderAddressErrorCodeIntegrationTest {
                 .andExpect(jsonPath("$.code").value("INVALID_ADDRESS"));
     }
 
-    // V18 이전 주문은 한 줄 주소만 있음 → 단건·목록 조회가 그대로 되고 나눈 필드는 null
+    // V18 이전 주문은 나눈 필드가 null이고 조회는 그대로 된다
     @Test
     void 기존_주문은_한_줄_주소로_조회되고_나눈_주소는_null이다() throws Exception {
         jdbc.update("INSERT INTO orders (delivery_address, status, total_price, user_id, store_id, created_at, updated_at) "
@@ -133,7 +131,7 @@ class OrderAddressErrorCodeIntegrationTest {
                 .andExpect(jsonPath("$[0].deliveryAddress").value("서울시 예전 주소 3층"));
     }
 
-    // ===== 배달 요청사항 (V19) =====
+    // 배달 요청사항
 
     @Test
     void 배달_요청사항을_보내면_저장되고_조회_응답에_포함된다() throws Exception {
@@ -167,7 +165,7 @@ class OrderAddressErrorCodeIntegrationTest {
         assertThat(orderRepository.count()).isZero();
     }
 
-    // ===== 오류 코드 =====
+    // 오류 코드
 
     @Test
     void 같은_주문을_두_번_결제하면_두_번째는_409_ORDER_ALREADY_PAID() throws Exception {
@@ -209,7 +207,7 @@ class OrderAddressErrorCodeIntegrationTest {
                 .andExpect(jsonPath("$.code").value("UNSUPPORTED_PAYMENT_METHOD"));
     }
 
-    // ---- 준비 ----
+    // 준비
 
     private long newOrderId() throws Exception {
         String body = createOrder("06236", "서울 강남구 테헤란로 152", "101호")

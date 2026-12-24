@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Payment의 취소·환불 상태 전이 규칙 검증 (docs/settlement-policy.md 9장)
+// 규칙은 docs/settlement-policy.md 9장
 class PaymentTest {
 
     private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 11, 5, 11, 0);
@@ -44,7 +44,7 @@ class PaymentTest {
         assertThat(payment.getRefundedAt()).isNull();
     }
 
-    // ===== 취소 =====
+    // 취소
 
     @Test
     void 완료된_결제를_취소하면_CANCELLED와_취소_시각이_기록된다() {
@@ -90,7 +90,7 @@ class PaymentTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
     }
 
-    // ===== 환불 =====
+    // 환불
 
     @Test
     void 배달완료_주문의_결제를_환불하면_REFUNDED와_환불_시각이_기록된다() {
@@ -101,7 +101,7 @@ class PaymentTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(payment.getRefundedAt()).isEqualTo(REFUNDED_AT);
         assertThat(payment.getCancelledAt()).isNull();
-        // 결제액·수수료·정산액은 그대로 → 정산에서 이 금액 그대로 차감
+        // 정산에서 이 금액을 차감하므로 바뀌면 안 된다
         assertThat(payment.getAmount()).isEqualTo(18009);
         assertThat(payment.getFeeAmount()).isEqualTo(900);
         assertThat(payment.getSettlementAmount()).isEqualTo(17109);
@@ -147,7 +147,7 @@ class PaymentTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
     }
 
-    // ===== 부분 환불 (V21) =====
+    // 부분 환불
 
     @Test
     void 일부_금액을_환불하면_PARTIALLY_REFUNDED이고_수수료는_환불액_비율로_취소된다() {
@@ -171,7 +171,7 @@ class PaymentTest {
     void 여러_번_나눠_환불해도_수수료_합계는_전액_환불과_정확히_같다() {
         Payment payment = payment(OrderStatus.DELIVERY_COMPLETED);
 
-        // 건별로 반올림하면 167 + 389 + 345 = 901이 될 수 있지만, 누적 기준 반올림이라 합계가 결제 수수료 900과 같음
+        // 건별로 반올림하면 합계가 901이 될 수 있지만 누적 기준이라 결제 수수료 900과 같다
         PaymentRefund first = payment.refund(3333, "1차", REFUNDED_AT, new User("admin", "pw", Role.ADMIN));
         PaymentRefund second = payment.refund(7777, "2차", REFUNDED_AT.plusHours(1), new User("admin", "pw", Role.ADMIN));
         PaymentRefund last = payment.refund(6899, "3차", REFUNDED_AT.plusHours(2), new User("admin", "pw", Role.ADMIN));
@@ -202,7 +202,7 @@ class PaymentTest {
 
         assertThatThrownBy(() -> payment.refund(10, "초과", REFUNDED_AT, new User("admin", "pw", Role.ADMIN))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> payment.refund(0, "0원", REFUNDED_AT, new User("admin", "pw", Role.ADMIN))).isInstanceOf(IllegalArgumentException.class);
-        assertThat(payment.getRefundedAmount()).isEqualTo(18000); // 실패한 요청은 반영되지 않음
+        assertThat(payment.getRefundedAmount()).isEqualTo(18000); // 실패한 요청은 반영되지 않는다
     }
 
     @Test

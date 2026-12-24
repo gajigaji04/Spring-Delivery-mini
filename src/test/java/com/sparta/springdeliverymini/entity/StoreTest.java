@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 매장 소유권 판단 규칙, 매장별 수수료율(공통 수수료율 fallback) 검증 (DB·Spring 없이 순수 단위 테스트)
 class StoreTest {
 
     private static User user(Long id, String username, Role role) {
@@ -29,7 +28,7 @@ class StoreTest {
 
     @Test
     void id가_같으면_다른_객체여도_소유자다() {
-        // 요청마다 DB에서 다시 조회한 User는 같은 회원이어도 다른 객체 → 객체 비교가 아닌 id 비교
+        // 같은 회원이어도 조회할 때마다 객체가 다르므로 id로 비교해야 한다
         assertThat(store.isOwnedBy(user(1L, "owner1", Role.OWNER))).isTrue();
     }
 
@@ -52,7 +51,7 @@ class StoreTest {
         assertThat(order.getStore()).isSameAs(store);
     }
 
-    // ===== 매장별 수수료율 =====
+    // 매장별 수수료율
 
     private static final BigDecimal DEFAULT_RATE = new BigDecimal("0.05");
 

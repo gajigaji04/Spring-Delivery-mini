@@ -15,8 +15,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V5(주문 항목 도입)가 이미 주문 데이터가 있는 DB에서도 안전하게 적용되는지 검증
-// V4까지 적용한 DB에 기존 주문을 넣고 → V5를 적용한 뒤 주문마다 항목 1개가 백필되는지 확인
+// 기존 주문이 있는 DB에 V5를 적용하면 주문마다 항목이 하나씩 생기는지 확인한다
 class OrderItemMigrationTest {
 
     private static PostgreSQLContainer postgres;
@@ -30,12 +29,10 @@ class OrderItemMigrationTest {
         dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V4까지만 적용 (주문이 menu_id·quantity를 직접 가짐)
+        // V5 이전에는 주문이 menu_id와 quantity를 직접 가진다
         flyway("4").migrate();
 
-        // 2. 기존 데이터
-        //    주문 1: 후라이드 치킨 2개 (주문 당시 18000원)
-        //    주문 2: 양념 치킨 1개 (주문 당시 19000원) — 이후 메뉴 가격이 21000원으로 오른 상황
+        // 주문 2는 주문한 뒤 메뉴 가격이 19000원에서 21000원으로 올랐다
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES "
                 + "(1, 'pw', 'OWNER', 'owner1'), (2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
@@ -45,7 +42,6 @@ class OrderItemMigrationTest {
                 + "(1, '서울시', 2, 'ORDER_REQUEST', 36000, 1, 2, 1), "
                 + "(2, '서울시', 1, 'PAYMENT_COMPLETED', 19000, 2, 2, 1)");
 
-        // 3. 최신 버전까지 적용
         flyway("latest").migrate();
     }
 

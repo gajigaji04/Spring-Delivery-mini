@@ -9,9 +9,8 @@ import org.springframework.mock.env.MockEnvironment;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// ProdProfileGuard가 빈 생성 전(환경 준비 단계)에 실행되는지 확인 (#61)
-// 빈으로 등록했을 때는 DB_URL이 없으면 DataSource가 먼저 실패해 빠진 변수 목록이 나오지 않았음
-// → DB(Testcontainers) 없이 띄워도 DataSource 오류가 아니라 가드 메시지로 실패해야 함
+// 빈으로 등록했을 때는 DataSource가 먼저 실패해 빠진 변수 목록이 나오지 않았다.
+// 그래서 DB 없이 띄워도 이 점검의 메시지로 실패해야 한다
 class ProdProfileGuardStartupTest {
 
     private SpringApplication application() {
@@ -22,7 +21,7 @@ class ProdProfileGuardStartupTest {
 
     @Test
     void DB_URL이_없으면_DataSource보다_먼저_빠진_변수_목록으로_기동이_실패한다() {
-        // 명령행 인자는 설정 파일보다 우선 → 빈 값이 그대로 적용됨
+        // 명령행 인자는 설정 파일보다 우선한다
         assertThatThrownBy(() -> application().run(
                 "--spring.profiles.active=test,prod",
                 "--DB_URL=",
@@ -39,7 +38,7 @@ class ProdProfileGuardStartupTest {
 
     @Test
     void prod가_아닌_프로필에서는_검사하지_않는다() {
-        MockEnvironment environment = new MockEnvironment(); // 필수 값 하나도 없음
+        MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("test");
 
         assertThatCode(() -> new ProdProfileGuard().postProcessEnvironment(environment, application()))

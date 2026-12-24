@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// PG 취소 요청 상태 전이 (V20) — PENDING에서만 처리, DONE·FAILED는 최종
 class PgCancelRequestTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 21, 12, 0);

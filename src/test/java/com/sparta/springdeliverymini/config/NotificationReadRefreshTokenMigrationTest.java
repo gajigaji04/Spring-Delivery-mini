@@ -36,10 +36,9 @@ class NotificationReadRefreshTokenMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V14까지만 적용
         flyway(dataSource, "14").migrate();
 
-        // 2. 기존 데이터 — 회원 2명, 발송 상태가 서로 다른 알림 3건
+        // 발송 상태가 서로 다른 알림 3건
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'CUSTOMER', 'customer1')");
         UUID eventId = UUID.randomUUID();
@@ -52,7 +51,6 @@ class NotificationReadRefreshTokenMigrationTest {
                 eventId, AT, AT,
                 UUID.randomUUID(), AT, AT);
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 
@@ -70,7 +68,7 @@ class NotificationReadRefreshTokenMigrationTest {
     }
 
     private static void insertToken(String hash, LocalDateTime revokedAt, String reason) {
-        // family_expires_at(V16)은 latest에서 필수
+        // V16부터 family_expires_at이 필수다
         jdbc.update("INSERT INTO refresh_tokens (user_id, token_hash, family_id, created_at, expires_at, family_expires_at, revoked_at, "
                 + "revoke_reason) VALUES (2, ?, ?, ?, ?, ?, ?, ?)", hash, UUID.randomUUID(), AT, AT.plusDays(14), AT.plusDays(30),
                 revokedAt, reason);
@@ -84,7 +82,7 @@ class NotificationReadRefreshTokenMigrationTest {
         assertThat(rows).extracting(row -> row.get("message")).containsExactly("결제 완료", "새 주문", "배달 완료");
         assertThat(rows).extracting(row -> row.get("send_status")).containsExactly("SENT", "PENDING", "SKIPPED");
         assertThat(rows).allSatisfy(row -> assertThat(row.get("read_at")).isNull());
-        // 받는 사람별 안 읽은 개수 — 기존 알림이 모두 안 읽음으로 잡힘
+        // 기존 알림은 모두 안 읽음으로 센다
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM notifications WHERE recipient_user_id = 2 AND read_at IS NULL", Integer.class))
                 .isEqualTo(2);
@@ -119,7 +117,7 @@ class NotificationReadRefreshTokenMigrationTest {
         // 같은 해시 두 번
         assertThatThrownBy(() -> insertToken("e".repeat(64), null, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        // 폐기 시각과 사유는 둘 다 있거나 둘 다 없음
+        // 폐기 시각과 사유는 둘 다 있거나 둘 다 없어야 한다
         assertThatThrownBy(() -> insertToken("f".repeat(64), AT, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> insertToken("g".repeat(64), null, "LOGOUT"))

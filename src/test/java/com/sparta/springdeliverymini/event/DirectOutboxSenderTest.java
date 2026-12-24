@@ -25,8 +25,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// DirectOutboxSender — Kafka 없이 알림 처리를 직접 호출 (outbox.delivery=direct, prod-free)
-// 실제 DB 트랜잭션·중복 제거·발행 결과 기록은 ProdFreeProfileIntegrationTest
+// DB 트랜잭션과 중복 제거는 ProdFreeProfileIntegrationTest에서 확인한다
 @ExtendWith(MockitoExtension.class)
 class DirectOutboxSenderTest {
 
@@ -66,7 +65,7 @@ class DirectOutboxSenderTest {
         CompletableFuture<?> result = sender.send(event(message));
 
         assertThat(result.join()).isEqualTo(true);
-        // 발행 트랜잭션에 합류하지 않고 따로 커밋·롤백 (알림 처리 실패가 발행 실패 기록까지 롤백하지 않도록)
+        // 알림 처리에 실패해도 발행 실패 기록은 남도록 트랜잭션을 나눈다
         ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
         verify(transactionManager).getTransaction(definition.capture());
         assertThat(definition.getValue().getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

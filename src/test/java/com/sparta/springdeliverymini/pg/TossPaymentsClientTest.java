@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 토스 API 호출 형식·결과 구분을 로컬 HTTP 서버로 확인 (실제 토스 API를 부르지 않음)
-// - 확정 거절(4xx)은 TossApiException, 처리 여부를 모르는 경우(시간 초과·5xx·처리 중 409)는 TossUnknownResultException
+// 실제 토스 대신 로컬 HTTP 서버를 부른다.
+// 확정된 거절은 TossApiException, 처리 여부를 모르면 TossUnknownResultException이어야 한다
 class TossPaymentsClientTest {
 
     private static final String SECRET_KEY = "test_sk_local_only";

@@ -9,7 +9,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Outbox 이벤트 상태 전이 — PENDING → PUBLISHED / 실패 시 재시도 예약 → 한도 초과 FAILED (#42)
 class OutboxEventTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 14, 12, 0);
@@ -94,7 +93,7 @@ class OutboxEventTest {
         assertThat(blankError.getLastError()).isEqualTo("unknown");
     }
 
-    // ===== 관리자 재발행 (V14) =====
+    // 관리자 재발행
 
     @Test
     void FAILED_이벤트를_재발행하면_PENDING으로_돌아가고_실패_횟수가_초기화된다() {
@@ -107,7 +106,7 @@ class OutboxEventTest {
         assertThat(event.getStatus()).isEqualTo(OutboxEventStatus.PENDING);
         assertThat(event.getAttemptCount()).isZero(); // 재시도 한도를 처음부터 다시 적용
         assertThat(event.getNextAttemptAt()).isEqualTo(NOW.plusHours(1));
-        assertThat(event.getLastError()).isEqualTo("broker down"); // 원인은 확인용으로 남김
+        assertThat(event.getLastError()).isEqualTo("broker down"); // 원인은 확인할 수 있게 남긴다
     }
 
     @Test

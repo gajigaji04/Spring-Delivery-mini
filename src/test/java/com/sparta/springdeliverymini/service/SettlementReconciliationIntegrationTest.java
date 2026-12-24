@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 정산 대사를 실제 PostgreSQL로 검증 (V34) — 집계 코드와 따로 계산하므로 집계가 빠뜨린 결제도 찾는지
+// 집계 코드와 따로 계산하므로 집계가 빠뜨린 결제도 찾아야 한다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
@@ -84,9 +84,9 @@ class SettlementReconciliationIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        mismatchRepository.deleteAllInBatch(); // 처리한 관리자(users)를 가리킴
+        mismatchRepository.deleteAllInBatch(); // 처리한 관리자를 참조한다
         runRepository.deleteAllInBatch();
-        // FK 순서: 정산 연결 기록 → 환불 기록 → 정산 → 결제 → 주문 → 메뉴 → 매장 → 회원
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementCarryoverRepository.deleteAllInBatch();
@@ -146,10 +146,10 @@ class SettlementReconciliationIntegrationTest {
         adminPaymentService.partialRefund(paymentId, 2000, "음료 누락", "admin"); // 당일 부분 환불
         aggregate(DAY);
         clock.set(DAY.plusDays(1).atTime(10, 0));
-        adminPaymentService.partialRefund(paymentId, 3000, "식은 음식", "admin"); // 다음 날 환불 → 이월
+        adminPaymentService.partialRefund(paymentId, 3000, "식은 음식", "admin"); // 다음 날 환불해 이월된다
         aggregate(DAY.plusDays(1));
         delivered(DAY.plusDays(2).atTime(12, 0));
-        aggregate(DAY.plusDays(2)); // 이월 차감
+        aggregate(DAY.plusDays(2)); // 이월을 차감한다
         afterClosing(DAY.plusDays(2));
 
         reconciliationService.reconcileDue(); // 최근 3일
@@ -163,7 +163,7 @@ class SettlementReconciliationIntegrationTest {
         });
         assertThat(settlement(DAY.plusDays(2)).getCarriedInAmount()).isPositive();
 
-        reconciliationService.reconcileDue(); // 끝난 날짜는 다시 돌지 않음
+        reconciliationService.reconcileDue(); // 끝난 날짜는 다시 돌지 않는다
         assertThat(runRepository.count()).isEqualTo(3);
     }
 
@@ -194,7 +194,7 @@ class SettlementReconciliationIntegrationTest {
     void 정산에서_빠진_판매를_찾고_관리자가_닫으면_같은_내용으로는_다시_열리지_않는다() {
         delivered(DAY.atTime(12, 0));
         aggregate(DAY);
-        // 부분 환불 결제를 빠뜨리던 예전 집계와 같은 결과를 만듦: 정산이 끝난 날짜에 정산되지 않은 판매가 있음
+        // 부분 환불된 결제를 빠뜨리던 예전 집계처럼, 정산이 끝난 날짜에 정산되지 않은 판매를 만든다
         Long missed = delivered(DAY.atTime(13, 0));
         afterClosing(DAY);
 
@@ -204,7 +204,7 @@ class SettlementReconciliationIntegrationTest {
         assertThat(found.internalAmount()).isEqualTo(19000);
         assertThat(found.comparedAmount()).isEqualTo(9500);
         assertThat(found.detail()).contains("원장 2건").contains("정산 1건");
-        assertThat(settlement(DAY).getSettlementAmount()).isEqualTo(9500); // 찾기만 하고 고치지 않음
+        assertThat(settlement(DAY).getSettlementAmount()).isEqualTo(9500); // 찾기만 하고 고치지 않는다
 
         adminReconciliationService.closeMismatch(found.id(), " 9,500원 별도 송금 ", "admin");
         assertThat(reconcile(DAY).getMismatchCount()).isZero();
@@ -231,7 +231,7 @@ class SettlementReconciliationIntegrationTest {
         aggregate(DAY);
         clock.set(DAY.plusDays(1).atTime(10, 0));
         adminPaymentService.partialRefund(paymentId, 3000, "식은 음식", "admin");
-        aggregate(DAY.plusDays(1)); // 환불 2,850 차감 → 이월 2,850
+        aggregate(DAY.plusDays(1)); // 환불 2,850을 차감해 모두 이월한다
         delivered(DAY.plusDays(2).atTime(12, 0));
         aggregate(DAY.plusDays(2));
         jdbc.update("DELETE FROM settlement_refunds");
@@ -240,7 +240,7 @@ class SettlementReconciliationIntegrationTest {
 
         reconcile(DAY.plusDays(1));
         reconcile(DAY.plusDays(2));
-        // 이전 날짜를 다시 대사해도 최근의 불일치가 "해결"로 바뀌지 않음
+        // 이전 날짜를 다시 대사해도 다른 날짜의 불일치가 해결로 바뀌지 않는다
         reconcile(DAY);
 
         assertThat(mismatches(ReconciliationMismatchStatus.RESOLVED)).isEmpty();

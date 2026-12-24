@@ -2,7 +2,7 @@ package com.sparta.springdeliverymini;
 
 import com.sparta.springdeliverymini.entity.DeliveryAddress;
 
-// 테스트용 배송 주소 (#77) — 주소 자체를 검증하지 않는 테스트에서 공통으로 사용
+// 주소 자체를 확인하지 않는 테스트에서 쓰는 주소
 public final class TestAddresses {
 
     private TestAddresses() {

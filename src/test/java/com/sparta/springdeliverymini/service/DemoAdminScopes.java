@@ -6,7 +6,7 @@ import com.sparta.springdeliverymini.repository.UserRepository;
 
 import static org.mockito.Mockito.mock;
 
-// 서비스 단위 테스트용 DemoAdminScope — 데모가 꺼져 있어 아무것도 제한하지 않음 (데모 범위 자체는 DemoAdminScopeTest)
+// 데모가 꺼져 아무것도 제한하지 않는 DemoAdminScope
 final class DemoAdminScopes {
 
     private DemoAdminScopes() {

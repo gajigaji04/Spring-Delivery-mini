@@ -44,10 +44,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 사장님 승인제(V17)를 실제 PostgreSQL + 보안 필터로 검증
-// - 가입은 고객만 → 신청 → 관리자 승인 → 재발급한 토큰부터 OWNER로 매장 생성
-// - 승인 전에 받은 Access(role=CUSTOMER)로는 사장님 API 403 (권한이 토큰에 먼저 생기지 않음)
-// - 동시 신청은 부분 유니크 인덱스로 1건만, 같은 신청의 동시 승인·거절은 행 잠금으로 1건만
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -70,14 +66,14 @@ class OwnerApplicationIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: stores·owner_applications·refresh_tokens → users
+        // 참조하는 쪽부터 지운다
         storeRepository.deleteAllInBatch();
         ownerApplicationRepository.deleteAllInBatch();
         refreshTokenRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
     private String bearer(String username, Role role) {
         return "Bearer " + jwtProvider.createToken(username, role);
@@ -114,7 +110,7 @@ class OwnerApplicationIntegrationTest {
         return userRepository.save(new User(username, "encoded", Role.CUSTOMER));
     }
 
-    // ===== 가입 =====
+    // 가입
 
     @Test
     void OWNER로는_가입할_수_없다() throws Exception {
@@ -124,7 +120,7 @@ class OwnerApplicationIntegrationTest {
         assertThat(userRepository.findByUsername("owner1")).isEmpty();
     }
 
-    // ===== 신청 → 승인 → 재발급 =====
+    // 신청, 승인, 재발급
 
     @Test
     void 승인되면_재발급한_토큰부터_OWNER로_매장을_만들_수_있다() throws Exception {
@@ -151,7 +147,7 @@ class OwnerApplicationIntegrationTest {
                 .andExpect(jsonPath("$.decidedAt").isNotEmpty());
         assertThat(userRepository.findByUsername("cus1").orElseThrow().getRole()).isEqualTo(Role.OWNER);
 
-        // 승인 전에 받은 Access는 role=CUSTOMER → URL 규칙에서 403
+        // 승인 전에 받은 토큰은 역할이 고객이라 403이다
         mockMvc.perform(json(post("/api/stores"), "{\"name\":\"치킨집\"}")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAccess))
                 .andExpect(status().isForbidden());
@@ -185,13 +181,13 @@ class OwnerApplicationIntegrationTest {
 
         long second = apply(access);
         assertThat(second).isGreaterThan(first);
-        // 이미 처리된 신청은 다시 처리할 수 없음
+        // 이미 처리된 신청은 다시 처리할 수 없다
         mockMvc.perform(patch("/api/admin/owner-applications/" + first + "/approve")
                         .header(HttpHeaders.AUTHORIZATION, bearer("admin1", Role.ADMIN)))
                 .andExpect(status().isConflict());
     }
 
-    // ===== 동시성 =====
+    // 동시성
 
     @Test
     void 같은_고객이_동시에_신청해도_대기_중_신청은_1건만_생긴다() throws Exception {
@@ -232,7 +228,7 @@ class OwnerApplicationIntegrationTest {
         assertThat(statuses).filteredOn(s -> s == 409).hasSize(5);
         OwnerApplication result = ownerApplicationRepository.findById(application.getId()).orElseThrow();
         Role role = userRepository.findById(user.getId()).orElseThrow().getRole();
-        // 승인이 이겼으면 OWNER, 거절이 이겼으면 CUSTOMER — 신청 상태와 역할이 항상 일치
+        // 어느 쪽이 이겨도 신청 상태와 역할이 맞아야 한다
         assertThat(role).isEqualTo(result.getStatus() == OwnerApplicationStatus.APPROVED ? Role.OWNER : Role.CUSTOMER);
     }
 

@@ -35,8 +35,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 내 정산 내역 API(GET /api/settlements)의 URL 권한 규칙·파라미터 바인딩·페이지 헤더 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest(SettlementController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class SettlementQuerySecurityTest {
@@ -83,7 +81,7 @@ class SettlementQuerySecurityTest {
                 .andExpect(jsonPath("$[0].settlementDate").value("2026-11-05"))
                 .andExpect(jsonPath("$[0].settlementAmount").value(19000))
                 .andExpect(jsonPath("$[0].status").value("PAID"))
-                // 관리자 응답의 처리자 정보는 사장님 응답에 없음
+                // 처리한 관리자는 사장님에게 보이지 않는다
                 .andExpect(jsonPath("$[0].confirmedBy").doesNotExist())
                 .andExpect(jsonPath("$[0].paidBy").doesNotExist());
     }

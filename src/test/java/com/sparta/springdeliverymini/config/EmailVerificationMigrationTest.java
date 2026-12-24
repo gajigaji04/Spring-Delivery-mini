@@ -16,9 +16,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V24(이메일 인증)가 V23 이메일이 있는 DB에서도 안전하게 적용되는지 검증
-// - 기존 이메일은 그대로, 인증 시각은 NULL(미인증) → 기존 회원도 인증해야 비밀번호 찾기 가능
-// - 주소 없는 인증 시각·대문자 주소·만료가 발급보다 이른 토큰은 DB가 거부
+// 기존 이메일은 V24 이후 미인증으로 남아 인증해야 비밀번호 찾기에 쓸 수 있다
 class EmailVerificationMigrationTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 23, 12, 0);
@@ -34,13 +32,12 @@ class EmailVerificationMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V23까지만 적용 + 확인 없이 이메일을 등록한 기존 회원, 이메일 없는 회원
+        // 이메일을 확인 없이 등록한 회원과 이메일이 없는 회원
         flyway(dataSource, "23").migrate();
         jdbc.update("INSERT INTO users (id, password, role, username, email) "
                 + "VALUES (1, 'pw', 'CUSTOMER', 'customer1', 'old@example.com')");
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (2, 'pw', 'CUSTOMER', 'customer2')");
 
-        // 2. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 

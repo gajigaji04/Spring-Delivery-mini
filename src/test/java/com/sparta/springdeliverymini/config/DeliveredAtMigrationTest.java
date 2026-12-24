@@ -15,8 +15,7 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V6(배달완료 시각 추가)가 이미 주문 데이터가 있는 DB에서도 안전하게 적용되는지 검증
-// V5까지 적용한 DB에 여러 상태의 주문을 넣고 → V6을 적용한 뒤 배달완료 주문만 백필되는지 확인
+// 기존 주문이 있는 DB에 V6을 적용하면 배달완료 주문만 시각이 채워지는지 확인한다
 class DeliveredAtMigrationTest {
 
     private static final LocalDateTime DELIVERED = LocalDateTime.of(2026, 11, 5, 23, 59, 59);
@@ -33,13 +32,12 @@ class DeliveredAtMigrationTest {
         dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V5까지만 적용 (delivered_at 없음)
+        // V6 이전에는 delivered_at이 없다
         flyway("5").migrate();
 
-        // 2. 기존 데이터
-        //    주문 1: 배달완료 — updated_at이 배달완료 시각
-        //    주문 2: 배달완료 — updated_at이 비어 있는 오래된 행 → created_at으로 대신
-        //    주문 3: 주문수락 — 배달 전이라 NULL 유지
+        // 주문 1은 updated_at이 배달완료 시각이 된다.
+        // 주문 2는 updated_at이 없어 created_at으로 대신한다.
+        // 주문 3은 배달 전이라 비어 있어야 한다
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES "
                 + "(1, 'pw', 'OWNER', 'owner1'), (2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
@@ -49,7 +47,6 @@ class DeliveredAtMigrationTest {
                         + "(3, '서울시', 'ORDER_ACCEPTED', 18000, 2, 1, ?, ?)",
                 CREATED, DELIVERED, CREATED, CREATED, CREATED);
 
-        // 3. 최신 버전까지 적용
         flyway("latest").migrate();
     }
 

@@ -47,9 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 배포 데모 데이터 — demo-data.enabled=true면 기동 시 한 번 생성, 다시 실행해도 늘지 않음, 공개 계정은 비밀번호 변경 불가
-// 관리자 비밀번호를 주지 않음 → 관리자는 체험 로그인 API로만 들어오고, 데모 데이터만 다룸
-// 2단계: 승인 대기 신청 + 지난 3일 정산(지급·확정·대기)
+// 관리자 비밀번호를 주지 않아 관리자는 체험 로그인으로만 들어온다
 @SpringBootTest(properties = {"demo-data.enabled=true", "demo-data.password=demo-pass-123"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -80,8 +78,7 @@ class DemoDataSeederIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: 정산 이력·실패 기록 → settlements → payments → orders → menus → stores
-        //                  → owner_applications·refresh_tokens → users
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
@@ -96,7 +93,7 @@ class DemoDataSeederIntegrationTest {
 
     @Test
     void 기동_시_데모_회원_매장_메뉴_주문을_한_번만_만들고_공개_계정은_비밀번호를_바꿀_수_없다() throws Exception {
-        // 기동 때 이미 실행됨 → 다시 실행해도 그대로
+        // 기동할 때 이미 실행됐다
         seeder.run(null);
 
         User owner = userRepository.findByUsername("demoowner").orElseThrow();
@@ -121,10 +118,10 @@ class DemoDataSeederIntegrationTest {
         assertThat(paymentRepository.findAll())
                 .allSatisfy(p -> assertThat(p.getFeeAmount() + p.getSettlementAmount()).isEqualTo(p.getAmount()));
         assertThat(paymentRepository.findAll()).extracting(Payment::isGatewayPayment).containsOnly(false);
-        // 지난 일을 기록하는 데이터 — 결제 완료 이벤트(알림)를 만들지 않음
+        // 지난 일이므로 결제 완료 알림을 만들지 않는다
         assertThat(outboxEventRepository.count()).isZero();
 
-        // 정산: 매장 2곳 × 3일, 가장 오래된 날 지급 · 다음 날 확정 · 마지막 날 대기
+        // 매장마다 지급, 확정, 대기 정산이 하루씩 있다
         List<Settlement> settlements = settlementRepository.findAll();
         assertThat(settlements).hasSize(6);
         LocalDate first = settlements.stream().map(Settlement::getSettlementDate).min(LocalDate::compareTo).orElseThrow();
@@ -175,7 +172,7 @@ class DemoDataSeederIntegrationTest {
         LocalDate pendingDate = settlementRepository.findAll().stream()
                 .map(Settlement::getSettlementDate).max(LocalDate::compareTo).orElseThrow();
 
-        // 데모 매장 정산은 보이고 확정할 수 있음
+        // 데모 매장의 정산은 확정할 수 있다
         mockMvc.perform(get("/api/admin/settlements").param("date", pendingDate.toString())
                         .header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk())
@@ -207,7 +204,7 @@ class DemoDataSeederIntegrationTest {
     void 초기화하면_방문자가_처리한_정산_신청_주문이_처음_상태로_돌아오고_데모_회원은_남는다() throws Exception {
         String bearer = "Bearer " + jwtProvider.createToken("demoadmin", Role.ADMIN);
         Long adminId = userRepository.findByUsername("demoadmin").orElseThrow().getId();
-        // 다른 방문자의 매장 — 초기화 범위 밖
+        // 초기화 대상이 아닌 다른 방문자의 매장
         User visitor = userRepository.save(new User("visitor1", "pw", Role.OWNER));
         Store visitorStore = storeRepository.save(new Store("방문자 매장", visitor));
         // 방문자가 처리한 상태: 대기 정산 확정, 대기 신청 승인
@@ -221,7 +218,7 @@ class DemoDataSeederIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk());
 
-        // 데모 매장 수수료율 변경 이력(V29)이 매장을 참조해도 초기화할 수 있어야 함
+        // 수수료율 변경 이력이 매장을 참조해도 초기화할 수 있어야 한다
         Long demoStoreId = storeRepository.findAll().stream()
                 .filter(s -> !s.getId().equals(visitorStore.getId())).findFirst().orElseThrow().getId();
         mockMvc.perform(put("/api/admin/stores/{id}/fee-rate", demoStoreId).header(HttpHeaders.AUTHORIZATION, bearer)
@@ -233,7 +230,7 @@ class DemoDataSeederIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resetAt").isNotEmpty());
 
-        // 정산 6건이 다시 지급·확정·대기 2건씩, 신청은 다시 대기, 주문·매장 수는 처음과 같음
+        // 정산과 신청이 처음 상태로 돌아가고 주문과 매장 수는 같다
         assertThat(settlementRepository.findAll()).extracting(Settlement::getStatus).containsExactlyInAnyOrder(
                 SettlementStatus.PAID, SettlementStatus.PAID, SettlementStatus.CONFIRMED, SettlementStatus.CONFIRMED,
                 SettlementStatus.PENDING, SettlementStatus.PENDING);
@@ -244,7 +241,7 @@ class DemoDataSeederIntegrationTest {
         assertThat(storeRepository.findById(visitorStore.getId())).isPresent();
         assertThat(menuRepository.count()).isEqualTo(6);
         assertThat(orderRepository.count()).isEqualTo(13);
-        // 데모 관리자는 같은 회원 그대로 (로그인 중인 방문자 세션이 끊기지 않음)
+        // 로그인 중인 방문자가 끊기지 않도록 회원은 그대로 둔다
         assertThat(userRepository.findByUsername("demoadmin").orElseThrow().getId()).isEqualTo(adminId);
 
         // 1분 안에 다시 요청하면 429
@@ -255,7 +252,7 @@ class DemoDataSeederIntegrationTest {
 
     @Test
     void 시드_주문은_주문_결제_배달완료_순서이고_지금보다_늦은_시각이_없다() {
-        // 주문 시각이 Auditing 저장 시각(지금)으로 남으면 지난 주문이 결제·배달보다 늦게 주문된 것으로 보였음
+        // 주문 시각이 저장한 시각으로 남으면 결제나 배달보다 늦게 주문한 것으로 보인다
         Integer outOfOrder = jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM orders o JOIN payments p ON p.order_id = o.id
                 WHERE o.created_at >= p.paid_at OR (o.delivered_at IS NOT NULL AND o.delivered_at <= p.paid_at)
@@ -265,7 +262,7 @@ class DemoDataSeederIntegrationTest {
                 "SELECT count(*) FROM orders WHERE created_at > ? OR delivered_at > ?", Integer.class,
                 LocalDateTime.now(clock).plusSeconds(1), LocalDateTime.now(clock).plusSeconds(1));
         assertThat(future).isZero();
-        // 결제 전 주문은 결제 없이 주문 시각만 있음
+        // 결제 전 주문은 주문 시각만 있다
         assertThat(orderRepository.findAll()).filteredOn(o -> o.getStatus() == OrderStatus.ORDER_REQUEST)
                 .singleElement().satisfies(o -> assertThat(o.getCreatedAt()).isNotNull());
     }
@@ -280,7 +277,7 @@ class DemoDataSeederIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.date").value(latest.toString()));
 
-        // 정산이 하나도 없으면 null → 화면은 어제 날짜로 엶
+        // 정산이 없으면 null을 주고 화면은 어제 날짜로 연다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
         mockMvc.perform(get("/api/admin/settlements/latest-date").header(HttpHeaders.AUTHORIZATION, bearer))

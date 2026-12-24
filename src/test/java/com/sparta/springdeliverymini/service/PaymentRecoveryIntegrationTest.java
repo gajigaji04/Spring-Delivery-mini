@@ -30,11 +30,10 @@ import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 결과를 모르는 승인 자동 복구를 실제 PostgreSQL + 가짜 PG로 검증 (V32)
-// 핵심: 승인된 돈은 결제로 기록되거나 돌려주거나 둘 중 하나. 둘 다이거나 둘 다 아닌 경우가 없어야 함
-// 시간 경과는 시도 행의 시각을 SQL로 앞당겨 재현
+// 승인된 돈은 결제로 기록되거나 취소되거나 둘 중 하나여야 한다. 둘 다이거나 둘 다 아니면 안 된다.
+// 시간이 지난 것은 시도 행의 시각을 앞당겨 재현한다
 @SpringBootTest(properties = "toss.payments.mode=fake")
-@AutoConfigureMockMvc // FakeTossPaymentIntegrationTest와 같은 설정 → 컨텍스트 재사용
+@AutoConfigureMockMvc // FakeTossPaymentIntegrationTest와 설정을 맞춰 컨텍스트를 함께 쓴다
 @Import(TestcontainersConfiguration.class)
 class PaymentRecoveryIntegrationTest {
 
@@ -71,7 +70,7 @@ class PaymentRecoveryIntegrationTest {
         order = orderRepository.save(newOrder);
     }
 
-    // 커밋 직후 취소는 전용 스레드에서 함(PgCancelDispatcher) → 결과를 확인하기 전에 끝나기를 기다림
+    // 커밋 직후의 취소는 다른 스레드에서 하므로 끝나기를 기다린다
     private void awaitPgCancel() {
         await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
     }
@@ -103,9 +102,9 @@ class PaymentRecoveryIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM outbox_events WHERE event_type = 'PAYMENT_COMPLETED'", Long.class)).isEqualTo(1);
         assertThat(pgCancelRequestRepository.count()).isZero();
-        assertThat(processor.processDue()).isZero(); // 끝난 시도는 다시 보지 않음
+        assertThat(processor.processDue()).isZero(); // 끝난 시도는 다시 보지 않는다
 
-        // 고객이 뒤늦게 같은 요청을 다시 보내면 복구된 결제를 돌려줌
+        // 고객이 뒤늦게 다시 보내면 복구된 결제를 돌려준다
         assertThat(tossPaymentService.confirm(request, CUSTOMER, null, null).replayed()).isTrue();
         assertThat(paymentRepository.count()).isEqualTo(1);
     }
@@ -156,7 +155,7 @@ class PaymentRecoveryIntegrationTest {
         awaitPgCancel();
         assertRefundedWithoutPayment(request);
 
-        // 주문은 아직 결제 전이고 토스는 같은 멱등 키에 처음 승인 응답을 돌려주므로, 막지 않으면 기록돼 버림
+        // 토스는 같은 멱등 키에 처음 승인 응답을 주므로 막지 않으면 취소한 결제가 기록된다
         assertThatThrownBy(() -> tossPaymentService.confirm(request, CUSTOMER, null, null))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PG_PAYMENT_REJECTED));
@@ -166,7 +165,7 @@ class PaymentRecoveryIntegrationTest {
     @Test
     void 승인되지_않은_결제는_대신_승인하지_않고_다시_확인하다가_한도에_닿으면_운영자에게_넘긴다() {
         TossConfirmRequest request = request(Scenario.SUCCESS);
-        paymentAttemptService.begin(request); // 승인 요청이 토스에 닿기 전에 서버가 죽음
+        paymentAttemptService.begin(request); // 승인 요청이 토스에 닿기 전에 서버가 죽었다
 
         makeDue(request);
         processor.processDue();
@@ -175,7 +174,7 @@ class PaymentRecoveryIntegrationTest {
         PaymentAttempt attempt = paymentAttemptRepository.findByPaymentKey(request.paymentKey()).orElseThrow();
         assertThat(attempt.isOpen()).isTrue();
         assertThat(attempt.getCheckCount()).isEqualTo(1);
-        assertThat(fakeToss.getPayment(request.paymentKey()).isDone()).isFalse(); // 새로 청구하지 않음
+        assertThat(fakeToss.getPayment(request.paymentKey()).isDone()).isFalse(); // 새로 청구하지 않는다
 
         jdbc.update("UPDATE payment_attempts SET check_count = 11");
         makeDue(request);

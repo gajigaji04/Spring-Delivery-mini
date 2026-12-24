@@ -38,7 +38,6 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// AdminPaymentService — 관리자 확인, 행 잠금 조회, 환불 규칙 위반 시 409 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class AdminPaymentServiceTest {
 
@@ -47,8 +46,8 @@ class AdminPaymentServiceTest {
     @Mock private OutboxEventRecorder outboxEventRecorder;
 
     @Mock
-    private PgCancelService pgCancelService; // 토스 결제 취소 요청 (V20)
-    @Mock private PaymentRefundRepository paymentRefundRepository; // 환불 1건 기록 (V21)
+    private PgCancelService pgCancelService;
+    @Mock private PaymentRefundRepository paymentRefundRepository;
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 7, 10, 0);
     private static final LocalDateTime DELIVERED_AT = LocalDateTime.of(2026, 11, 5, 12, 0);
@@ -92,7 +91,7 @@ class AdminPaymentServiceTest {
         assertThat(response.amount()).isEqualTo(18009);
         assertThat(response.orderStatus()).isEqualTo(OrderStatus.DELIVERY_COMPLETED); // 주문 상태는 그대로
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
-        verify(outboxEventRecorder).paymentRefunded(any(PaymentRefund.class)); // 환불 이벤트를 같은 트랜잭션에 저장 (#42)
+        verify(outboxEventRecorder).paymentRefunded(any(PaymentRefund.class));
     }
 
     @Test
@@ -105,7 +104,7 @@ class AdminPaymentServiceTest {
 
         assertThat(output).contains("결제 환불 paymentId=1, orderId=10", "amount=18009, refundedTotal=18009/18009",
                 "status=COMPLETED->REFUNDED");
-        // 회원 아이디·배달 주소는 로그에 남기지 않음
+        // 회원 아이디와 주소는 로그에 남기지 않는다
         assertThat(output).doesNotContain("customer1").doesNotContain("테헤란로");
     }
 
@@ -155,10 +154,10 @@ class AdminPaymentServiceTest {
 
         assertThatThrownBy(() -> service.refund(1L, "admin")).isInstanceOf(InvalidPaymentStatusException.class);
         assertThat(payment.getRefundedAt()).isEqualTo(NOW.minusDays(1)); // 처음 환불 시각 유지
-        verify(outboxEventRecorder, never()).paymentRefunded(any()); // 중복 환불 이벤트 없음
+        verify(outboxEventRecorder, never()).paymentRefunded(any());
     }
 
-    // ===== 부분 환불 (V21) =====
+    // 부분 환불
 
     @Test
     void 부분_환불은_환불_1건을_저장하고_이번_환불_금액으로_이벤트를_남긴다() {
@@ -175,7 +174,7 @@ class AdminPaymentServiceTest {
         ArgumentCaptor<PaymentRefund> saved = ArgumentCaptor.forClass(PaymentRefund.class);
         verify(paymentRefundRepository).save(saved.capture());
         verify(outboxEventRecorder).paymentRefunded(saved.getValue());
-        verify(pgCancelService, never()).requestRefundCancel(any()); // 모의 결제는 토스 취소 없음
+        verify(pgCancelService, never()).requestRefundCancel(any()); // 모의 결제라 토스 취소가 없다
     }
 
     @Test

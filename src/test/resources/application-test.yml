@@ -1,18 +1,13 @@
-# test 프로필 — ./gradlew test에서 자동 활성화 (build.gradle의 test 설정)
-# 테스트 전용 설정이라 main jar에는 포함되지 않음
-# DB는 TestcontainersConfiguration(@ServiceConnection)이 연결하므로 datasource URL을 두지 않음
+# test 프로필은 ./gradlew test에서 자동으로 켜진다. DB는 TestcontainersConfiguration이 연결한다
 
-# 테스트 전용 JWT 키 (Base64, 256비트 이상). 테스트에서 토큰을 만들고 검증하는 데만 쓰이며 운영에 사용 금지
-# 통합 테스트는 같은 테스트 안에서 스케줄러를 여러 번 호출함 → 최소 유지 시간 없이 끝나면 바로 락 해제
-# (최소 유지 시간 동작은 RedisDistributedLockTest에서 따로 검증)
+# 스케줄러를 여러 번 부르는 테스트가 있어 최소 유지 시간 없이 바로 락을 푼다
 settlement:
   scheduler:
     lock-at-least-for: 0s
   reconciliation: # 테스트가 SettlementReconciliationService를 직접 호출
     enabled: false
 
-# Kafka(#42)는 Kafka 통합 테스트(KafkaTestcontainersConfiguration을 쓰는 클래스)에서만 켬
-# 나머지 테스트는 Kafka 컨테이너 없이 실행 → 기동 시 토픽 생성·Consumer 접속·주기 발행을 끔 (결제 등에서 이벤트 저장은 그대로)
+# Kafka는 필요한 테스트에서만 켠다. 이벤트 저장은 그대로 한다
 spring:
   kafka:
     admin:
@@ -23,19 +18,19 @@ outbox:
   publisher:
     enabled: false
 
-# 알림 발송·보관 기간 정리의 주기 실행을 끔 → 테스트가 직접 호출해 결과를 확인 (백그라운드 실행과 섞이지 않도록)
+# 주기 실행을 끄고 테스트가 직접 불러 결과를 확인한다
 notification:
   dispatcher:
     enabled: false
 retention:
   enabled: false
 
+# 테스트에서만 쓰는 키
 jwt:
   secret: dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXNwcmluZy1kZWxpdmVyeS1taW5pLWp3dC0yNTZiaXQ=
 
-# 토스페이먼츠(V20): 키를 넣지 않음 → 기본은 꺼짐. 토스 테스트는 TossPaymentsClient를 가짜(@MockitoBean)로 바꾸거나
-# 로컬 HTTP 서버(TossPaymentsClientTest)로 확인 — 실제 토스 API를 부르지 않음
-# 취소 재시도 주기 작업도 끔 → 테스트가 PgCancelProcessor를 직접 호출
+# 키를 넣지 않아 토스 결제는 꺼져 있다. 실제 토스는 부르지 않는다.
+# 취소 재시도도 테스트가 직접 부른다
 toss:
   payments:
     cancel:

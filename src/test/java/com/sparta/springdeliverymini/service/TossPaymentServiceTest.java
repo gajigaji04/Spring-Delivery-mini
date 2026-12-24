@@ -37,8 +37,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// 토스 승인 순서의 예외 경로 — 통합 테스트(TossPaymentIntegrationTest)에서 재현하기 어려운 경우만 (V20)
-// 핵심: 승인된 돈이 기록되지 않은 채 남거나, 기록됐는데 취소되거나, 두 번 처리되는 일이 없어야 함
+// 통합 테스트에서 재현하기 어려운 예외 경로만 확인한다.
+// 승인된 돈이 기록되지 않거나, 기록됐는데 취소되거나, 두 번 처리되면 안 된다
 @ExtendWith(MockitoExtension.class)
 class TossPaymentServiceTest {
 
@@ -135,7 +135,7 @@ class TossPaymentServiceTest {
         given(paymentService.recordTossPayment(any(), anyString(), any(), any(), any()))
                 .willThrow(new ApiException(HttpStatus.CONFLICT, ErrorCode.ORDER_ALREADY_PAID, "이미 결제된 주문입니다."));
         given(paymentService.findTossPayment(PAYMENT_KEY, "customer1", 1L))
-                .willReturn(Optional.empty(), Optional.of(RESPONSE)); // 처음 확인 때는 없고, 동시 요청이 먼저 기록함
+                .willReturn(Optional.empty(), Optional.of(RESPONSE)); // 처음에는 없었지만 동시 요청이 먼저 기록했다
 
         PaymentResult result = tossPaymentService.confirm(REQUEST, "customer1", null, null);
 

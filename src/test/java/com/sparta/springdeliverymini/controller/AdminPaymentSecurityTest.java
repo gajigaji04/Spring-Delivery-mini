@@ -22,8 +22,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 관리자 환불 API의 URL 단위 권한 규칙(SecurityConfig의 /api/admin/**)과 예외 변환 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest(AdminPaymentController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class AdminPaymentSecurityTest {

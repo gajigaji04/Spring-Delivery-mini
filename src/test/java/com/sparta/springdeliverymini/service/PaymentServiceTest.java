@@ -39,8 +39,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// PaymentService가 결제 검증 후 Order.pay()로 상태를 바꾸고, 중복 결제를 409로 막는지 검증
-// Repository는 Mock으로 대체 → DB 없이 실행
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
 
@@ -63,12 +61,11 @@ class PaymentServiceTest {
     private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 11, 5, 23, 59, 59);
     private final Clock fixedClock = Clock.fixed(FIXED_NOW.atZone(TimeConfig.ZONE).toInstant(), TimeConfig.ZONE);
 
-    // 수수료율 5% (application.yml 기본값과 같음)
     private final PaymentFeeProperties feeProperties = new PaymentFeeProperties(new BigDecimal("0.05"));
 
     private PaymentService paymentService;
 
-    // Clock·수수료율은 Mock이 아니라 고정 값이므로 @InjectMocks 대신 직접 생성
+    // Clock과 수수료율은 고정 값이라 @InjectMocks를 쓰지 않는다
     @BeforeEach
     void setUp() {
         paymentService = new PaymentService(paymentRepository, orderRepository, userRepository, fixedClock, feeProperties,
@@ -114,7 +111,7 @@ class PaymentServiceTest {
         assertThat(response.amount()).isEqualTo(36000); // 요청값이 아닌 주문 총액
         assertThat(response.paidAt()).isEqualTo(FIXED_NOW); // JVM 시간대가 아닌 Clock(Asia/Seoul) 기준
         verify(paymentRepository).saveAndFlush(any(Payment.class));
-        verify(outboxEventRecorder).paymentCompleted(any(Payment.class)); // 결제 완료 이벤트를 같은 트랜잭션에 저장 (#42)
+        verify(outboxEventRecorder).paymentCompleted(any(Payment.class));
     }
 
     @Test
@@ -169,7 +166,7 @@ class PaymentServiceTest {
 
     @Test
     void int_범위를_넘는_주문_총액도_그대로_결제된다() {
-        // 3,000,000,000원 — int 최대값(2,147,483,647)을 넘는 금액
+        // 30억 원은 int 범위를 넘는다
         Menu menu = new Menu("단체 주문", 1_500_000_000L, "대량 주문", store);
         Order order = new Order(customer, store, TestAddresses.seoul(), OrderStatus.ORDER_REQUEST);
         order.addItem(menu, 2);
@@ -196,7 +193,7 @@ class PaymentServiceTest {
                 .hasMessage("이미 결제된 주문입니다.")
                 .extracting("code").isEqualTo(ErrorCode.ORDER_ALREADY_PAID);
         verify(paymentRepository, never()).saveAndFlush(any());
-        verify(outboxEventRecorder, never()).paymentCompleted(any()); // 결제가 안 되면 이벤트도 없음
+        verify(outboxEventRecorder, never()).paymentCompleted(any());
     }
 
     @Test
@@ -226,7 +223,7 @@ class PaymentServiceTest {
 
     @Test
     void 동시_결제로_unique_제약을_위반하면_409() {
-        // 6·7번 검사를 동시에 통과한 두 번째 요청 → DB unique 제약 위반
+        // 먼저 한 검사를 동시에 통과하면 UNIQUE 위반이 된다
         Order order = order(OrderStatus.ORDER_REQUEST);
         givenCustomerAndOrder(order);
         given(paymentRepository.existsByOrderId(10L)).willReturn(false);
@@ -239,7 +236,7 @@ class PaymentServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.CONFLICT);
     }
 
-    // ===== DB 멱등성 기록 (V14) =====
+    // DB 멱등성 기록
 
     @Test
     void 멱등성_키가_있으면_결제와_함께_멱등성_기록을_저장한다() {
@@ -272,7 +269,7 @@ class PaymentServiceTest {
 
     @Test
     void 같은_키의_멱등성_기록이_이미_있으면_409이고_이벤트를_저장하지_않는다() {
-        // 같은 키로 다른 주문을 동시에 결제해 (user_id, idempotency_key) UNIQUE를 위반한 경우 → 예외로 결제도 롤백
+        // 같은 키로 다른 주문을 동시에 결제하면 결제도 롤백된다
         Order order = order(OrderStatus.ORDER_REQUEST);
         givenCustomerAndOrder(order);
         given(paymentRepository.existsByOrderId(10L)).willReturn(false);
@@ -316,7 +313,7 @@ class PaymentServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
     }
 
-    // ===== 결제 단건 조회 (#53) =====
+    // 결제 단건 조회
 
     // customer의 주문(id 10)에 대한 결제 (id 100)
     private Payment payment(Order order) {
@@ -375,7 +372,7 @@ class PaymentServiceTest {
         assertThatThrownBy(() -> paymentService.getPayment(100L, "owner1"))
                 .isInstanceOf(ApiException.class)
                 .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
-        // 역할 확인에서 끝나야 함 — 결제 존재 여부를 드러내지 않음
+        // 결제가 있는지 드러나지 않도록 역할 확인에서 끝나야 한다
         verify(paymentRepository, never()).findWithOrderById(any());
     }
 

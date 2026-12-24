@@ -37,12 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Redis·Kafka 후속 개선(V14) — 실제 PostgreSQL로 검증, Kafka는 쓰지 않음 (발행 대상 조회·상태 변경만 확인)
-// - 발행 순서: 같은 주문의 앞 이벤트가 PENDING이면 뒤 이벤트는 발행 대상이 아님
-// - 관리자 재발행: FAILED → PENDING (단건·일괄), 그 밖의 상태는 409
-// - 알림 발송: PENDING → SENT / 실패 시 재시도 → 한도 초과 FAILED, SKIPPED는 발송하지 않음
-// - 보관 기간 정리: 발행 완료 이벤트·처리 기록·멱등성 기록만 기간이 지난 것을 삭제
-// - 내 알림 목록, Outbox 메트릭
+// Kafka 없이 발행 대상 조회와 상태 변경만 확인한다
 @SpringBootTest(properties = {
         "notification.dispatcher.max-attempts=2",
         // batch보다 많은 행을 여러 번에 나눠 지우는지 확인
@@ -123,12 +118,12 @@ class OutboxFollowUpIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // 이벤트·알림 테이블은 FK가 없어 순서 무관 → 멱등성 기록(payments·users 참조) → payments → orders → menus → stores → users
+        // 참조하는 쪽부터 지운다
         notificationRepository.deleteAllInBatch();
         consumedEventRepository.deleteAllInBatch();
         outboxEventRepository.deleteAllInBatch();
         idempotencyKeyRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -136,9 +131,9 @@ class OutboxFollowUpIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
-    // 원하는 상태의 Outbox 이벤트를 직접 넣음 (Kafka 없이 FAILED·PUBLISHED 상태를 만들기 위함)
+    // FAILED와 PUBLISHED 상태를 Kafka 없이 만들려고 직접 넣는다
     private long insertEvent(long orderId, String status, LocalDateTime createdAt, LocalDateTime nextAttemptAt) {
         LocalDateTime publishedAt = "PUBLISHED".equals(status) ? createdAt : null;
         int attemptCount = "FAILED".equals(status) ? 10 : 0;
@@ -179,7 +174,7 @@ class OutboxFollowUpIntegrationTest {
         return (status == null ? search : search.tag("status", status)).gauge().value();
     }
 
-    // ===== 발행 순서 =====
+    // 발행 순서
 
     @Test
     void 같은_주문의_앞_이벤트가_재시도_대기_중이면_뒤_이벤트는_발행_대상이_아니다() {
@@ -188,7 +183,7 @@ class OutboxFollowUpIntegrationTest {
         long second = insertEvent(1, "PENDING", NOW, NOW);
         long otherOrder = insertEvent(2, "PENDING", NOW, NOW);
 
-        // 앞 이벤트가 나가기 전에는 뒤 이벤트를 보내지 않음 (다른 주문은 영향 없음)
+        // 앞 이벤트가 나가기 전에는 뒤 이벤트를 보내지 않는다. 다른 주문은 상관없다
         assertThat(publishableIds()).containsExactly(otherOrder);
 
         // 재시도 시각이 되면 앞 이벤트만 발행 대상 (한 batch에 주문당 하나)
@@ -208,7 +203,7 @@ class OutboxFollowUpIntegrationTest {
         assertThat(publishableIds()).containsExactly(second);
     }
 
-    // ===== 관리자 재발행 =====
+    // 관리자 재발행
 
     @Test
     void FAILED_이벤트를_재발행하면_PENDING으로_돌아가_다시_발행_대상이_된다() {
@@ -296,11 +291,11 @@ class OutboxFollowUpIntegrationTest {
         assertThat(statusOf(failed)).isEqualTo("FAILED");
     }
 
-    // ===== 알림 발송 =====
+    // 알림 발송
 
     @Test
     void 저장된_알림을_발송하면_SENT가_되고_다시_발송하지_않는다() {
-        notificationService.handle(message(OutboxEventType.PAYMENT_COMPLETED)); // 고객·사장님 알림 2건
+        notificationService.handle(message(OutboxEventType.PAYMENT_COMPLETED)); // 고객과 사장님 알림
         clock.set(NOW.plusSeconds(5));
 
         DispatchResult first = dispatcher.dispatchPending();
@@ -321,7 +316,7 @@ class OutboxFollowUpIntegrationTest {
         notificationService.handle(message(OutboxEventType.PAYMENT_COMPLETED));
         sender.failingRecipients.add(owner.getId());
 
-        // 1번째 시도: 고객 알림은 발송, 사장님 알림만 실패 → 1분 뒤 재시도
+        // 사장님 알림만 실패해 1분 뒤 다시 시도한다
         assertThat(dispatcher.dispatchPending()).isEqualTo(new DispatchResult(1, 1, 0));
         assertThat(notificationOf(customer).getSendStatus()).isEqualTo(NotificationSendStatus.SENT);
         Notification retrying = notificationOf(owner);
@@ -330,11 +325,11 @@ class OutboxFollowUpIntegrationTest {
         assertThat(retrying.getNextSendAt()).isEqualTo(NOW.plusMinutes(1));
         assertThat(retrying.getLastSendError()).contains("채널 장애");
 
-        // 재시도 시각 전에는 시도하지 않음
+        // 재시도 시각 전에는 시도하지 않는다
         clock.set(NOW.plusSeconds(59));
         assertThat(dispatcher.dispatchPending()).isEqualTo(new DispatchResult(0, 0, 0));
 
-        // 2번째 실패 = 한도(max-attempts=2) → FAILED, 이후 채널이 회복돼도 자동 발송하지 않음
+        // 두 번 실패해 FAILED가 되면 채널이 회복돼도 자동으로 보내지 않는다
         clock.set(NOW.plusMinutes(1));
         assertThat(dispatcher.dispatchPending()).isEqualTo(new DispatchResult(0, 0, 1));
         Notification failed = notificationOf(owner);
@@ -359,7 +354,7 @@ class OutboxFollowUpIntegrationTest {
         assertThat(dispatcher.dispatchPending()).isEqualTo(new DispatchResult(1, 0, 0));
         Notification sent = notificationOf(customer);
         assertThat(sent.getSendStatus()).isEqualTo(NotificationSendStatus.SENT);
-        assertThat(sent.getSendAttemptCount()).isEqualTo(1); // 실패 기록은 남음
+        assertThat(sent.getSendAttemptCount()).isEqualTo(1); // 실패 기록은 남는다
     }
 
     @Test
@@ -371,13 +366,13 @@ class OutboxFollowUpIntegrationTest {
         assertThat(sender.sent).isEmpty();
     }
 
-    // ===== 내 알림 목록 =====
+    // 내 알림 목록
 
     @Test
     void 내_알림_목록은_내가_받는_알림만_id_순으로_페이지_조회한다() {
-        notificationService.handle(message(OutboxEventType.PAYMENT_COMPLETED));  // 고객·사장님
+        notificationService.handle(message(OutboxEventType.PAYMENT_COMPLETED)); // 고객과 사장님
         notificationService.handle(message(OutboxEventType.DELIVERY_COMPLETED)); // 고객
-        notificationService.handle(message(OutboxEventType.PAYMENT_REFUNDED));   // 고객·사장님
+        notificationService.handle(message(OutboxEventType.PAYMENT_REFUNDED)); // 고객과 사장님
 
         Slice<NotificationResponse> customerPage0 = notificationService.getMyNotifications("customer1", PageQuery.of(0, 2));
         Slice<NotificationResponse> customerPage1 = notificationService.getMyNotifications("customer1", PageQuery.of(1, 2));
@@ -395,12 +390,12 @@ class OutboxFollowUpIntegrationTest {
         assertThat(notificationService.getMyNotifications("admin", PageQuery.of(0, 20)).getContent()).isEmpty();
     }
 
-    // ===== 보관 기간 정리 =====
+    // 보관 기간 정리
 
     @Test
     void 보관_기간이_지난_발행_완료_이벤트만_삭제하고_PENDING과_FAILED는_남긴다() {
         LocalDateTime old = NOW.minusDays(8); // outbox-published 7d
-        // batch-size(2)보다 많은 5건 → 여러 번에 나눠 모두 삭제
+        // batch-size보다 많아 여러 번에 나눠 지운다
         for (int i = 0; i < 5; i++) {
             insertEvent(i, "PUBLISHED", old, old);
         }
@@ -413,13 +408,13 @@ class OutboxFollowUpIntegrationTest {
         assertThat(result.outboxEvents()).isEqualTo(5);
         assertThat(outboxEventRepository.findAll()).extracting(OutboxEvent::getId)
                 .containsExactlyInAnyOrder(recentPublished, oldPending, oldFailed);
-        // 다시 실행해도 더 지우지 않음
+        // 다시 실행해도 더 지우지 않는다
         assertThat(retentionCleaner.cleanUp()).isEqualTo(new CleanupResult(0, 0, 0, 0));
     }
 
     @Test
     void 보관_기간이_지난_처리_기록과_멱등성_기록을_삭제하고_결제와_알림은_남긴다() {
-        // 31일 전: 키 있는 결제 + 그 이벤트 처리 (consumed-events·payment-idempotency-keys 30d)
+        // 31일 전에 처리해 보관 기간 30일이 지났다
         clock.set(NOW.minusDays(31));
         OrderResponse oldOrder = orderService.createOrder(
                 new OrderCreateRequest(List.of(new OrderItemRequest(menu.id(), 1)), "06236", "서울 강남구 테헤란로 152", "101호"), "customer1");
@@ -446,7 +441,7 @@ class OutboxFollowUpIntegrationTest {
         assertThat(notificationRepository.count()).isEqualTo(3);
     }
 
-    // ===== 메트릭 =====
+    // 메트릭
 
     @Test
     void Outbox_대기_건수와_FAILED_건수_가장_오래된_대기_시간을_메트릭으로_노출한다() {

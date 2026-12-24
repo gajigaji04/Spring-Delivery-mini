@@ -17,9 +17,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V16(Refresh Token 계열 절대 만료, 정리용 인덱스)가 V15 토큰이 있는 DB에서도 안전하게 적용되는지 검증
-// - 기존 계열은 첫 발급 + 30일로 백필하되, 이미 그보다 늦게 만료되는 토큰은 앞당기지 않음
-// - 같은 계열의 행은 모두 같은 값, 기존 만료 시각·폐기 상태는 그대로
+// 기존 토큰의 절대 만료는 첫 발급 후 30일로 채우되, 이미 그보다 늦게 만료되는 토큰은 앞당기지 않는다
 class RefreshTokenFamilyExpiryMigrationTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 1, 12, 0);
@@ -37,20 +35,17 @@ class RefreshTokenFamilyExpiryMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V15까지만 적용
         flyway(dataSource, "15").migrate();
 
-        // 2. 기존 토큰
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'CUSTOMER', 'customer1')");
-        // 계열 A: 로그인 직후 1번 재발급 — 모든 행이 첫 발급 + 30일 안에 만료
+        // 모든 토큰이 첫 발급 후 30일 안에 만료된다
         insert(1, SHORT_FAMILY, AT, AT.plusDays(14), AT.plusDays(1), "ROTATED");
         insert(2, SHORT_FAMILY, AT.plusDays(1), AT.plusDays(15), null, null);
-        // 계열 B: V15에는 절대 만료가 없어 25일째 재발급한 토큰이 39일째 만료 — 첫 발급 + 30일보다 늦음
+        // 25일째에 재발급해 39일째에 만료되므로 30일보다 늦다
         insert(3, LONG_FAMILY, AT, AT.plusDays(14), AT.plusDays(10), "ROTATED");
         insert(4, LONG_FAMILY, AT.plusDays(10), AT.plusDays(24), AT.plusDays(25), "ROTATED");
         insert(5, LONG_FAMILY, AT.plusDays(25), AT.plusDays(39), null, null);
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 

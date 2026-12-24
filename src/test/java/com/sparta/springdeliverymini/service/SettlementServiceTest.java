@@ -33,7 +33,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// SettlementService가 권한·소유권·기간을 확인하고 합계를 올바르게 계산하는지 검증 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class SettlementServiceTest {
 
@@ -41,7 +40,7 @@ class SettlementServiceTest {
     private PaymentRepository paymentRepository;
 
     @Mock
-    private PaymentRefundRepository paymentRefundRepository; // 환불 1건 (V21)
+    private PaymentRefundRepository paymentRefundRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -49,7 +48,7 @@ class SettlementServiceTest {
     @Mock
     private StoreService storeService;
 
-    // 11/6 09:00 → 11/5까지 확정
+    // 11/5까지 확정된 시각
     private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 11, 6, 9, 0);
     private final Clock fixedClock = Clock.fixed(FIXED_NOW.atZone(TimeConfig.ZONE).toInstant(), TimeConfig.ZONE);
 
@@ -95,7 +94,7 @@ class SettlementServiceTest {
 
     @Test
     void 기간의_결제를_합산하고_건별_내역을_함께_반환한다() {
-        // 건별 수수료: 18,009 × 5% = 900.45 → 900원
+        // 수수료 900
         Payment first = deliveredPayment(1L, 18009, LocalDateTime.of(2026, 11, 1, 0, 0));
         Payment second = deliveredPayment(2L, 18009, LocalDateTime.of(2026, 11, 5, 23, 59, 59));
         given(userRepository.findByUsername("owner1")).willReturn(Optional.of(owner));
@@ -112,8 +111,7 @@ class SettlementServiceTest {
         assertThat(response.to()).isEqualTo(TO);
         assertThat(response.paymentCount()).isEqualTo(2);
         assertThat(response.totalAmount()).isEqualTo(36018L);
-        // 합계 금액에 수수료율을 다시 곱하지 않고 건별 수수료를 더함
-        // (36,018 × 5% = 1,800.9 → 1,801원이 아니라 900 + 900 = 1,800원)
+        // 합계에 수수료율을 곱한 1,801이 아니라 건별 수수료를 더한 1,800이어야 한다
         assertThat(response.totalFee()).isEqualTo(1800L);
         assertThat(response.settlementAmount()).isEqualTo(17109L + 17109L);
         assertThat(response.totalFee() + response.settlementAmount()).isEqualTo(response.totalAmount());

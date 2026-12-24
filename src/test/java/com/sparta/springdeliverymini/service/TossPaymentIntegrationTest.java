@@ -59,10 +59,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 토스페이먼츠 테스트 모드 결제를 실제 PostgreSQL·Redis로 검증 (V20, docs/api.md 토스페이먼츠 결제 장)
-// - 토스 API는 부르지 않음: TossPaymentsClient를 가짜로 바꿔 승인·조회·취소 결과(성공·거절·시간 초과)를 재현
-//   (HTTP 요청 형식·응답 해석은 pg.TossPaymentsClientTest가 로컬 HTTP 서버로 확인)
-// - @Transactional 없이 실제 커밋 — 승인 기록·취소 요청은 각자 트랜잭션이고, 취소 호출은 커밋 후에 일어남
+// TossPaymentsClient를 가짜로 바꿔 승인, 조회, 취소의 결과를 재현한다. HTTP 형식은 TossPaymentsClientTest에서 확인한다.
+// 취소는 커밋한 뒤에 일어나므로 @Transactional을 붙이지 않는다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -111,7 +109,7 @@ class TossPaymentIntegrationTest {
         menu = menuRepository.save(new Menu("후라이드 치킨", 18000, "바삭한 치킨", store));
     }
 
-    // 커밋 직후 취소는 전용 스레드에서 함(PgCancelDispatcher) → 결과를 확인하기 전에 끝나기를 기다림
+    // 커밋 직후의 취소는 다른 스레드에서 하므로 끝나기를 기다린다
     private void awaitPgCancel() {
         await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
     }
@@ -119,12 +117,12 @@ class TossPaymentIntegrationTest {
     @AfterEach
     void tearDown() {
         awaitPgCancel();
-        // FK 순서: PG 취소 요청·멱등성 기록(payments 참조) → payments → orders → menus → stores → users
+        // 참조하는 쪽부터 지운다
         pgCancelRequestRepository.deleteAllInBatch();
         idempotencyKeyRepository.deleteAllInBatch();
         paymentRefundRepository.deleteAllInBatch();
         paymentRepository.deleteAllInBatch();
-        paymentAttemptRepository.deleteAllInBatch(); // orders 참조 (V32)
+        paymentAttemptRepository.deleteAllInBatch(); // orders를 참조한다
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
         storeRepository.deleteAllInBatch();
@@ -135,7 +133,7 @@ class TossPaymentIntegrationTest {
         }
     }
 
-    // ===== 설정·결제창 값 =====
+    // 설정과 결제창 값
 
     @Test
     void 키가_설정되면_토스_결제_사용_여부와_공개_클라이언트_키만_돌려준다() throws Exception {
@@ -184,7 +182,7 @@ class TossPaymentIntegrationTest {
                 .andExpect(jsonPath("$.code").value("PG_NOT_CONFIGURED"));
     }
 
-    // ===== 승인 =====
+    // 승인
 
     @Test
     void 승인하면_토스_결제_키와_함께_결제가_기록되고_주문이_결제완료가_된다() throws Exception {
@@ -289,7 +287,7 @@ class TossPaymentIntegrationTest {
                 .andExpect(jsonPath("$.code").value("PG_PAYMENT_REJECTED"));
 
         assertThat(paymentRepository.count()).isZero();
-        assertThat(pgCancelRequestRepository.count()).isZero(); // 승인되지 않았으므로 취소할 것도 없음
+        assertThat(pgCancelRequestRepository.count()).isZero(); // 승인되지 않아 취소할 것도 없다
         assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.ORDER_REQUEST);
     }
 
@@ -312,7 +310,7 @@ class TossPaymentIntegrationTest {
         String tossOrderId = checkout(order);
         given(tossPaymentsClient.confirm(anyString(), anyString(), anyLong(), anyString()))
                 .willThrow(new TossUnknownResultException("토스페이먼츠 응답 시간 초과 operation=confirm"))
-                .willReturn(done(tossOrderId, TOTAL)); // 재시도는 같은 멱등 키 → 토스가 처음 승인 결과를 돌려줌
+                .willReturn(done(tossOrderId, TOTAL)); // 같은 멱등 키라 토스가 처음 결과를 돌려준다
         given(tossPaymentsClient.getPayment(PAYMENT_KEY))
                 .willReturn(new TossPayment(PAYMENT_KEY, tossOrderId, "IN_PROGRESS", TOTAL, TOTAL, "카드", null));
 
@@ -320,7 +318,7 @@ class TossPaymentIntegrationTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PG_RESULT_UNKNOWN"));
         assertThat(paymentRepository.count()).isZero();
-        assertThat(pgCancelRequestRepository.count()).isZero(); // 결과를 모를 때 취소하지 않음
+        assertThat(pgCancelRequestRepository.count()).isZero(); // 결과를 모르면 취소하지 않는다
 
         confirm(order.getId(), tossOrderId, TOTAL, null).andExpect(status().isCreated());
         assertThat(paymentRepository.count()).isEqualTo(1);
@@ -350,7 +348,7 @@ class TossPaymentIntegrationTest {
         verify(tossPaymentsClient).cancel(eq(PAYMENT_KEY), anyString(), eq(TOTAL), eq("cancel-" + request.getId() + "-1"));
     }
 
-    // ===== 취소·환불 =====
+    // 취소와 환불
 
     @Test
     void 결제완료_주문을_취소하면_커밋_후_토스_결제_취소를_호출하고_DONE으로_기록한다() throws Exception {
@@ -401,7 +399,7 @@ class TossPaymentIntegrationTest {
         assertThat(pending.getStatus()).isEqualTo(PgCancelStatus.PENDING);
         assertThat(pending.getAttempts()).isEqualTo(1);
         assertThat(pending.getLastError()).contains("시간 초과");
-        // 백오프(10초) 전에는 주기 작업이 가져가지 않음
+        // 재시도 시각 전에는 처리하지 않는다
         assertThat(pgCancelProcessor.processDue()).isZero();
 
         makeDue(pending);
@@ -410,7 +408,7 @@ class TossPaymentIntegrationTest {
         PgCancelRequest done = pgCancelRequestRepository.findById(pending.getId()).orElseThrow();
         assertThat(done.getStatus()).isEqualTo(PgCancelStatus.DONE);
         assertThat(done.getAttempts()).isEqualTo(2);
-        // 두 번째 시도는 잔액(0 ≤ 목표 0)으로 반영을 확인했으므로 취소를 다시 보내지 않음 → 두 번 환불되지 않음
+        // 잔액으로 이미 취소된 것을 확인했으므로 다시 보내지 않는다
         verify(tossPaymentsClient, times(1)).cancel(eq(PAYMENT_KEY), anyString(), any(), anyString());
     }
 
@@ -420,7 +418,7 @@ class TossPaymentIntegrationTest {
         given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), anyString(), any(), anyString()))
                 .willThrow(new TossUnknownResultException("토스페이먼츠 응답 시간 초과 operation=cancel"))
                 .willReturn(canceled("x"));
-        given(tossPaymentsClient.getPayment(PAYMENT_KEY)).willReturn(done("x", TOTAL)); // 잔액 그대로 = 반영 안 됨
+        given(tossPaymentsClient.getPayment(PAYMENT_KEY)).willReturn(done("x", TOTAL)); // 잔액이 그대로라 취소되지 않았다
 
         orderService.cancelOrder(order.getId(), customer.getUsername());
         awaitPgCancel();
@@ -430,7 +428,7 @@ class TossPaymentIntegrationTest {
 
         assertThat(pgCancelRequestRepository.findById(pending.getId()).orElseThrow().getStatus())
                 .isEqualTo(PgCancelStatus.DONE);
-        // 시도마다 멱등 키가 다름 — 같은 키면 토스가 첫 오류(시간 초과 당시 결과)를 계속 돌려줄 수 있음
+        // 같은 키면 토스가 처음 오류를 계속 돌려줄 수 있어 시도마다 키를 바꾼다
         verify(tossPaymentsClient).cancel(PAYMENT_KEY, "고객 주문 취소", TOTAL, "cancel-" + pending.getId() + "-1");
         verify(tossPaymentsClient).cancel(PAYMENT_KEY, "고객 주문 취소", TOTAL, "cancel-" + pending.getId() + "-2");
     }
@@ -496,7 +494,7 @@ class TossPaymentIntegrationTest {
                 .willThrow(new TossUnknownResultException("토스페이먼츠 응답 시간 초과 operation=cancel"));
         Long paymentId = paymentRepository.findByOrderId(order.getId()).orElseThrow().getId();
 
-        adminPaymentService.partialRefund(paymentId, 3000, "1차", "admin1"); // 토스 결과 불명 → PENDING
+        adminPaymentService.partialRefund(paymentId, 3000, "1차", "admin1"); // 결과를 몰라 PENDING으로 남는다
         awaitPgCancel();
         adminPaymentService.partialRefund(paymentId, 2000, "2차", "admin1"); // 앞 요청이 안 끝나 대기
         awaitPgCancel();
@@ -505,13 +503,13 @@ class TossPaymentIntegrationTest {
         assertThat(requests).extracting(PgCancelRequest::getAttempts).containsExactly(1, 0);
         verify(tossPaymentsClient, times(1)).cancel(eq(PAYMENT_KEY), anyString(), any(), anyString());
 
-        // 1차가 실제로는 반영됨(잔액 33,000) → 재시도에서 DONE, 그다음 2차가 잔액 31,000을 목표로 전송
+        // 1차는 이미 취소된 것을 확인해 끝내고, 2차는 잔액 31,000을 목표로 보낸다
         given(tossPaymentsClient.getPayment(PAYMENT_KEY))
                 .willReturn(new TossPayment(PAYMENT_KEY, "x", "PARTIAL_CANCELED", TOTAL, TOTAL - 3000, "카드", null));
         given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), eq("2차"), eq(2000L), anyString()))
                 .willReturn(new TossPayment(PAYMENT_KEY, "x", "PARTIAL_CANCELED", TOTAL, TOTAL - 5000, "카드", null));
         makeDue(requests.get(0));
-        pgCancelProcessor.processDue(); // 1차 DONE (취소를 다시 보내지 않음)
+        pgCancelProcessor.processDue(); // 1차는 취소를 다시 보내지 않는다
         pgCancelProcessor.processDue(); // 2차 전송
 
         assertThat(pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY))
@@ -536,13 +534,13 @@ class TossPaymentIntegrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
     // 다음 시도 시각이 지난 것으로 만듦 (백오프를 기다리지 않고 주기 작업 실행)
     // ===== 토스를 기다리는 동안 DB 커넥션 =====
 
-    // 토스 응답은 최대 15초 → 그동안 커넥션을 쥐면 결제 10건(풀 크기)만으로 다른 API까지 멈춤
-    // 주기 작업이 잠깐 쓰는 커넥션과 구분하려고, 기다리는 동안 0이 되는 순간이 있는지로 판단
+    // 토스 응답은 최대 15초라 그동안 커넥션을 쥐면 결제 10건으로 다른 API까지 멈춘다.
+    // 주기 작업도 커넥션을 잠깐 쓰므로 기다리는 동안 0이 되는 순간이 있는지 본다
     @Test
     void 토스_승인을_기다리는_동안_DB_커넥션을_잡지_않는다() throws Exception {
         Order order = order();

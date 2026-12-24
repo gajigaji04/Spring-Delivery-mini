@@ -23,7 +23,7 @@ class DeliveryAddressTest {
         assertThat(address.fullAddress()).isEqualTo(ROAD + " 101동 1203호");
     }
 
-    // 단독 주택처럼 상세 주소가 없는 경우 — 빈 문자열이 아니라 null로 저장
+    // 상세 주소가 없으면 빈 문자열이 아니라 null로 저장한다
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = "   ")
@@ -57,7 +57,7 @@ class DeliveryAddressTest {
         String road150 = "가".repeat(DeliveryAddress.ROAD_ADDRESS_MAX);
         String detail100 = "나".repeat(DeliveryAddress.DETAIL_ADDRESS_MAX);
 
-        // 두 값을 합친 한 줄 주소(251자)도 기존 delivery_address(varchar 255)에 들어감
+        // 합친 주소가 251자여도 delivery_address(varchar 255)에 들어간다
         assertThat(new DeliveryAddress("06236", road150, detail100).fullAddress()).hasSizeLessThanOrEqualTo(255);
         assertThatThrownBy(() -> new DeliveryAddress("06236", road150 + "가", null))
                 .isInstanceOf(InvalidAddressException.class);

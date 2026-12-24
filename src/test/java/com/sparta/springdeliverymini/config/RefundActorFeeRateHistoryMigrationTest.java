@@ -59,7 +59,7 @@ class RefundActorFeeRateHistoryMigrationTest {
 
     @Test
     void 처리자가_없거나_값이_그대로거나_범위를_벗어난_이력은_저장할_수_없다() {
-        assertThat(insert("NULL", "0", "3")).isEqualTo(1); // 공통 → 0%는 다른 값이라 변경
+        assertThat(insert("NULL", "0", "3")).isEqualTo(1); // 공통 수수료율에서 0%로 바꾸는 것도 변경이다
         for (String[] bad : new String[][]{{"NULL", "0.03", "NULL"}, {"NULL", "NULL", "3"}, {"0.03", "0.03", "3"},
                 {"0.03", "1.5", "3"}, {"0.03", "0.05", "99"}}) {
             assertThatThrownBy(() -> insert(bad[0], bad[1], bad[2])).isInstanceOf(DataIntegrityViolationException.class);

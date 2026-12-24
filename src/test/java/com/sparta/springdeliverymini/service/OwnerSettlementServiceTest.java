@@ -28,7 +28,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-// OwnerSettlementService — 권한·소유권, 기간 검증, 상태 필터, 다른 매장 정산 404, 이월 차감 전 표시 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class OwnerSettlementServiceTest {
 
@@ -151,7 +150,7 @@ class OwnerSettlementServiceTest {
                 LocalDate.of(2026, 11, 5).atStartOfDay(), LocalDate.of(2026, 11, 6).atStartOfDay());
     }
 
-    // ===== 내 정산 내역 =====
+    // 내 정산 내역
 
     @Test
     void 내_정산_내역에서_매장을_지정하면_소유권을_확인하고_점주_매장_전체는_조회하지_않는다() {

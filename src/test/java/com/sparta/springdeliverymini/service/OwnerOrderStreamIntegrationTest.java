@@ -36,11 +36,8 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 사장님 실시간 주문 알림(SSE, #76)을 실제 서버(임의 포트) + 보안 필터 + PostgreSQL로 검증
-// - 알림 저장(NotificationService.handle) 커밋 후 접속 중인 사장님에게만 order 이벤트 전달
-// - 인증 없음 401, OWNER 아님(토큰·DB 기준) 403, 다른 사장님 매장 403, 없는 매장 404
-// - 연결이 열려 있는 동안 DB 커넥션을 잡지 않음 (open-in-view 함정, OwnerOrderStreamService 주석)
-// Kafka는 끈 상태라 Consumer 대신 NotificationService.handle을 직접 호출
+// 실제 서버를 띄워 이벤트 전달과 권한을 확인한다. 연결이 열려 있는 동안 DB 커넥션을 잡지 않는지도 본다.
+// Kafka가 꺼져 있어 NotificationService.handle을 직접 부른다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
 class OwnerOrderStreamIntegrationTest {
@@ -75,7 +72,7 @@ class OwnerOrderStreamIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // 열린 SSE 연결을 먼저 닫음 → 서버 쪽 연결 정리 후 데이터 삭제
+        // 열린 연결을 먼저 닫고 데이터를 지운다
         openStreams.forEach(Stream::close);
         jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM consumed_events");
@@ -96,7 +93,7 @@ class OwnerOrderStreamIntegrationTest {
         String data = awaitLineStartingWith(mine, "data:");
         assertThat(data).contains("\"orderId\":77", "\"storeId\":" + store.getId(), "\"type\":\"PAYMENT_COMPLETED\"",
                 "\"amount\":15000");
-        // 다른 사장님 연결에는 오지 않음
+        // 다른 사장님에게는 오지 않는다
         assertThat(pollLine(others, "event:order", Duration.ofSeconds(1))).isFalse();
     }
 
@@ -175,7 +172,7 @@ class OwnerOrderStreamIntegrationTest {
 
     private HttpRequest request(String authorization, Long storeId) {
         String query = storeId == null ? "" : "?storeId=" + storeId;
-        // Accept는 브라우저 EventSource와 같은 값만 — 오류 응답이 406으로 바뀌지 않고 원래 상태 코드로 오는지도 함께 확인
+        // 브라우저와 같은 Accept를 보내도 오류 응답이 406으로 바뀌지 않아야 한다
         HttpRequest.Builder builder = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + "/api/owner/order-events" + query))
                 .header("Accept", "text/event-stream")
@@ -190,7 +187,7 @@ class OwnerOrderStreamIntegrationTest {
         return httpClient.send(request(authorization, storeId), HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
-    // 응답 줄을 별도 스레드에서 큐로 옮김 — 테스트는 큐에서 기다림
+    // 응답을 다른 스레드에서 읽어 큐에 넣는다
     private BlockingQueue<String> subscribe(User user, Long storeId) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/owner/order-events"
                         + (storeId == null ? "" : "?storeId=" + storeId)))

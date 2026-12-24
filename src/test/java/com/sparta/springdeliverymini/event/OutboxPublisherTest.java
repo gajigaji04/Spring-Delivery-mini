@@ -33,9 +33,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-// OutboxPublisher — 발행 성공·실패 기록·재시도 한도·발행 메시지 형식 (Kafka·DB 없이) (#42)
 @ExtendWith(MockitoExtension.class)
-@SuppressWarnings("unchecked") // 제네릭 Mock(KafkaTemplate·SendResult·ArgumentCaptor) 생성
+@SuppressWarnings("unchecked") // 제네릭 타입의 Mock을 만들 때 난다
 class OutboxPublisherTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 14, 12, 0);
@@ -52,7 +51,6 @@ class OutboxPublisherTest {
                         Duration.ofSeconds(1), Duration.ofMinutes(5), Duration.ofMillis(200)),
                 new OutboxProperties.Consumer(3, Duration.ofSeconds(1)));
         Clock clock = Clock.fixed(NOW.atZone(TimeConfig.ZONE).toInstant(), TimeConfig.ZONE);
-        // 기본 전달 방법(Kafka) 그대로 검증 — 전달만 KafkaOutboxSender로 분리됨
         publisher = new OutboxPublisher(outboxEventRepository, new KafkaOutboxSender(kafkaTemplate, properties), properties, clock);
     }
 
@@ -126,8 +124,8 @@ class OutboxPublisherTest {
 
     @Test
     void send가_바로_예외를_던지면_실패로_기록하고_나머지는_이번_주기에_보내지_않는다() {
-        // 예: Kafka 접속 불가 → 메타데이터를 max.block.ms 동안 기다린 뒤 send 호출 자체가 예외
-        // 나머지까지 보내면 건마다 max.block.ms씩 행 잠금을 쥐게 되므로 다음 주기로 미룸
+        // Kafka에 접속하지 못하면 send가 max.block.ms 동안 기다린 뒤 예외를 던진다.
+        // 나머지까지 보내면 그만큼 행 잠금을 오래 쥐므로 다음 주기로 미룬다
         OutboxEvent failing = event(11L);
         OutboxEvent notSent = event(12L);
         givenEvents(failing, notSent);

@@ -28,8 +28,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-// 여러 애플리케이션 인스턴스의 스케줄러가 같은 시각에 깨어나도 한 인스턴스만 집계하는지 실제 Redis로 검증 (#41)
-// 집계 서비스는 Mock (정산 중복이 DB 제약으로 막히는 것은 SettlementAuditRecoveryIntegrationTest 등에서 검증)
+// 여러 인스턴스가 동시에 깨어나도 한 인스턴스만 집계하는지 실제 Redis로 확인한다
 @ExtendWith(MockitoExtension.class)
 class SettlementSchedulerLockTest {
 
@@ -60,7 +59,7 @@ class SettlementSchedulerLockTest {
     @Test
     void 여러_인스턴스가_동시에_실행해도_한_인스턴스만_집계한다() throws Exception {
         given(aggregationService.aggregateDaily(any())).willAnswer(inv -> {
-            Thread.sleep(50); // 실행이 겹치도록 집계에 시간이 걸리게 함
+            Thread.sleep(50); // 실행이 겹치도록 집계에 시간이 걸리게 한다
             return new DailyResult(inv.getArgument(0), 0, 0, 0);
         });
         int instances = 5;
@@ -88,7 +87,7 @@ class SettlementSchedulerLockTest {
         }
         executor.shutdown();
 
-        // 3일치를 한 번씩만 (인스턴스 수만큼 반복되지 않음)
+        // 인스턴스 수만큼 반복되지 않는다
         verify(aggregationService, times(CATCH_UP_DAYS)).aggregateDaily(any());
         verify(aggregationService).aggregateDaily(LocalDate.of(2026, 11, 3));
         verify(aggregationService).aggregateDaily(LocalDate.of(2026, 11, 4));

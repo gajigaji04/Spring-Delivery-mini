@@ -39,7 +39,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-// AdminSettlementService의 관리자 확인·상태 전이·지급 시각 기록 검증 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class AdminSettlementServiceTest {
 
@@ -90,7 +89,7 @@ class AdminSettlementServiceTest {
         given(userRepository.findByUsername(user.getUsername())).willReturn(Optional.of(user));
     }
 
-    // ---- 확정 ----
+    // 확정
 
     @Test
     void 관리자는_확정_대기_정산을_확정할_수_있다() {
@@ -131,7 +130,7 @@ class AdminSettlementServiceTest {
                 .isInstanceOf(InvalidSettlementStatusException.class);
     }
 
-    // ---- 지급 ----
+    // 지급
 
     @Test
     void 관리자는_확정된_정산을_지급할_수_있고_지급_시각이_기록된다() {
@@ -178,7 +177,7 @@ class AdminSettlementServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    // ---- 관리자 확인 ----
+    // 관리자 확인
 
     @Test
     void 관리자가_아니면_확정_지급_조회_모두_403이고_정산을_조회하지_않는다() {
@@ -203,7 +202,7 @@ class AdminSettlementServiceTest {
         verify(settlementRepository, never()).findByIdForUpdate(anyLong());
     }
 
-    // ---- 목록 ----
+    // 목록
 
     @Test
     void 상태를_지정하지_않으면_그날_전체_정산을_조회한다() {
@@ -226,7 +225,7 @@ class AdminSettlementServiceTest {
         assertThat(responses).extracting(SettlementResponse::status).containsExactly(SettlementStatus.PENDING);
     }
 
-    // ---- 감사 이력 (#39) ----
+    // 감사 이력
 
     private SettlementStatusHistory savedHistory() {
         ArgumentCaptor<SettlementStatusHistory> captor = ArgumentCaptor.forClass(SettlementStatusHistory.class);
@@ -280,7 +279,7 @@ class AdminSettlementServiceTest {
         loginAs(admin);
         Settlement settlement = confirmed(1L);
         User otherAdmin = new User("admin2", "pw", Role.ADMIN);
-        // 확정은 admin2가 했고, 지급은 지금 admin이 함
+        // 확정은 admin2가 했고 지급은 admin이 한다
         SettlementStatusHistory confirmedByOther = SettlementStatusHistory.confirmed(settlement, otherAdmin);
         given(settlementRepository.findByIdForUpdate(1L)).willReturn(Optional.of(settlement));
         given(settlementStatusHistoryRepository.findAllWithActor(any())).willAnswer(invocation ->
@@ -292,7 +291,7 @@ class AdminSettlementServiceTest {
         assertThat(response.paidBy().username()).isEqualTo("admin");
     }
 
-    // ---- 재집계 (#39) ----
+    // 재집계
 
     @Test
     void 재집계는_인증된_관리자를_처리자로_넘기고_매장별_결과를_합산한다() {
@@ -306,7 +305,7 @@ class AdminSettlementServiceTest {
         SettlementReaggregationResponse response = service.reaggregate(NOV_5, null, "admin");
 
         assertThat(response.created()).isEqualTo(1);
-        assertThat(response.skipped()).isEqualTo(2); // 날짜 전체 재집계에서는 이미 있는 정산을 건너뛰기만 함
+        assertThat(response.skipped()).isEqualTo(2); // 날짜 전체를 재집계할 때는 이미 있는 정산을 건너뛴다
         assertThat(response.failed()).isEqualTo(1);
         assertThat(response.results()).extracting(SettlementReaggregationResponse.StoreItem::storeId)
                 .containsExactly(10L, 20L, 30L, 40L);

@@ -29,15 +29,14 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 주문 → 결제 → 수락 → 배달완료 → 정산 조회 흐름을 실제 PostgreSQL로 검증
-// 배달완료 시각을 날짜 경계 앞뒤로 바꿔 가며 기록해 반열림 구간 [D 00:00, D+1 00:00)이 DB 쿼리에서도 지켜지는지 확인
+// 배달완료 시각을 날짜 경계 앞뒤로 바꿔 가며 [D 00:00, D+1 00:00) 구간이 쿼리에서도 지켜지는지 확인한다
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
 class SettlementIntegrationTest {
 
     private static final LocalDate NOV_5 = LocalDate.of(2026, 11, 5);
 
-    // 테스트 중에 현재 시각을 바꿀 수 있는 Clock — 배달완료 시각을 원하는 값으로 기록하기 위해 사용
+    // 배달완료 시각을 원하는 값으로 기록하려고 테스트 중에 시각을 바꾼다
     static class MutableClock extends Clock {
         private Instant instant = Instant.now();
 
@@ -52,7 +51,7 @@ class SettlementIntegrationTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class MutableClockConfig {
-        // TimeConfig의 clock 대신 주입되도록 @Primary (Auditing·결제 시각·배달완료 시각 모두 이 Clock 사용)
+        // TimeConfig의 clock 대신 주입된다
         @Bean
         @Primary
         MutableClock mutableClock() {
@@ -91,8 +90,8 @@ class SettlementIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: payments → orders(order_items는 CASCADE) → menus → stores → users
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        // 참조하는 쪽부터 지운다
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -100,7 +99,7 @@ class SettlementIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // 주문 → 결제 (수수료 5%)
+    // 수수료 5%로 결제한다
     private OrderResponse paidOrder(StoreResponse store, String ownerName, long price) {
         MenuResponse menu = menuService.createMenu(new MenuCreateRequest(store.id(), "메뉴", price, null), ownerName);
         OrderResponse order = orderService.createOrder(
@@ -109,7 +108,7 @@ class SettlementIntegrationTest {
         return order;
     }
 
-    // 주문 → 결제 → 수락 → deliveredAt 시각에 배달완료
+    // deliveredAt에 배달완료한다
     private OrderResponse deliveredOrder(StoreResponse store, String ownerName, long price, LocalDateTime deliveredAt) {
         OrderResponse order = paidOrder(store, ownerName, price);
         orderService.statusOrder(order.id(), ownerName, OrderStatus.ORDER_ACCEPTED);
@@ -139,7 +138,7 @@ class SettlementIntegrationTest {
                 .containsExactly(startOfDay.id(), endOfDay.id()); // 배달완료 시각 순
         assertThat(response.paymentCount()).isEqualTo(2);
         assertThat(response.totalAmount()).isEqualTo(38009L);
-        assertThat(response.totalFee()).isEqualTo(900L + 1000L); // 18,009 × 5% = 900.45 → 900, 20,000 × 5% = 1,000
+        assertThat(response.totalFee()).isEqualTo(900L + 1000L); // 수수료 900과 1,000
         assertThat(response.settlementAmount()).isEqualTo(17109L + 19000L);
         assertThat(response.items().get(1).deliveredAt())
                 .isEqualTo(LocalDateTime.of(2026, 11, 5, 23, 59, 59, 999_999_000)); // DB에서도 마이크로초까지 유지

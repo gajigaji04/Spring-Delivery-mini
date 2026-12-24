@@ -28,11 +28,8 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 커넥션 풀·DB 타임아웃 설정(application.yml spring.datasource.hikari)이 실제 PostgreSQL 커넥션에 적용되는지 확인
-// - 설정값: 풀에서 꺼낸 커넥션의 lock_timeout·statement_timeout (pgjdbc options로 전달)
-// - 동작: 다른 트랜잭션이 잡은 행 잠금을 기다리다 시간이 넘으면 무한 대기 대신 예외
-//   → GlobalExceptionHandler가 503으로 바꾸는 예외 종류와 같은지 확인 (응답 형식은 ErrorResponseFormatTest)
-// 동작 테스트는 기다리는 시간을 줄이려고 그 트랜잭션 안에서만 SET LOCAL로 타임아웃을 짧게 지정 (다른 테스트·커넥션에 영향 없음)
+// 타임아웃 설정이 실제 커넥션에 적용되고 무한 대기 대신 예외가 나는지 확인한다.
+// 기다리는 시간을 줄이려고 그 트랜잭션 안에서만 SET LOCAL로 짧게 바꾼다
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class DatabaseTimeoutIntegrationTest {
@@ -60,7 +57,7 @@ class DatabaseTimeoutIntegrationTest {
     @AfterEach
     void tearDown() {
         executor.shutdownNow();
-        // FK 순서대로 삭제: stores → users
+        // 참조하는 쪽부터 지운다
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
@@ -89,7 +86,7 @@ class DatabaseTimeoutIntegrationTest {
             })).isInstanceOf(PessimisticLockingFailureException.class);
         }
 
-        // 잠금이 풀린 뒤에는 정상적으로 잠금을 얻음 (실패한 트랜잭션이 커넥션·잠금을 남기지 않음)
+        // 실패한 트랜잭션이 커넥션이나 잠금을 남기지 않았다
         transactionTemplate.executeWithoutResult(status ->
                 assertThat(storeRepository.findByIdForUpdate(storeId)).isPresent());
     }
@@ -98,7 +95,7 @@ class DatabaseTimeoutIntegrationTest {
     void 문장_실행이_statement_timeout을_넘으면_실패한다() throws Exception {
         Long storeId = saveStore();
 
-        // 잠금 대기 시간도 문장 실행 시간에 포함됨 → lock_timeout을 끄고 statement_timeout만으로 끊기는지 확인
+        // lock_timeout을 끄고 statement_timeout만으로 끊기는지 본다
         try (HeldLock ignored = holdStoreLock(storeId)) {
             assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
                 entityManager.createNativeQuery("SET LOCAL lock_timeout = 0").executeUpdate();
@@ -129,7 +126,7 @@ class DatabaseTimeoutIntegrationTest {
         assertThat(locked.await(10, TimeUnit.SECONDS)).as("잠금을 잡는 트랜잭션이 시작됨").isTrue();
         return () -> {
             release.countDown();
-            holder.get(10, TimeUnit.SECONDS); // 잠금을 잡은 트랜잭션이 커밋될 때까지 기다림
+            holder.get(10, TimeUnit.SECONDS); // 잠금을 잡은 트랜잭션이 끝나기를 기다린다
         };
     }
 

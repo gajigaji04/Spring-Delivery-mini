@@ -8,7 +8,6 @@ import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 토스 키·시간 설정 검증 — 잘못된 설정은 기동 단계에서 막음 (V20)
 class TossPaymentsPropertiesTest {
 
     private static final TossPaymentsProperties.Cancel CANCEL = new TossPaymentsProperties.Cancel(true,

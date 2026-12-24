@@ -19,7 +19,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 사장님 전환 신청·승인 API의 URL 단위 권한 규칙과 요청 검증 (Service는 Mock, DB 없이)
 @WebMvcTest({OwnerApplicationController.class, AdminOwnerApplicationController.class})
 @Import({SecurityConfig.class, JwtProvider.class})
 class OwnerApplicationSecurityTest {

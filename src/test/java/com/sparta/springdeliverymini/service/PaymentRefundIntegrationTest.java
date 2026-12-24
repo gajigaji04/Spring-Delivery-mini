@@ -25,10 +25,8 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 결제 취소·환불과 차기 정산 반영을 실제 PostgreSQL로 검증 (docs/settlement-policy.md 9장)
-// - 이미 만들어진 정산(PAID 포함)은 바뀌지 않고, 늦게 들어온 환불은 다음 정산에서 차감
-// - 이월분은 중복 차감·누락 없이 정확히 한 번, 더 뒤 날짜의 정산에서만 차감 (날짜 역순 집계 포함)
-// - 동시 환불·취소/수락 경합·같은 매장 동시 집계에서도 한 번만 반영
+// 이미 만든 정산은 바뀌지 않고 늦게 들어온 환불은 다음 정산에서 한 번만 차감되는지 확인한다.
+// 규칙은 docs/settlement-policy.md 9장
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
 class PaymentRefundIntegrationTest {
@@ -76,14 +74,13 @@ class PaymentRefundIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: 차감 기록 → settlements → payments → orders → menus → stores → users
-        // 정산을 참조하는 감사 이력·실패 기록(V11)을 먼저 삭제
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementCarryoverRepository.deleteAllInBatch();
         settlementRefundRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -91,9 +88,9 @@ class PaymentRefundIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
-    // 결제만 완료된 주문 (PAYMENT_COMPLETED) → 결제 응답
+    // 결제만 완료된 주문
     private PaymentResponse paidOrder(LocalDateTime paidAt) {
         clock.set(paidAt);
         OrderResponse order = orderService.createOrder(
@@ -143,9 +140,9 @@ class PaymentRefundIntegrationTest {
         return jdbc.queryForObject(sql, Long.class);
     }
 
-    // 회계 항등식 — 정산마다 "지급액 - 다음 이월액 = 판매 - 환불 - 이월받은 금액"이므로 전부 더하면
-    //   Σ지급액 = Σ판매 정산액 - Σ환불 정산액 + 아직 차감 안 된 이월분 (아직 회수하지 못한 초과 지급분)
-    // + 정산 행의 합계와 차감 기록의 합이 일치
+    // 정산을 모두 더하면 다음 식이 성립해야 한다.
+    // 지급 합계 = 판매 정산액 - 환불 정산액 + 아직 차감하지 않은 이월
+    // 정산 행의 합계는 차감 기록의 합과 같아야 한다
     private void assertLedgerConsistent() {
         long payout = count("SELECT COALESCE(SUM(settlement_amount), 0) FROM settlements");
         long sales = count("SELECT COALESCE(SUM(sales_settlement_amount), 0) FROM settlements");
@@ -171,7 +168,7 @@ class PaymentRefundIntegrationTest {
                 .as("환불은 환불일 이후 날짜의 정산에서만 차감").isZero();
     }
 
-    // ===== 취소 (배달 전) =====
+    // 배달 전 취소
 
     @Test
     void 결제완료_주문을_고객이_취소하면_결제도_취소되고_정산_대상이_아니다() {
@@ -190,7 +187,7 @@ class PaymentRefundIntegrationTest {
         assertThat(settlementRepository.count()).isZero();
     }
 
-    // ===== 환불 반영 =====
+    // 환불 반영
 
     @Test
     void 배달_후_환불은_확정된_날짜를_바꾸지_않고_환불일_정산에서_차감한다() {
@@ -210,7 +207,7 @@ class PaymentRefundIntegrationTest {
         clock.set(nov(8, 12));
         assertThat(settlementService.getStoreSettlement(store.id(), nov(2), nov(2), "owner1")).isEqualTo(nov2Before);
 
-        // 11/5 정산에서 차감
+        // 11/5 정산에서 차감한다
         Settlement nov5 = settlement(nov(5));
         assertThat(nov5.getPaymentCount()).isEqualTo(1);
         assertThat(nov5.getRefundCount()).isEqualTo(1);
@@ -219,7 +216,7 @@ class PaymentRefundIntegrationTest {
         assertThat(nov5.getSettlementAmount()).isZero(); // 9500 - 9500
         assertThat(nov5.getCarriedOutAmount()).isZero();
 
-        // 사장님 조회: 환불은 환불일(11/5)에 보임
+        // 사장님에게는 환불한 날(11/5)로 보인다
         StoreSettlementResponse nov5View = settlementService.getStoreSettlement(store.id(), nov(5), nov(5), "owner1");
         assertThat(nov5View.refundCount()).isEqualTo(1);
         assertThat(nov5View.netSettlementAmount()).isZero();
@@ -255,14 +252,14 @@ class PaymentRefundIntegrationTest {
         adminSettlementService.pay(nov5Id, "admin");
         Map<String, Object> paidBefore = row(nov5Id);
 
-        // 11/5 정산이 지급된 뒤에, 환불 시각이 11/5인 환불이 커밋됨 (긴 트랜잭션·시계 차이 등)
+        // 11/5 정산이 지급된 뒤에 환불 시각이 11/5인 환불이 커밋된다
         refund(oldPayment, nov(5, 23));
         clock.set(nov(6, 1).plusMinutes(10));
         settlementScheduler.aggregateDailySettlements(); // 11/5는 이미 있으므로 건너뜀
         assertThat(row(nov5Id)).isEqualTo(paidBefore);
-        assertThat(count("SELECT COUNT(*) FROM settlement_refunds")).isZero(); // 아직 미차감
+        assertThat(count("SELECT COUNT(*) FROM settlement_refunds")).isZero(); // 아직 차감되지 않았다
 
-        // 다음 날 집계: 판매가 없어도 미차감 환불이 있으므로 11/6 정산을 만들어 차감
+        // 판매가 없어도 차감할 환불이 있으면 11/6 정산을 만든다
         aggregate(nov(6));
 
         assertThat(row(nov5Id)).isEqualTo(paidBefore); // PAID 정산은 모든 컬럼(updated_at 포함) 그대로
@@ -282,19 +279,19 @@ class PaymentRefundIntegrationTest {
         aggregate(nov(1));
         refund(paymentId, nov(2, 10));
 
-        // 스케줄러가 오래 멈춰 있다가 11/20에 재개 → catch-up은 11/13~11/19만 처리
+        // 오래 멈췄다가 다시 시작하면 11/13부터 11/19까지만 집계한다
         clock.set(nov(20, 1).plusMinutes(10));
         settlementScheduler.aggregateDailySettlements();
 
         assertThat(settlementRepository.findByStoreIdAndSettlementDate(store.id(), nov(2))).isEmpty();
-        Settlement nov13 = settlement(nov(13)); // catch-up의 첫 날짜에서 차감
+        Settlement nov13 = settlement(nov(13)); // 집계한 첫 날짜에서 차감한다
         assertThat(nov13.getRefundCount()).isEqualTo(1);
         assertThat(nov13.getCarriedOutAmount()).isEqualTo(NET);
         assertThat(count("SELECT COUNT(*) FROM settlement_refunds")).isEqualTo(1);
         assertLedgerConsistent();
     }
 
-    // ===== 이월 =====
+    // 이월
 
     // 11/1 판매 3건 / 11/2 판매 1건 + 11/1 결제 3건 환불 / 11/3 판매 1건 / 11/4 판매 5건
     private void carryoverScenario() {
@@ -342,7 +339,7 @@ class PaymentRefundIntegrationTest {
     void 날짜_역순으로_집계해도_이월분은_앞_날짜로_거슬러_가지_않고_총_지급액은_같다() {
         carryoverScenario();
 
-        // 11/3 → 11/2 → 11/4 → 11/1 순서로 집계 (집계 실패 후 재시도 등)
+        // 날짜 순서가 뒤섞인 집계
         aggregate(nov(3));
         aggregate(nov(2));
         aggregate(nov(4));
@@ -357,7 +354,7 @@ class PaymentRefundIntegrationTest {
         assertThat(nov2.getRefundCount()).isZero();
         assertThat(nov2.getCarriedInAmount()).isZero();
         assertThat(nov2.getSettlementAmount()).isEqualTo(NET);
-        // 11/4가 11/3의 이월분을 차감
+        // 11/4가 11/3의 이월을 차감한다
         Settlement nov4 = settlement(nov(4));
         assertThat(nov4.getCarriedInAmount()).isEqualTo(2 * NET);
         assertThat(nov4.getSettlementAmount()).isEqualTo(3 * NET);
@@ -373,8 +370,8 @@ class PaymentRefundIntegrationTest {
         Long paymentId = delivered(nov(1, 12));
         aggregate(nov(1));
         refund(paymentId, nov(2, 10));
-        aggregate(nov(2)); // 환불만 → 이월 9500
-        aggregate(nov(3)); // 판매·환불 없음 → 정산 없음, 이월 대기
+        aggregate(nov(2)); // 환불만 있어 9500을 이월한다
+        aggregate(nov(3)); // 판매도 환불도 없어 정산을 만들지 않고 이월이 기다린다
 
         assertThat(settlementRepository.findByStoreIdAndSettlementDate(store.id(), nov(3))).isEmpty();
 
@@ -388,7 +385,7 @@ class PaymentRefundIntegrationTest {
         assertLedgerConsistent();
     }
 
-    // ===== 동시성 =====
+    // 동시성
 
     @Test
     void 같은_결제를_동시에_환불해도_한_번만_성공한다() throws Exception {
@@ -431,7 +428,7 @@ class PaymentRefundIntegrationTest {
         carryoverScenario();
         clock.set(nov(5, 1).plusMinutes(10));
 
-        // 11/2, 11/3, 11/4를 동시에 집계 → 매장 행 잠금으로 한 번에 하나씩
+        // 매장 행을 잠그므로 한 번에 하나씩 집계한다
         List<Callable<Object>> tasks = List.of(
                 () -> aggregationService.aggregateDaily(nov(2)),
                 () -> aggregationService.aggregateDaily(nov(3)),
@@ -449,7 +446,7 @@ class PaymentRefundIntegrationTest {
         assertLedgerConsistent();
     }
 
-    // ===== 동시 실행 도우미 =====
+    // 동시 실행
 
     private List<Throwable> runConcurrently(int threads, Callable<Object> task) throws Exception {
         List<Callable<Object>> tasks = new ArrayList<>();
@@ -459,7 +456,7 @@ class PaymentRefundIntegrationTest {
         return runAll(tasks);
     }
 
-    // 모든 작업을 동시에 시작하고, 실패한 작업의 예외 목록을 돌려줌
+    // 모두 동시에 시작하고 실패한 작업의 예외를 돌려준다
     private static List<Throwable> runAll(List<Callable<Object>> tasks) throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(tasks.size());
         CountDownLatch ready = new CountDownLatch(tasks.size());

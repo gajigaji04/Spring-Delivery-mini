@@ -21,8 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 요청 본문의 가격·수량이 Java 타입(long·int) 범위를 넘으면
-// 값이 잘리거나 넘친 채로 Service에 전달되지 않고 JSON 변환 단계에서 400으로 거부되는지 검증
+// 가격이나 수량이 타입 범위를 넘으면 값이 잘린 채 전달되지 않고 400이 나야 한다
 @WebMvcTest({MenuController.class, OrderController.class})
 @Import({SecurityConfig.class, JwtProvider.class})
 class AmountInputRangeTest {

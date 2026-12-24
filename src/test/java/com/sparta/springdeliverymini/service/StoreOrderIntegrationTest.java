@@ -30,8 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 
-// 매장 → 메뉴 → 주문 흐름을 실제 PostgreSQL로 검증
-// (Mock 테스트로는 확인할 수 없는 매핑·FK·Query Method(findAllByStoreOwnerId 등)의 실제 동작 확인)
+// Mock으로는 볼 수 없는 매핑, FK, 조회 메서드를 확인한다
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class StoreOrderIntegrationTest {
@@ -69,7 +68,7 @@ class StoreOrderIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: orders(order_items는 ON DELETE CASCADE로 함께 삭제) → menus → stores → users
+        // 참조하는 쪽부터 지운다
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
         storeRepository.deleteAllInBatch();
@@ -94,11 +93,11 @@ class StoreOrderIntegrationTest {
                 new OrderItemRequest(chicken.id(), 2),
                 new OrderItemRequest(coke.id(), 3)), "06236", "서울 강남구 테헤란로 152", "101호"), "customer1");
 
-        // 주문 후 메뉴 이름·가격 변경, 메뉴 삭제
+        // 주문한 뒤 메뉴를 바꾸고 지운다
         menuService.putMenu(chicken.id(), new MenuUpdateRequest("크리스피 치킨", 20000L, null), "owner1");
         menuService.deleteMenu(coke.id(), "owner1");
 
-        // DB에서 다시 읽어도 주문 당시 이름·단가와 총액 그대로
+        // 다시 읽어도 주문 당시의 이름과 가격이다
         OrderResponse reloaded = orderService.getOrders("customer1", PAGE).getContent().get(0);
         assertThat(reloaded.id()).isEqualTo(created.id());
         assertThat(reloaded.totalPrice()).isEqualTo(18000L * 2 + 2000L * 3);
@@ -132,7 +131,7 @@ class StoreOrderIntegrationTest {
         assertThat(order.storeName()).isEqualTo("치킨집");
     }
 
-    // ===== 목록 페이징 (#40) =====
+    // 목록 페이징
 
     @Test
     void 주문_목록은_최신_주문부터_페이지_단위로_조회되고_페이지끼리_겹치지_않는다() {
@@ -159,8 +158,8 @@ class StoreOrderIntegrationTest {
 
     @Test
     void 주문_목록은_주문_수와_상관없이_쿼리_3번으로_조회한다() {
-        // 개선 전: 주문마다 매장 1번 + 주문 항목 1번씩 추가 조회 (N+1)
-        // 개선 후: 회원 1 + 주문·매장(join) 1 + 주문 항목(IN) 1
+        // 주문마다 매장과 항목을 따로 조회하면(N+1) 늘어난다.
+        // 지금은 회원 1, 주문과 매장 1, 주문 항목 1이다
         for (int i = 0; i < 4; i++) {
             order(chickenStore, "치킨 " + i, "owner1");
             order(pizzaStore, "피자 " + i, "owner1");
@@ -185,7 +184,7 @@ class StoreOrderIntegrationTest {
         assertThat(ownerQueries).isEqualTo(3);
     }
 
-    // 점주 전체 주문을 keyset으로 끝까지 넘김 — X-Next-After-Id 대신 마지막 id를 그대로 다음 afterId로 사용
+    // keyset으로 끝까지 넘긴다
     private List<List<Long>> keysetPages(String username, int size) {
         List<List<Long>> pages = new ArrayList<>();
         long afterId = 0;
@@ -202,7 +201,7 @@ class StoreOrderIntegrationTest {
 
     @Test
     void 점주_keyset_페이징은_OFFSET과_같은_순서로_중복_누락_없이_끝까지_조회된다() {
-        // owner1의 주문 사이사이에 owner2의 주문을 섞어 id가 연속되지 않게 함
+        // id가 이어지지 않도록 owner2의 주문을 섞는다
         List<Long> owner1Orders = new ArrayList<>();
         for (int i = 0; i < 7; i++) {
             owner1Orders.add(order(i % 2 == 0 ? chickenStore : pizzaStore, "메뉴 " + i, "owner1").id());
@@ -211,10 +210,10 @@ class StoreOrderIntegrationTest {
 
         List<List<Long>> pages = keysetPages("owner1", 3);
 
-        // 3 + 3 + 1 — 마지막 페이지에서만 hasNext=false (keysetPages가 그때 멈춤)
+        // 마지막 페이지에서만 hasNext가 false다
         assertThat(pages).extracting(List::size).containsExactly(3, 3, 1);
         assertThat(pages.stream().flatMap(List::stream).toList()).containsExactlyElementsOf(owner1Orders.reversed());
-        // 같은 크기의 OFFSET 페이지와 순서·내용이 같음
+        // OFFSET으로 조회한 결과와 같다
         for (int page = 0; page < pages.size(); page++) {
             assertThat(orderService.getOrders("owner1", PageQuery.of(page, 3)))
                     .extracting(OrderResponse::id).containsExactlyElementsOf(pages.get(page));
@@ -256,8 +255,8 @@ class StoreOrderIntegrationTest {
         Slice<OrderResponse> third = orderService.getOrdersAfter(
                 "owner1", KeysetQuery.of(second.getContent().get(1).id(), 2));
 
-        // 최신순이라 새 주문은 목록 맨 위(다음 첫 페이지 조회)에 나오고, 이어 받는 페이지에는 섞이지 않음
-        //   OFFSET이었다면 새 주문만큼 행이 밀려 before.get(1)이 두 번째 페이지에 다시 나옴
+        // 새 주문은 첫 페이지에 나오고 이어 받는 페이지에는 섞이지 않는다.
+        // OFFSET이면 행이 밀려 before.get(1)이 두 번째 페이지에 다시 나온다
         assertThat(first).extracting(OrderResponse::id).containsExactly(before.get(3), before.get(2));
         assertThat(second).extracting(OrderResponse::id).containsExactly(before.get(1), before.get(0));
         assertThat(third).isEmpty();
@@ -267,7 +266,7 @@ class StoreOrderIntegrationTest {
 
     @Test
     void 주문_시각이_id_순서와_달라도_OFFSET과_keyset_모두_주문_시각_최신순으로_조회된다() {
-        // 데모 시더처럼 지난 주문을 나중에 넣고 시각만 과거로 기록한 경우 — id 순서로 정렬하면 사흘 전 주문이 맨 위에 옴
+        // 지난 주문을 나중에 넣은 경우. id로 정렬하면 사흘 전 주문이 맨 위에 온다
         long older = order(chickenStore, "후라이드 치킨", "owner1").id();
         long newer = order(pizzaStore, "치즈 피자", "owner1").id();
         long backdated = order(chickenStore, "양념 치킨", "owner1").id();

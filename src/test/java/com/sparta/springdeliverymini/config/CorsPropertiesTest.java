@@ -7,7 +7,6 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// CORS 허용 출처 설정값 검사 (#61) — 잘못된 값은 기동 시점(바인딩)에 실패
 class CorsPropertiesTest {
 
     @Test

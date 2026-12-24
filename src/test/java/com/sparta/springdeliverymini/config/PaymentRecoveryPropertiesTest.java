@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 승인 복구 설정 검증 (V32)
 class PaymentRecoveryPropertiesTest {
 
     // 연결 3초 + 승인 15초 + 연결 3초 + 조회 5초 = 26초

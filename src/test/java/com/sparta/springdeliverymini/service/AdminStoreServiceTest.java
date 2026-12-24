@@ -28,7 +28,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// AdminStoreService — 관리자 확인, 매장 조회(404), 수수료율 설정·해제와 응답 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class AdminStoreServiceTest {
 

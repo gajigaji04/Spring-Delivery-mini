@@ -37,8 +37,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 매장 API의 URL 단위 권한 규칙(SecurityConfig) 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest(StoreController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class StoreSecurityTest {
@@ -136,7 +134,7 @@ class StoreSecurityTest {
 
     @Test
     void 매장_목록은_파라미터가_없으면_첫_페이지_20건을_배열로_응답하고_페이지_정보는_헤더에_담는다() throws Exception {
-        // 본문은 기존과 같은 JSON 배열 → 배열을 읽던 클라이언트가 그대로 동작
+        // 본문은 배열을 읽던 클라이언트가 그대로 동작하도록 JSON 배열이다
         PageQuery firstPage = PageQuery.of(0, 20);
         given(storeService.getStores(firstPage)).willReturn(new SliceImpl<>(
                 List.of(new StoreResponse(1L, "치킨집", null, 3L, null, null)), firstPage.toPageable(), true));
@@ -200,7 +198,7 @@ class StoreSecurityTest {
         verify(orderService, never()).getStoreOrders(anyLong(), any(), any());
     }
 
-    // ===== 정산 조회 =====
+    // 정산 조회
 
     @Test
     void OWNER는_매장_정산을_조회할_수_있다() throws Exception {
@@ -255,7 +253,7 @@ class StoreSecurityTest {
         verify(settlementService, never()).getStoreSettlement(anyLong(), any(), any(), any());
     }
 
-    // ===== 일 정산 기록 조회 =====
+    // 일 정산 기록 조회
 
     @Test
     void OWNER는_일_정산_목록과_상세를_조회할_수_있다() throws Exception {

@@ -27,8 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 가짜 PG 모드(toss.payments.mode=fake, V21)로 앱 전체를 띄워 HTTP로 끝까지 확인 — 토스에 접속하지 않음
-// 결제창 인증(가짜) → 서버 승인 → 부분 환불 → 토스(가짜) 부분 취소까지 실제 빈·DB로 연결되는지
+// 가짜 PG 모드로 앱 전체를 띄워 결제부터 부분 환불까지 HTTP로 확인한다
 @SpringBootTest(properties = "toss.payments.mode=fake")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -73,7 +72,7 @@ class FakeTossPaymentIntegrationTest {
         idempotencyKeyRepository.deleteAllInBatch();
         paymentRefundRepository.deleteAllInBatch();
         paymentRepository.deleteAllInBatch();
-        paymentAttemptRepository.deleteAllInBatch(); // orders 참조 (V32)
+        paymentAttemptRepository.deleteAllInBatch(); // orders를 참조한다
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
         storeRepository.deleteAllInBatch();
@@ -89,7 +88,7 @@ class FakeTossPaymentIntegrationTest {
                 .andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.mode").value("FAKE"));
 
-        // 1. 결제창 값 → 2. 가짜 결제창 인증(응답 유실 시나리오) → 3. 서버 승인
+        // 응답이 유실된 결제를 승인한다
         JsonNode checkout = json(mockMvc.perform(post("/api/payments/toss/checkout")
                         .header(HttpHeaders.AUTHORIZATION, customerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -116,7 +115,7 @@ class FakeTossPaymentIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.orderStatus").value("PAYMENT_COMPLETED"));
 
-        // 4. 배달 완료 → 관리자 부분 환불 → 가짜 PG 부분 취소 (커밋 후 즉시 1회 시도)
+        // 배달완료 후 부분 환불하면 커밋 직후 PG에도 부분 취소를 한 번 보낸다
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.ORDER_ACCEPTED);
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.COOKING);
         orderService.statusOrder(order.getId(), owner.getUsername(), OrderStatus.DELIVERING);
@@ -128,7 +127,7 @@ class FakeTossPaymentIntegrationTest {
                         .content("{\"amount\": 6000, \"reason\": \"음료 누락\"}"))
                 .andExpect(status().isCreated());
 
-        // 커밋 직후 취소는 전용 스레드에서 함 (PgCancelDispatcher)
+        // 커밋 직후의 취소는 다른 스레드에서 하므로 끝나기를 기다린다
         await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
         PgCancelRequest cancel = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(paymentKey).getFirst();
         assertThat(cancel.getStatus()).isEqualTo(PgCancelStatus.DONE);

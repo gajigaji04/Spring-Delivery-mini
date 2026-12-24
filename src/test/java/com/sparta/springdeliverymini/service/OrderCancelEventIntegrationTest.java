@@ -23,7 +23,6 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 고객 주문 취소 → 사장님 알림을 실제 PostgreSQL로 검증 (V31)
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class OrderCancelEventIntegrationTest {
@@ -107,7 +106,7 @@ class OrderCancelEventIntegrationTest {
     @Test
     void 이벤트를_저장하지_못하면_주문과_결제_취소도_되돌린다() {
         Long id = paidOrder();
-        // 이 테스트에서만 이벤트 저장을 막음 → 취소는 됐는데 사장님이 모르는 상태가 없어야 함
+        // 취소는 됐는데 사장님이 모르는 일이 없어야 하므로 이벤트 저장을 막아 본다
         jdbc.execute("ALTER TABLE outbox_events ADD CONSTRAINT test_block CHECK (event_type <> 'ORDER_CANCELLED')");
         try {
             assertThatThrownBy(() -> orderService.cancelOrder(id, "customer1"))

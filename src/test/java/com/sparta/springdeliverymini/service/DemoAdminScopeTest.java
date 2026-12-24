@@ -25,7 +25,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
-// 데모 관리자 범위 — 데모 관리자만 데모 사장님 매장·데모 회원으로 좁히고, 일반 관리자·데모 꺼짐은 그대로
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class DemoAdminScopeTest {

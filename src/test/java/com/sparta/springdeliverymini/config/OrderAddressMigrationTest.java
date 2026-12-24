@@ -15,8 +15,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V18(배송 주소 분리)이 기존 주문 데이터를 잃지 않고 적용되는지 검증 (#77)
-// V17까지 적용한 DB에 한 줄 주소만 있는 주문을 넣고 → 최신 버전 적용 후 원래 값 유지·새 컬럼 NULL 확인
+// 한 줄 주소만 있는 기존 주문이 V18 이후에도 그대로 남는지 확인한다
 class OrderAddressMigrationTest {
 
     private static PostgreSQLContainer postgres;
@@ -30,17 +29,14 @@ class OrderAddressMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V17까지 적용 (주소는 delivery_address 한 줄)
         flyway(dataSource, "17").migrate();
 
-        // 2. 기존 주문
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES "
                 + "(1, 'pw', 'OWNER', 'owner1'), (2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
         jdbc.update("INSERT INTO orders (id, delivery_address, status, total_price, user_id, store_id) VALUES "
                 + "(1, '서울시 강남구 어딘가 3층', 'ORDER_REQUEST', 18000, 2, 1)");
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 

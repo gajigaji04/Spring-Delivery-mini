@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Refresh Token 상태 규칙 — 발급·재발급(같은 계열)·폐기 1회·만료 경계
 class RefreshTokenTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 20, 12, 0);
@@ -20,12 +19,12 @@ class RefreshTokenTest {
         RefreshToken first = RefreshToken.issue(1L, "hash-1", NOW, TTL, ABSOLUTE);
         assertThat(first.getFamilyExpiresAt()).isEqualTo(NOW.plus(ABSOLUTE));
 
-        // 20일째 재발급: 재발급 시각 + 14일(34일째)이 아니라 계열 절대 만료(30일째)로 잘림
+        // 재발급하고 14일 뒤(34일째)가 아니라 절대 만료(30일째)로 잘린다
         RefreshToken second = first.rotate("hash-2", NOW.plusDays(20), TTL);
         assertThat(second.getFamilyExpiresAt()).isEqualTo(NOW.plus(ABSOLUTE));
         assertThat(second.getExpiresAt()).isEqualTo(NOW.plus(ABSOLUTE));
 
-        // 10일째 재발급이면 아직 ttl이 더 이름
+        // 10일째에 재발급하면 ttl이 더 이르다
         RefreshToken other = RefreshToken.issue(1L, "hash-3", NOW, TTL, ABSOLUTE)
                 .rotate("hash-4", NOW.plusDays(10), TTL);
         assertThat(other.getExpiresAt()).isEqualTo(NOW.plusDays(24));
@@ -77,7 +76,7 @@ class RefreshTokenTest {
         RefreshToken token = RefreshToken.issue(1L, "hash-1", NOW, TTL, ABSOLUTE);
         token.revoke(NOW, RefreshTokenRevokeReason.LOGOUT);
 
-        // 사유가 덮어써지면 재사용 판단 근거가 사라짐
+        // 사유를 덮어쓰면 재사용인지 판단할 수 없다
         assertThatThrownBy(() -> token.revoke(NOW.plusMinutes(1), RefreshTokenRevokeReason.REUSE_DETECTED))
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> token.rotate("hash-2", NOW, TTL))

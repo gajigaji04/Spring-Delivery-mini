@@ -40,11 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 결제 멱등성(Idempotency-Key)을 실제 PostgreSQL + Redis로 검증 (#41)
-// Redis 장애·타임아웃은 PaymentIdempotencyRedisFailureTest
-//
-// @Transactional을 붙이지 않은 이유: 결제는 커밋된 뒤에 Redis 완료 기록을 남기고, 동시 요청은 각자 별도 트랜잭션
-// → 데이터를 실제로 커밋하고 @AfterEach에서 FK 순서대로 정리
+// Redis 완료 기록은 결제가 커밋된 뒤에 남기므로 테스트에 @Transactional을 붙이지 않는다.
+// Redis 장애는 PaymentIdempotencyRedisFailureTest에서 확인한다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -69,9 +66,9 @@ class PaymentIdempotencyIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: payments → orders(order_items는 ON DELETE CASCADE로 함께 삭제) → menus → stores → users
-        idempotencyKeyRepository.deleteAllInBatch(); // payments·users를 참조하므로 먼저 삭제
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        // 참조하는 쪽부터 지운다
+        idempotencyKeyRepository.deleteAllInBatch(); // payments와 users를 참조한다
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -133,8 +130,8 @@ class PaymentIdempotencyIntegrationTest {
         }
         executor.shutdown();
 
-        // 실제로 결제를 실행한 요청은 1건, 나머지는 그 결제의 재전송이거나 "처리 중" 409
-        // (DB의 이미 결제됨 409까지 가는 요청이 없어야 함 → Redis에서 걸러짐)
+        // 결제를 실행한 요청은 1건이고 나머지는 재전송이거나 처리 중 409다.
+        // Redis에서 걸러져 DB의 중복 결제 409까지 가지 않아야 한다
         assertThat(results.stream().filter(r -> !r.replayed())).hasSize(1);
         Long paymentId = results.stream().filter(r -> !r.replayed()).findFirst().orElseThrow().response().id();
         assertThat(results).allSatisfy(r -> assertThat(r.response().id()).isEqualTo(paymentId));
@@ -177,7 +174,7 @@ class PaymentIdempotencyIntegrationTest {
         pay(customer, order.getId(), null).andExpect(status().isConflict());
 
         assertThat(paymentRepository.count()).isEqualTo(1);
-        assertThat(redisTemplate.keys(PaymentIdempotencyService.KEY_PREFIX + "*")).isEmpty(); // Redis를 쓰지 않음
+        assertThat(redisTemplate.keys(PaymentIdempotencyService.KEY_PREFIX + "*")).isEmpty(); // Redis를 쓰지 않는다
     }
 
     @Test
@@ -198,7 +195,7 @@ class PaymentIdempotencyIntegrationTest {
         order.cancel();
         orderRepository.save(order);
 
-        // 두 번 모두 실제 결제 검사 결과(취소된 주문 409) — 처리 중 409나 실패 응답 재전송이 아님
+        // 처리 중 409나 재전송이 아니라 두 번 모두 실제 검사 결과여야 한다
         for (int i = 0; i < 2; i++) {
             pay(customer, order.getId(), "key-1")
                     .andExpect(status().isConflict())
@@ -249,7 +246,7 @@ class PaymentIdempotencyIntegrationTest {
         assertThat(redisTemplate.opsForValue().get(key)).contains("\"state\":\"COMPLETED\"");
     }
 
-    // ===== DB 멱등성 기록 (V14) — Redis 기록이 사라진 뒤의 재시도 =====
+    // Redis 기록이 사라진 뒤의 재시도
 
     @Test
     void Redis_기록이_사라져도_같은_키_재시도는_DB_기록으로_처음_응답을_재전송한다() throws Exception {
@@ -258,9 +255,9 @@ class PaymentIdempotencyIntegrationTest {
         String first = pay(customer, order.getId(), "key-1")
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(idempotencyKeyRepository.count()).isEqualTo(1); // 결제와 함께 저장됨
+        assertThat(idempotencyKeyRepository.count()).isEqualTo(1); // 결제와 함께 저장된다
 
-        // 완료 기록 TTL 만료·Redis 유실
+        // Redis의 완료 기록이 사라진 상황
         redisTemplate.delete(PaymentIdempotencyService.redisKey("customer1", "key-1"));
 
         String retry = pay(customer, order.getId(), "key-1")
@@ -270,7 +267,7 @@ class PaymentIdempotencyIntegrationTest {
 
         assertThat(retry).isEqualTo(first);
         assertThat(paymentRepository.count()).isEqualTo(1);
-        // 재전송하면서 Redis 완료 기록을 다시 채움 → 다음 재시도는 Redis에서 바로 응답
+        // 재전송하면서 Redis에 다시 채워 다음에는 바로 응답한다
         assertThat(redisTemplate.opsForValue().get(PaymentIdempotencyService.redisKey("customer1", "key-1")))
                 .contains("\"state\":\"COMPLETED\"");
     }
@@ -286,7 +283,7 @@ class PaymentIdempotencyIntegrationTest {
         pay(customer, second.getId(), "key-1").andExpect(status().isUnprocessableContent());
 
         assertThat(paymentRepository.count()).isEqualTo(1);
-        // 실패한 요청은 처리 중 기록을 지움 → 원래 요청의 재시도는 계속 재전송됨
+        // 실패한 요청은 처리 중 기록을 지우므로 원래 요청의 재시도는 계속 재전송된다
         pay(customer, first.getId(), "key-1")
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Idempotent-Replayed", "true"));
@@ -297,12 +294,12 @@ class PaymentIdempotencyIntegrationTest {
         User customer = customer("customer1");
         Order order = order(customer);
         pay(customer, order.getId(), null).andExpect(status().isCreated());
-        pay(customer, order.getId(), "key-1").andExpect(status().isConflict()); // 이미 결제된 주문 → 롤백
+        pay(customer, order.getId(), "key-1").andExpect(status().isConflict()); // 이미 결제된 주문이라 롤백된다
 
         assertThat(idempotencyKeyRepository.count()).isZero();
     }
 
-    // ---- 준비 ----
+    // 준비
 
     private User customer(String username) {
         return userRepository.save(new User(username, "encoded-password", Role.CUSTOMER));

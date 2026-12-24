@@ -27,7 +27,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// 메뉴가 매장에 등록되고, 메뉴 수정·삭제 권한을 매장 소유권으로 판단하는지 검증
 @ExtendWith(MockitoExtension.class)
 class MenuServiceTest {
 

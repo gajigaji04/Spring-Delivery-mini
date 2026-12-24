@@ -24,16 +24,13 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 매장 수수료율 변경과 결제가 동시에 일어날 때 결제에 저장되는 수수료율이 일관적인지 실제 PostgreSQL로 검증
-// - 결제는 매장 행을 잠그지 않고, 매장을 읽은 시점에 커밋된 수수료율 하나로 fee_rate·fee_amount·settlement_amount를 함께 계산
-// - 커밋되지 않은 변경은 결제에 보이지 않고, 결제가 변경 트랜잭션을 기다리지도 않음
-//
-// @Transactional을 붙이지 않음 — 스레드마다 별도 트랜잭션으로 실제 커밋해야 동시성을 볼 수 있음 (@AfterEach에서 정리)
+// 수수료율을 바꾸는 동안 결제해도 커밋된 수수료율 하나로 계산되는지 확인한다.
+// 스레드마다 실제로 커밋해야 하므로 @Transactional을 붙이지 않는다
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class StoreFeeRateConcurrencyIntegrationTest {
 
-    // 수수료율마다 수수료가 달라지는 금액 — 5% → 900, 3% → 540, 10% → 1801 (900.45, 540.27, 1800.9 반올림)
+    // 수수료율마다 수수료가 달라지는 금액. 5%면 900, 3%면 540, 10%면 1801
     private static final long PRICE = 18009;
 
     @Autowired private JdbcTemplate jdbc;
@@ -67,11 +64,11 @@ class StoreFeeRateConcurrencyIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
-        storeFeeRateHistoryRepository.deleteAllInBatch(); // 변경 이력(V29)이 stores·users를 참조
+        storeFeeRateHistoryRepository.deleteAllInBatch(); // stores와 users를 참조한다
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
@@ -90,7 +87,7 @@ class StoreFeeRateConcurrencyIntegrationTest {
                 paymentId);
     }
 
-    // 저장된 행이 "자기 fee_rate 하나로 계산된 값"인지 — 수수료율과 금액이 서로 다른 시점의 값이 섞이지 않았는지
+    // 수수료율과 금액이 서로 다른 시점의 값이면 안 된다
     private static void assertSelfConsistent(Map<String, Object> row) {
         long amount = (Long) row.get("amount");
         BigDecimal rate = (BigDecimal) row.get("fee_rate");
@@ -107,7 +104,7 @@ class StoreFeeRateConcurrencyIntegrationTest {
         CountDownLatch release = new CountDownLatch(1);   // 커밋 허용
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
-            // 관리자 트랜잭션: 3%로 변경·flush(UPDATE 실행, 매장 행 쓰기 잠금 보유) 후 커밋을 미룸
+            // 관리자가 3%로 바꾸고 커밋을 미룬다
             Future<?> admin = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
                 adminStoreService.changeFeeRate(store.id(), new BigDecimal("0.03"), "admin");
                 storeRepository.flush();
@@ -116,14 +113,14 @@ class StoreFeeRateConcurrencyIntegrationTest {
             }));
             assertThat(changed.await(10, TimeUnit.SECONDS)).isTrue();
 
-            // 변경이 커밋되기 전 결제 — 매장 행을 잠그지 않으므로 막히지 않고, 커밋된 값(공통 5%)을 사용
+            // 결제는 매장 행을 잠그지 않으므로 막히지 않고 커밋된 5%를 쓴다
             PaymentResponse before = CompletableFuture.supplyAsync(() -> pay(first))
                     .get(10, TimeUnit.SECONDS);
 
             release.countDown();
             admin.get(10, TimeUnit.SECONDS);
 
-            // 커밋 후 결제 — 3%
+            // 커밋된 뒤에는 3%
             PaymentResponse after = pay(second);
 
             Map<String, Object> beforeRow = paymentRow(before.id());
@@ -147,7 +144,7 @@ class StoreFeeRateConcurrencyIntegrationTest {
         for (int i = 0; i < paymentCount; i++) {
             orderIds.add(newOrder());
         }
-        // 공통(NULL=5%) → 3% → 10% → 0% → 해제 를 반복
+        // null이면 공통 수수료율이다
         String[] rates = {"0.03", "0.10", "0", null};
 
         ExecutorService executor = Executors.newFixedThreadPool(9);
@@ -198,7 +195,7 @@ class StoreFeeRateConcurrencyIntegrationTest {
         CountDownLatch release = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            // 관리자: 수수료율을 바꾸고 커밋을 미룸 → 그 사이 사장님의 수정은 기다렸다가 새 수수료율을 읽어야 함
+            // 관리자가 커밋을 미루는 동안 사장님의 수정은 기다렸다가 새 수수료율을 읽어야 한다
             Future<?> admin = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
                 adminStoreService.changeFeeRate(store.id(), new BigDecimal("0.03"), "admin");
                 storeRepository.flush();

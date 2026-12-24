@@ -11,8 +11,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// V12(주문 목록 페이지 조회용 인덱스)·V25(최신순 정렬로 교체, #98)가 V11 데이터가 있는 DB에서도 적용되는지,
-// 기존 주문을 건드리지 않는지, 고객별·매장별 주문 조회가 실제로 최신 인덱스를 쓸 수 있는지 검증
+// V12의 인덱스를 V25에서 최신순으로 바꿨다. 기존 주문이 그대로인지, 목록 조회가 새 인덱스를 쓸 수 있는지 확인한다
 class OrderListIndexMigrationTest {
 
     private static PostgreSQLContainer postgres;
@@ -26,10 +25,8 @@ class OrderListIndexMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V11까지만 적용
         flyway(dataSource, "11").migrate();
 
-        // 2. 기존 데이터 — 고객 2명, 매장 1개, 주문 3건
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'CUSTOMER', 'customer1'), (3, 'pw', 'CUSTOMER', 'customer2')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
@@ -38,7 +35,6 @@ class OrderListIndexMigrationTest {
                 + "(2, '서울시', 'ORDER_REQUEST', 20000, 3, 1), "
                 + "(3, '서울시', 'ORDER_CANCELLED', 30000, 2, 1)");
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 
@@ -99,8 +95,7 @@ class OrderListIndexMigrationTest {
                 .contains("idx_orders_user_id_created_at_id").doesNotContain("Sort");
     }
 
-    // 행이 적으면 플래너가 순차 스캔을 고르므로 순차 스캔을 끄고, 이 쿼리에 인덱스를 쓸 수 있는지만 확인
-    // (실제 데이터 규모에서의 계획·수치는 docs/performance.md)
+    // 행이 적으면 순차 스캔을 고르므로 순차 스캔을 끄고 인덱스를 쓸 수 있는지만 본다
     private String plan(String sql) {
         return jdbc.execute((java.sql.Connection connection) -> {
             try (java.sql.Statement statement = connection.createStatement()) {

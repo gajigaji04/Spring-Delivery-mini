@@ -33,7 +33,6 @@ import java.util.concurrent.Future;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 사장님 주문 거절을 실제 PostgreSQL로 검증 (V27) — 공통코드 조회, 결제 취소·이벤트의 원자성, 동시 요청
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class OrderRejectIntegrationTest {
@@ -144,7 +143,7 @@ class OrderRejectIntegrationTest {
         assertThatThrownBy(() -> orderService.rejectOrder(id, "customer1", "SOLD_OUT", null)).isInstanceOf(ApiException.class);
         assertUnchanged(id);
 
-        // 결제 취소를 할 수 없으면 거절도 롤백 — 환불 없이 주문만 거절되는 일이 없어야 함
+        // 환불 없이 주문만 거절되면 안 되므로 결제를 취소할 수 없으면 거절도 롤백한다
         jdbc.update("DELETE FROM payments");
         assertThatThrownBy(() -> orderService.rejectOrder(id, "owner1", "SOLD_OUT", null))
                 .isInstanceOf(IllegalStateException.class);
@@ -196,7 +195,7 @@ class OrderRejectIntegrationTest {
         PaymentStatus payment = paymentRepository.findByOrderId(id).orElseThrow().getStatus();
         assertThat(payment).isEqualTo(order.getStatus() == OrderStatus.ORDER_ACCEPTED
                 ? PaymentStatus.COMPLETED : PaymentStatus.CANCELLED);
-        // 알림도 이긴 요청의 것만 — 거절이면 거절 1건, 고객 취소면 취소 1건, 수락이면 없음
+        // 알림도 이긴 요청의 것만 남는다
         boolean rejected = order.getRejection() != null;
         assertThat(eventCount()).isEqualTo(rejected ? 1 : 0);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE event_type = 'ORDER_CANCELLED'", Integer.class))
