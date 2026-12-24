@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -34,20 +35,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-// 토스 일 대사 (V33, docs/settlement-policy.md 11장) — 하루 동안 움직인 결제를 토스와 내부 기록에서 모두 찾아 1건씩 비교
+// 하루 동안 움직인 결제를 토스와 내부 기록 양쪽에서 찾아 1건씩 비교한다. 불일치는 기록만 하고 고치지 않는다.
 //
-// 순서
-// 1. 토스 거래 목록 + 내부에서 그날 승인·취소된 결제 + 아직 열려 있는 불일치 → 확인할 결제 키
-// 2. 목록과 내부 기록이 그대로 맞으면 일치
-// 3. 아니면 토스 결제 조회(승인 금액·남은 금액)로 확정 → 불일치 기록. 목록만 보고 불일치로 단정하지 않음
-//    (자정 전후의 시각 차이, 문서에 없는 취소 거래 표기 때문에 목록은 정상 결제도 달라 보일 수 있음)
-//
-// 지키는 것
-// - 토스 응답을 하나라도 받지 못하면 FAILED로 끝내고 아무것도 판정하지 않음
-// - 결제·정산 기록을 고치지 않음 — 찾아서 알리기만 함
-// - 승인 복구(V32)·토스 취소가 진행 중인 결제는 판정을 미룸 → 다음 주기에 다시 대사
-// - 토스 호출은 트랜잭션 밖, 결과 저장만 짧은 트랜잭션
-// - 여러 번 실행해도 열린 불일치는 1건 (부분 UNIQUE 인덱스가 최종 근거, 분산 락은 중복 실행을 줄이는 용도)
+// 거래 목록은 찾는 데만 쓰고, 목록과 다르면 결제를 조회해 확정한다. 자정 전후 시각 차이 등으로 정상 결제도 달라 보일 수 있다.
+// 토스 응답을 하나라도 못 받으면 아무것도 판정하지 않고, 복구나 취소가 진행 중인 결제는 다음 주기로 미룬다.
 @Slf4j
 @Service
 public class ReconciliationService {
@@ -56,7 +47,7 @@ public class ReconciliationService {
 
     private static final ReconciliationKind KIND = ReconciliationKind.TOSS;
 
-    // 토스 문서의 시작·끝 시각 포함 여부가 불분명 → 앞뒤로 넉넉히 조회하고 거래 시각으로 직접 거름
+    // 시작과 끝 시각이 포함되는지 토스 문서에 없어 넉넉히 조회하고 직접 거른다
     private static final Duration QUERY_MARGIN = Duration.ofMinutes(5);
 
     private final TossPaymentsClient tossPaymentsClient;
@@ -75,18 +66,16 @@ public class ReconciliationService {
         this.distributedLock = distributedLock;
         this.properties = properties;
         this.clock = clock;
-        // 불일치 0건은 "문제 없음"과 "대사가 돌지 않음"을 구분하지 못하므로 따로 노출
+        // 불일치 0건만으로는 대사가 안 돈 것인지 알 수 없다
         Gauge.builder("reconciliation.overdue.dates", this, s -> !s.scheduled() ? 0
                         : recorder.countOverdueDates(KIND, s.lastClosedDate(), s.properties.catchUpDays()))
                 .tag("kind", "toss")
                 .description("대사할 때가 됐는데 성공한 대사가 없는 날짜 수")
                 .register(meterRegistry);
-        // 처음 초과하기 전에도 0으로 노출 (scheduler.SettlementScheduler와 같은 이유)
         meterRegistry.counter(DistributedLock.OVERRUN_METRIC, "lock", LOCK_NAME);
     }
 
-    // 주기 작업 — 최근 catch-up-days 중 끝나지 않은 날짜를 오래된 순으로 대사
-    // 가짜 PG는 거래를 메모리에만 두어 재시작하면 모든 결제가 INTERNAL_ONLY로 보임 → 자동 실행은 실제 토스에서만
+    // 가짜 PG는 재시작하면 거래가 사라져 모든 결제가 불일치로 보이므로 자동 실행하지 않는다
     public void reconcileDue() {
         if (!scheduled()) {
             return;
@@ -95,7 +84,7 @@ public class ReconciliationService {
             try {
                 reconcile(date);
             } catch (LockUnavailableException e) {
-                log.error("토스 대사 건너뜀 — Redis 장애로 분산 락 확인 불가. 다음 주기에 다시 시도 date={}", date, e);
+                log.error("토스 대사 건너뜀. Redis 장애로 분산 락 확인 불가. 다음 주기에 다시 시도 date={}", date, e);
                 return;
             }
         }
@@ -129,18 +118,16 @@ public class ReconciliationService {
         return recorder.complete(KIND, date, startedAt, result);
     }
 
-    // 토스 거래 목록에서 본 결제 1건의 그날 움직임
+    // 토스 거래 목록에서 본 결제 1건의 하루 승인액과 취소액
     private record Movement(long approved, long canceled) {
-
         Movement plus(TossTransaction transaction) {
             return new Movement(approved + (transaction.isApproval() ? transaction.absoluteAmount() : 0),
                     canceled + (transaction.isCancel() ? transaction.absoluteAmount() : 0));
         }
     }
 
-    // type == null이면 일치, inProgress면 판정 보류
+    // type이 null이면 일치. inProgress면 판정을 미룬다
     record Verdict(ReconciliationMismatchType type, boolean inProgress, Long orderId, Long internalAmount, Long pgAmount) {
-
         static final Verdict MATCHED = new Verdict(null, false, null, null, null);
         static final Verdict IN_PROGRESS = new Verdict(null, true, null, null, null);
     }
@@ -179,15 +166,6 @@ public class ReconciliationService {
             verdicts.put(key, matched ? Verdict.MATCHED : confirm(key, pgOrderIds.get(key), from, to));
         }
 
-        long internalApproved = 0;
-        long internalCanceled = 0;
-        for (InternalState state : internal.values()) {
-            internalApproved += state.hasPayment() && isWithin(state.approvedAt(), from, to) ? state.amount() : 0;
-            internalCanceled += state.canceledInDay();
-        }
-        ReconciliationRun.Totals totals = new ReconciliationRun.Totals(internalApproved, internalCanceled,
-                pg.values().stream().mapToLong(Movement::approved).sum(),
-                pg.values().stream().mapToLong(Movement::canceled).sum());
         int inProgress = (int) verdicts.values().stream().filter(Verdict::inProgress).count();
         Map<String, List<Finding>> judged = new LinkedHashMap<>();
         verdicts.forEach((key, verdict) -> {
@@ -196,11 +174,22 @@ public class ReconciliationService {
                         verdict.orderId(), null, null, verdict.internalAmount(), verdict.pgAmount(), null)));
             }
         });
-        return new ReconciliationRecorder.Result(verdicts.size(), inProgress, ignored, totals, judged);
+        return new ReconciliationRecorder.Result(verdicts.size(), inProgress, ignored,
+                totals(internal.values(), pg.values(), from, to), judged);
     }
 
-    // 하루치 거래 전부 — 정렬 순서와 "마지막 페이지" 표시가 문서에 없으므로 순서를 가정하지 않고,
-    // 요청한 건수보다 적게 오면 끝으로 봄. 새 거래가 없는 페이지가 반복되거나 한도를 넘으면 실패(일부만 비교하지 않음)
+    private static ReconciliationRun.Totals totals(Collection<InternalState> internal, Collection<Movement> pg,
+                                                   LocalDateTime from, LocalDateTime to) {
+        long approved = internal.stream()
+                .filter(state -> state.hasPayment() && isWithin(state.approvedAt(), from, to))
+                .mapToLong(InternalState::amount).sum();
+        long canceled = internal.stream().mapToLong(InternalState::canceledInDay).sum();
+        return new ReconciliationRun.Totals(approved, canceled,
+                pg.stream().mapToLong(Movement::approved).sum(),
+                pg.stream().mapToLong(Movement::canceled).sum());
+    }
+
+    // 정렬 순서와 마지막 페이지 표시가 토스 문서에 없어, 요청한 건수보다 적게 오면 끝으로 본다
     private List<TossTransaction> fetchTransactions(LocalDateTime from, LocalDateTime to) {
         Map<String, TossTransaction> all = new LinkedHashMap<>();
         String startingAfter = null;
@@ -227,7 +216,7 @@ public class ReconciliationService {
         throw new TossUnknownResultException("하루 거래가 조회 한도(page-size × max-pages)를 넘음");
     }
 
-    // 목록만으로 일치로 볼 수 있는 경우 — 그날 승인되고, 취소까지 양쪽이 똑같고, 내부 장부와 취소 기록도 서로 맞을 때만
+    // 조회 없이 목록만으로 일치라고 볼 수 있는 경우
     private static boolean matchesList(InternalState state, Movement pg, LocalDateTime from, LocalDateTime to) {
         return state != null && pg != null && state.hasPayment() && isWithin(state.approvedAt(), from, to)
                 && !state.inProgress() && !state.cancelFailed()
@@ -236,7 +225,7 @@ public class ReconciliationService {
                 && state.remaining() == state.amount() - state.canceledTotal();
     }
 
-    // 토스 결제 조회로 확정. 조회하는 사이 환불 등으로 내부가 바뀌면 서로 다른 시점을 비교하게 되므로 판정을 미룸
+    // 토스를 조회하는 사이 환불 등으로 내부 기록이 바뀌면 판정을 미룬다
     private Verdict confirm(String key, String pgOrderId, LocalDateTime from, LocalDateTime to) {
         InternalState before = queryRepository.findStates(List.of(key), from, to).get(key);
         if (before != null && before.inProgress()) {
@@ -247,7 +236,7 @@ public class ReconciliationService {
             payment = tossPaymentsClient.getPayment(key);
         } catch (TossApiException e) {
             if (e.httpStatus() != 404) {
-                throw e; // 키 오류·호출 한도 등은 "토스에 결제가 없다"는 뜻이 아님 → 대사 실패
+                throw e;
             }
             payment = null;
         }
@@ -263,7 +252,7 @@ public class ReconciliationService {
         long balance = approved ? payment.remainingAmount() : 0;
         Long orderId = state != null && state.orderId() != null ? state.orderId() : PaymentService.orderIdOf(pgOrderId);
         if (state == null || !state.hasPayment()) {
-            // 결제 기록이 없으면 토스에 남은 돈도 없어야 함 (보상 취소가 끝난 승인은 잔액 0이라 일치)
+            // 보상 취소가 끝난 승인은 잔액이 0이라 일치
             return balance == 0 ? Verdict.MATCHED
                     : new Verdict(ReconciliationMismatchType.PG_ONLY, false, orderId, null, balance);
         }
@@ -280,7 +269,7 @@ public class ReconciliationService {
         return Verdict.MATCHED;
     }
 
-    // 가짜 PG와 실제 토스를 오가며 쓴 DB에서, 지금 모드가 모르는 결제를 "토스에 없음"으로 판정하지 않도록
+    // 가짜 PG와 실제 토스를 오가며 쓴 DB에서는 지금 모드의 결제만 비교한다
     private boolean issuedByCurrentMode(String paymentKey) {
         return paymentKey.startsWith(FakeTossPaymentsClient.PAYMENT_KEY_PREFIX)
                 == (tossPaymentsClient.mode() == TossPaymentsProperties.Mode.FAKE);

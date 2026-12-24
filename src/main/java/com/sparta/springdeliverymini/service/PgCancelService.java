@@ -18,9 +18,8 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
-// PG 결제 취소 요청 기록 (V20) — 실제 토스 호출은 커밋 후 PgCancelProcessor가 함
-// 기록과 동시에 PgCancelRequested 이벤트를 내고, 커밋되면 같은 요청 스레드에서 바로 1회 시도
-// (커밋 전에 호출하지 않음: 롤백되면 주문은 그대로인데 돈만 돌려주게 되므로)
+// 토스 취소 요청을 업무 트랜잭션과 함께 저장한다. 실제 호출은 커밋된 뒤 PgCancelDispatcher가 한다.
+// 커밋 전에 부르면 롤백됐을 때 주문은 그대로인데 돈만 돌려주게 된다.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -31,11 +30,10 @@ public class PgCancelService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    // 커밋 후 바로 시도하라는 신호 (PgCancelProcessor.onRequested)
     public record PgCancelRequested(Long requestId) {
     }
 
-    // 주문 취소로 CANCELLED가 된 PG 결제(전액) — 업무 트랜잭션 안에서만 호출 (같이 커밋·롤백)
+    // 주문 취소에 따른 전액 취소
     @Transactional(propagation = Propagation.MANDATORY)
     public void requestCancel(Payment payment, String reason) {
         PgCancelRequest request = pgCancelRequestRepository.save(
@@ -45,8 +43,7 @@ public class PgCancelService {
         eventPublisher.publishEvent(new PgCancelRequested(request.getId()));
     }
 
-    // 관리자 환불 1건(부분·전액, V21) — 환불 금액만큼 토스 부분 취소. 업무 트랜잭션 안에서만 호출
-    // 환불 행이 먼저 저장(INSERT)돼 있어야 함 (payment_refund_id FK)
+    // 관리자 환불. refund가 먼저 저장돼 있어야 한다 (FK)
     @Transactional(propagation = Propagation.MANDATORY)
     public void requestRefundCancel(PaymentRefund refund) {
         PgCancelRequest request = pgCancelRequestRepository.save(
@@ -56,15 +53,13 @@ public class PgCancelService {
         eventPublisher.publishEvent(new PgCancelRequested(request.getId()));
     }
 
-    // 보상 취소 — 토스 승인은 됐지만 결제 행을 만들지 못함(그 사이 주문 취소·다른 결제로 이미 결제됨 등)
-    // 실패한 기록 트랜잭션과 따로 커밋해야 하므로 REQUIRES_NEW
-    // 같은 결제 키의 요청이 이미 있으면 새로 만들지 않음 (payment_key UNIQUE)
-    // 승인 시도(V32)를 먼저 잠그고 확인: 그 사이 결제로 기록됐으면 취소하지 않음 → 반환값은 취소하기로 했는지
+    // 승인은 됐지만 결제로 기록하지 못한 돈을 돌려준다. 실패한 기록 트랜잭션과 따로 커밋해야 해서 REQUIRES_NEW.
+    // 그 사이 결제로 기록됐으면 취소하지 않고 false를 돌려준다
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean requestCompensation(PgProvider provider, String paymentKey, long amount, String reason) {
         Optional<PaymentAttempt> attempt = paymentAttemptRepository.findByPaymentKeyForUpdate(paymentKey);
         if (attempt.filter(PaymentAttempt::isRecorded).isPresent()) {
-            log.info("이미 결제로 기록된 승인 — 보상 취소하지 않음 attemptId={}", attempt.get().getId());
+            log.info("이미 결제로 기록된 승인이라 보상 취소하지 않음 attemptId={}", attempt.get().getId());
             return false;
         }
         attempt.ifPresent(a -> a.markCompensated(LocalDateTime.now(clock)));
@@ -73,8 +68,7 @@ public class PgCancelService {
         }
         PgCancelRequest request = pgCancelRequestRepository.save(
                 PgCancelRequest.compensation(provider, paymentKey, amount, reason, LocalDateTime.now(clock)));
-        // 결제 행이 없어 이 로그·행이 유일한 추적 단서 → 운영자가 토스 쪽 결제를 찾을 수 있게 결제 키를 남김
-        // (결제 키는 시크릿 키 없이는 아무것도 할 수 없는 식별자)
+        // 결제 행이 없어 운영자가 토스에서 찾을 단서는 결제 키뿐이다
         log.warn("PG 보상 취소 요청 기록 requestId={}, amount={}, paymentKey={}", request.getId(), amount, paymentKey);
         eventPublisher.publishEvent(new PgCancelRequested(request.getId()));
         return true;

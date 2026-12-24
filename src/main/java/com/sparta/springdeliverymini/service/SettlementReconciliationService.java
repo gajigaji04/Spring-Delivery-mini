@@ -27,10 +27,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 
-// 정산 대사 (V34, docs/settlement-policy.md 12장) — 결제·환불 원장으로 다시 계산한 금액과 정산 기록을 매장별로 비교
-// - 토스 대사(ReconciliationService)가 "결제 기록이 맞는지"를, 이 대사는 "그 결제가 빠짐없이 정산됐는지"를 확인
-// - 정산 기록은 바꾸지 않음(불변) — 찾아서 알리기만 함
-// - 열린 불일치가 있는 날짜는 함께 다시 확인 → 재집계로 해결되면 다음 대사에서 RESOLVED
+// 결제와 환불 원장으로 정산을 다시 계산해 정산 기록과 매장별로 비교한다. 불일치는 기록만 하고 고치지 않는다.
+// 열린 불일치가 있는 날짜도 함께 확인하므로, 재집계로 해결되면 다음 대사에서 RESOLVED가 된다.
 @Slf4j
 @Service
 public class SettlementReconciliationService {
@@ -65,13 +63,12 @@ public class SettlementReconciliationService {
         return properties.lastClosedDate(LocalDateTime.now(clock));
     }
 
-    // 주기 작업
     public void reconcileDue() {
         for (LocalDate date : recorder.pendingDates(KIND, lastClosedDate(), properties.catchUpDays())) {
             try {
                 reconcile(date);
             } catch (LockUnavailableException e) {
-                log.error("정산 대사 건너뜀 — Redis 장애로 분산 락 확인 불가. 다음 주기에 다시 시도 date={}", date, e);
+                log.error("정산 대사 건너뜀. Redis 장애로 분산 락 확인 불가. 다음 주기에 다시 시도 date={}", date, e);
                 return;
             }
         }
@@ -102,7 +99,7 @@ public class SettlementReconciliationService {
         Map<String, List<Finding>> judged = new LinkedHashMap<>();
         TreeSet<LocalDate> dates = new TreeSet<>(List.of(date));
         for (String key : recorder.openKeys(KIND)) {
-            judged.put(key, new ArrayList<>()); // 아래에서 다시 발견되지 않으면 해결된 것
+            judged.put(key, new ArrayList<>()); // 아래에서 다시 나오지 않으면 해결된 것
             dates.add(LocalDate.parse(key.substring(key.indexOf(':') + 1)));
         }
 
@@ -114,7 +111,7 @@ public class SettlementReconciliationService {
                 target = days;
             }
         }
-        // 대사 날짜가 아니라 마지막 마감일 기준 — 지난 날짜를 대사해도 최근의 미차감 환불이 "해결"로 바뀌지 않도록
+        // 대사 날짜 기준으로 찾으면, 지난 날짜를 대사할 때 최근의 미차감 환불이 해결된 것으로 바뀐다
         for (UndeductedRefund refund : ledgerRepository.findRefundsNotDeductedBefore(lastClosedDate())) {
             add(judged, finding(ReconciliationMismatchType.REFUND_NOT_DEDUCTED, refund.storeId(), refund.refundDate(),
                     refund.settlementAmount(), null, "차감되지 않은 환불 " + refund.count() + "건"));
@@ -150,7 +147,7 @@ public class SettlementReconciliationService {
         return findings;
     }
 
-    // 건수·금액·수수료 중 무엇이 다른지 — 정산액만 보여 주면 정산액은 같고 수수료만 다른 경우를 알 수 없음
+    // 정산액은 같고 수수료만 다를 수도 있어 건수, 금액, 수수료를 모두 보여 준다
     private static String describe(String name, Sum ledger, Sum recorded) {
         return "%s 원장 %d건 %,d원(수수료 %,d원) / 정산 %d건 %,d원(수수료 %,d원)".formatted(name, ledger.count(),
                 ledger.amount(), ledger.fee(), recorded.count(), recorded.amount(), recorded.fee());
