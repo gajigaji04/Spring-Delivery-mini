@@ -287,6 +287,7 @@ public class PaymentService {
 
     // 승인 API를 부르기 전 확인 — 여기서 걸러진 요청은 토스 승인까지 가지 않음
     // (인증만 된 결제는 승인하지 않으면 10분 뒤 만료 → 고객에게 청구되지 않음)
+    @Transactional(readOnly = true)
     public void validateTossConfirm(TossConfirmRequest request, String username) {
         User currentUser = requireCustomer(username);
         Order order = findOwnOrder(request.orderId(), currentUser, false);
@@ -309,6 +310,7 @@ public class PaymentService {
 
     // 같은 결제 키로 이미 기록된 결제 — 승인 요청 재시도(새로 고침·타임아웃 후 재전송)에 처음 결과를 돌려줌
     // 본인 결제이고 같은 주문일 때만 (다른 사람이 결제 키를 알아도 남의 결제를 볼 수 없음)
+    @Transactional(readOnly = true)
     public Optional<PaymentResponse> findTossPayment(String paymentKey, String username, Long orderId) {
         return paymentRepository.findWithOrderByPgPaymentKey(paymentKey)
                 .map(payment -> {

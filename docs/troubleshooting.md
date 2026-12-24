@@ -38,6 +38,8 @@
 | 상태 변경이 409 `INVALID_ORDER_STATUS` | 단계를 건너뛰었거나 다른 기기에서 먼저 처리함 | 주문을 다시 조회. 순서는 [주문 상태 전이도](order-status.md) |
 | 결제가 503 `PAYMENT_UNAVAILABLE` | Redis에 연결하지 못해 결제를 시작하지 않음 | Redis를 확인하고 **같은 키**로 재시도 |
 | 503 `PG_RESULT_UNKNOWN` | 토스 응답을 받지 못해 승인 여부를 모름 | 결제창을 새로 열지 말고 같은 요청을 재시도 |
+| Slack에 `PgResultUnknown` | 토스 시간 초과·5xx가 승인 요청의 10%를 넘음 | 토스 장애 공지 확인. 결제를 직접 고치지 말 것 — 회복되면 복구 작업이 기록하거나 취소함. 45분 넘게 남으면 `PaymentAttemptStuck`이 울림 |
+| Slack에 `PgAccessBlocked` | 토스 키가 틀리거나 바뀜(401), 호출 한도(429) | `TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY` 확인. 청구는 되지 않음 |
 | 주문·정산 변경이 5초쯤 뒤 503 | 다른 트랜잭션이 같은 행을 잠그고 있음 (`lock_timeout` 5초) | 재시도. 반복되면 `pg_stat_activity`에서 오래 열린 트랜잭션을 찾음 |
 | 정산이 만들어지지 않음 | 배달 완료 전이거나, 다음 날 01:10 집계 전이거나, 그 시각에 서버가 꺼져 있었음 | 집계 시각이 지났는데 없으면 관리자 재집계 API (`POST /api/admin/settlements/reaggregate`) |
 

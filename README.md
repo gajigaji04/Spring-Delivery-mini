@@ -1,18 +1,47 @@
 # Spring Delivery Mini
 
-스파르타 단기 심화 온보딩 주차 과제로 시작한 미니 배달 서비스입니다. 주문·결제부터 수수료, 일 정산, 환불·이월, 정산 감사 이력·재집계까지 구현했습니다.
+음식 배달 서비스를 소재로, **결제한 돈이 정산까지 1원도 어긋나지 않게** 만드는 데 집중한 백엔드 프로젝트입니다. 토스 응답이 사라지거나 서버가 죽어도 자동으로 결론을 내고, 매일 대사로 다시 확인하며, 어긋나면 Slack으로 알립니다. (스파르타 단기 심화 온보딩 과제에서 시작해 확장)
 
 ## 핵심 요약
 돈이 오가는 흐름(결제 → 정산 → 환불)에서 **중복·유실 없이 기록을 맞추는 것**을 중심으로 만들었습니다. 수치와 근거는 아래 [문제 해결 사례](#문제-해결-사례)에 있습니다.
 
 | 주제 | 결과 |
 |---|---|
-| 조회 성능 | 주문 30만 건에서 점주 주문 목록 **15,982ms → 19.0ms**(페이징·N+1 제거·EXPLAIN 근거 인덱스), 뒤쪽 페이지 keyset **426ms → 17.6ms** |
 | 결제 정합성 | PG 승인 결과를 모르면 실패로 단정하지 않고 조회 → 같은 요청만 재시도. 중복 결제·환불은 DB UNIQUE + 토스 멱등 키 + 재시도 전 잔액 확인으로 차단 |
+| 장애 복구 | 토스 응답 유실·중단·앱 강제 종료를 넣은 실험에서 **결제 160건 3,084,000원이 모두 일치**. 장애 직후 기록이 없던 승인 60건은 자동으로 기록하거나 취소 ([실험 기록](docs/payment-chaos.md)) |
+| 외부 지연 격리 | 토스가 2초 느릴 때 다른 API가 **8.3초 멈추던 문제 → 0.085초** (외부 응답을 기다리며 DB 커넥션을 쥐던 원인 제거) |
+| 대사 | 토스 ↔ 결제, 결제 ↔ 정산을 매일 대조. 정산을 다른 코드로 다시 계산해 기존 **정산 누락 버그를 발견·수정** |
+| 조회 성능 | 주문 30만 건에서 점주 주문 목록 **15,982ms → 19.0ms**(페이징·N+1 제거·EXPLAIN 근거 인덱스), 뒤쪽 페이지 keyset **426ms → 17.6ms** |
 | 정산 | 확정·지급된 기록은 고치지 않고 환불을 다음 정산에서 차감·이월, 회계 항등식을 테스트로 고정 |
 | 이벤트 | Transactional Outbox + 멱등 Consumer + DLT 재처리 → Kafka가 멈춰도 결제는 성공하고 이벤트는 회복 후 발행 |
 | 장애 분석 | SSE 연결이 DB 커넥션을 쥐던 문제(open-in-view) → 연결 유지 중 활성 커넥션 0, Redis 장애 응답 4~9초 → 1.02초(Netty DNS 조회 원인) |
-| 검증 | 테스트 113개 클래스 985건(Testcontainers PostgreSQL·Redis·Kafka) + 프론트 81건, k6 부하 테스트, Prometheus 알림 규칙 발동 확인 |
+| 검증 | 테스트 129개 클래스 1,148건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 164건, 장애 실험, k6 부하 테스트, 알림 규칙 19개와 규칙 테스트 |
+
+## 결제 한 건이 지나가는 길
+
+```mermaid
+flowchart LR
+    c([고객]) -->|승인 요청| try[(승인 시도 저장)] --> toss{{토스 승인}}
+    toss -->|응답 받음| rec[(결제 기록)]
+    toss -.응답 없음 · 서버 종료.-> job[복구 작업<br/>토스에 조회만]
+    job -->|승인됨| rec
+    job -->|주문 취소 · 30분 경과| cancel[보상 취소]
+    job -->|판단 불가| admin[관리자 확인]
+    rec --> st[(일 정산)]
+    rec <-.토스 일 대사.-> toss
+    st <-.정산 대사.-> rec
+    job & cancel & st -.메트릭.-> prom[Prometheus] --> am[Alertmanager] --> slack([Slack])
+```
+
+| 넣은 장애 | 장애 직후 기록 없는 승인 | 회복 후 결론까지 | 결과 |
+|---|---|---|---|
+| 토스는 승인, 응답이 사라짐 (40건) | 948,000원 | 11.2초 | 기록 30 · 주문 취소분 환불 10 |
+| 토스 중단 503 (20건) | 0원 | 14.9초 | 청구 없음 확인 20 |
+| 승인 중 앱 강제 종료 (20건) | 468,000원 | 재기동 후 7.3초 | 기록 20 |
+
+가짜 토스 서버와 짧게 바꾼 복구 주기로 잰 값입니다(운영 설정은 첫 확인이 1분 뒤). 장애 알림은 약 1분 30초 뒤 도착했습니다. 직접 실행: `./gradlew bootJar && node perf/chaos/run.mjs`
+
+<img src="docs/images/grafana-payment.png" alt="장애 실험 중 결제 대시보드" width="860">
 
 ## 화면
 로컬 compose(가짜 PG 모드)와 더미 데이터로 찍은 화면입니다 (2026-11-22).
@@ -35,7 +64,7 @@ Grafana 대시보드의 Outbox·Kafka·알림 행: 결제 후 Kafka 발행·소�
 | 메시징 | Kafka 4 (KRaft) · Spring Kafka — Transactional Outbox 이벤트 발행·알림 Consumer |
 | 결제 (PG) | 토스페이먼츠 결제창 SDK v2 · 코어 API (테스트 모드, JDK HttpClient) · 가짜 PG 모드 (#78) |
 | 사용 기술 | Spring Web · Spring Data JPA · Spring Security · JWT (JJWT) · Validation · Lombok |
-| 관측성 · 문서 | Spring Boot Actuator · Micrometer Prometheus · Grafana · springdoc-openapi (Swagger UI) |
+| 관측성 · 문서 | Spring Boot Actuator · Micrometer Prometheus · Alertmanager(Slack) · Grafana · springdoc-openapi (Swagger UI) |
 | 테스트 | JUnit 5 · Mockito · Awaitility · Testcontainers (PostgreSQL 18 · Redis · Kafka) |
 | 빌드 · 도구 | Gradle · Postman |
 | 프론트엔드 (#70, #76) | React 19 · TypeScript · Vite 7 · React Router 7 · Vitest · React Testing Library — 고객·점주·관리자 화면, 점주 실시간 주문 알림(SSE) ([frontend/README.md](frontend/README.md)) |
@@ -159,6 +188,27 @@ flowchart LR
 - **결과**: compose 실측 3회 모두 **1.02~1.04초**
 - 문서: [로컬 확인 가이드](docs/local-verification.md) 2-5, [프로젝트 구조](docs/architecture.md) Redis 장
 
+### 8. 토스가 느려지면 앱 전체가 멈추던 문제 — 장애 실험에서 발견
+- **문제**: 결제 20건을 동시에 보냈는데 토스에는 10건만 도착. 10은 DB 커넥션 풀 크기. 토스가 2초 느릴 때 결제와 상관없는 매장 조회가 최대 8.3초 걸림
+- **원인**: 승인 호출을 트랜잭션 밖으로 뺐지만, 요청 단위 EntityManager(open-in-view)가 첫 조회의 커넥션을 응답 끝까지 쥐고 있었음. 5번 사례와 같은 원인이 다른 경로에 남아 있던 것. 주문 취소도 커밋 후 콜백에서 토스를 부르며 커넥션을 쥠
+- **결정**: 승인 경로를 open-in-view에서 제외하고 앞뒤 조회만 짧은 트랜잭션으로. 취소의 즉시 시도는 전용 스레드로 옮기고, 넘치면 기존 주기 작업이 처리
+- **검증** (동시 결제 40건)
+
+  | | 수정 전 | 수정 후 |
+  |---|---|---|
+  | 토스에 동시에 도착한 승인 | 10건 | 40건 |
+  | 그동안 매장 조회 최대 응답 | 8,319ms | 85ms |
+
+  토스를 기다리는 동안 사용 중인 커넥션이 0인지 확인하는 테스트로 재발 방지
+- 문서: [결제 장애 실험](docs/payment-chaos.md) 4장
+
+### 9. 정산 대사가 찾은 버그: 당일 부분 환불하면 판매가 정산에서 사라짐
+- **문제**: 10,000원 판매에 당일 2,000원을 환불하면 매장에 7,600원을 줘야 하는데 지급 0원, 환불분 1,900원은 다음 정산으로 이월
+- **원인**: 부분 환불 상태(`PARTIALLY_REFUNDED`)를 추가하면서 정산 집계 조건에 넣지 않음. 회계 항등식 테스트에도 이 조합이 없었음
+- **결정**: 정산 대사는 집계 조회를 **일부러 공유하지 않고** 결제·환불 원장에서 다시 계산 — 같은 코드를 쓰면 같은 버그로 "일치"가 나옴. 이미 만들어진 정산은 고치지 않고 불일치로 남겨 사람이 처리
+- **검증**: 수정 전 실패하는 회귀 테스트(`PartialRefundIntegrationTest`), 대사 통합 테스트
+- 문서: [정산 기준](docs/settlement-policy.md) 11·12장
+
 ## 문서
 | 문서 | 내용 |
 |---|---|
@@ -171,6 +221,7 @@ flowchart LR
 | [데이터베이스](docs/database.md) | Flyway 마이그레이션, 테이블 상세·제약조건, 시간대, 결제 연관관계 |
 | [금액 처리 정책](docs/money-policy.md) | 금액 타입, 수수료 계산·반올림, 공통·매장별 수수료율, 부분 환불 수수료 (V21) |
 | [정산 기준](docs/settlement-policy.md) | 정산 기간 기준, 집계·확정·지급, 결제 취소·환불과 이월, 감사 이력과 누락·실패분 재집계 |
+| [결제 장애 실험](docs/payment-chaos.md) | 토스 응답 유실·중단·앱 강제 종료·지연을 넣고 금액을 1건씩 대조한 방법과 결과, 실험이 찾은 커넥션 점유 문제 |
 | [성능 개선](docs/performance.md) | 목록 API 페이지네이션·N+1 제거·인덱스 근거(EXPLAIN), k6 부하 테스트 개선 전후 비교, 점주 주문 keyset 페이징(#54), 내 결제 목록·정산 내역 EXPLAIN ANALYZE 실측, 주문·결제 쓰기 경로 부하·멱등성 동시 요청·병목 분석(#68) |
 | [운영 프로필](docs/operations.md) | prod 프로필 설정 근거, Swagger·Actuator 노출 정책, 필수 환경변수 점검, 커넥션 풀·DB 타임아웃, 검증 (#54), CORS 설정 근거 (#61), 무료 배포(Render·Neon·Upstash·Vercel)·데모 데이터·재설정 메일(Brevo) (9장) |
 | [트러블슈팅](docs/troubleshooting.md) | 증상별 원인과 해결 (기동·로그인·결제·알림·체험 배포·개발) |
@@ -202,6 +253,7 @@ flowchart LR
 | `DB_PORT` | - | docker-compose가 PostgreSQL을 호스트(127.0.0.1)에 여는 포트 (기본 5432) |
 | `DB_POOL_SIZE` · `DB_LOCK_TIMEOUT` · `DB_STATEMENT_TIMEOUT` | - | 커넥션 풀 크기(기본 10), 잠금 대기(기본 5s)·문장 실행(기본 30s) 타임아웃 — [운영 프로필 6장](docs/operations.md) |
 | `GRAFANA_ADMIN_PASSWORD` | monitoring | Grafana admin 비밀번호. `--profile monitoring`에서 필수 (빈 값·`admin`이면 Grafana만 기동 실패) |
+| `ALERTMANAGER_SLACK_WEBHOOK_URL` | - | 장애 알림을 받을 Slack 웹훅 (monitoring 프로필). 비우면 http://localhost:9093 에서만 확인. 고객·사장님 알림용 `SLACK_WEBHOOK_URL`과 별개 |
 | `MAIL_SENDER` | - | 비밀번호 찾기·이메일 인증 메일 (V23·V24): `log`(기본, 링크를 앱 로그로) / `brevo`(실제 발송) / `none`(끔 → 비밀번호 찾기·이메일 등록 503). prod 기본 `none`, prod에서 `log`는 기동 실패 |
 | `BREVO_API_KEY` · `MAIL_FROM_ADDRESS` · `PASSWORD_RESET_URL` · `EMAIL_VERIFICATION_URL` | brevo일 때 | Brevo API 키, Brevo에서 인증한 발신 주소, 메일 링크가 여는 프론트 화면(기본 `http://localhost:5173/password-reset`, `.../email-verification` — V24) — [운영 프로필 9-7](docs/operations.md) |
 | `DEMO_DATA_ENABLED` · `DEMO_PASSWORD` · `DEMO_ADMIN_PASSWORD` | - | 기동 시 데모 회원·매장·메뉴·주문·지난 3일 정산을 한 번만 생성 (기본 꺼짐), 로그인 화면 체험하기 버튼(관리자는 비밀번호 없이 데모 데이터만). 공개 계정 비밀번호 / 비공개 관리자 비밀번호(선택. 직접 정하는 8자 이상 값, 기본값 없음. 계정이 생긴 뒤 바꿔도 반영 안 됨) — [운영 프로필 9-6](docs/operations.md) |
@@ -221,10 +273,10 @@ flowchart LR
 docker compose up --build -d
 docker compose down          # 종료 (DB 데이터 유지, 삭제하려면 -v)
 
-# 1-1) 모니터링 포함 — Prometheus(http://localhost:9090) + Grafana(http://localhost:3000, admin / GRAFANA_ADMIN_PASSWORD)
+# 1-1) 모니터링 포함 — Prometheus(http://localhost:9090) + Alertmanager(http://localhost:9093) + Grafana(http://localhost:3000, admin / GRAFANA_ADMIN_PASSWORD)
 #      .env에 GRAFANA_ADMIN_PASSWORD 필수 (없거나 admin이면 Grafana만 기동 실패, 기본 up에는 영향 없음)
 docker compose --profile monitoring up --build -d
-#      대시보드: Grafana → Delivery 폴더 → Delivery App (HTTP·DB, Outbox·Kafka, 알림 발송, Redis, 정산 스케줄러), 알림 규칙 상태: http://localhost:9090/alerts
+#      대시보드: Grafana → Delivery 폴더 → Delivery App (HTTP·DB, Outbox·Kafka, 알림 발송, Redis, 정산 스케줄러, 결제·대사), 알림 규칙 상태: http://localhost:9090/alerts
 
 # 1-2) 화면 + 운영 관리 모듈까지 한 주소로 — Nginx (http://localhost:8088, WEB_PORT)
 #      .env에 BACKOFFICE_DB_PASSWORD 필수. 전용 DB 계정(delivery_backoffice) 생성·권한 부여는 자동
@@ -266,7 +318,7 @@ cd frontend && npm install && npm run dev
 - ~~FAILED 이벤트 재발행~~ → 관리자 재발행 API
 - ~~DLT 재처리~~ → CLI(`dlt-reprocess` 프로필, 전체·파티션/오프셋 지정, 진행 위치 기록·분산 락) (#52)
 - ~~Outbox 및 Consumer 처리 기록 보관·삭제 정책~~ → `RetentionCleaner`
-- ~~발행 대기 건수, 실패 건수, DLT, Consumer lag 모니터링~~ → 메트릭 + 알림 규칙 (Alertmanager 연동은 남음)
+- ~~발행 대기 건수, 실패 건수, DLT, Consumer lag 모니터링~~ → 메트릭 + 알림 규칙 + Alertmanager
 - ~~이벤트 순서 보장~~ → 같은 주문의 앞 이벤트가 대기 중이면 뒤 이벤트를 발행하지 않음
 - ~~알림 조회 API·발송~~ → `GET /api/notifications`, 발송기(로그) / 실제 이메일·SMS·푸시 채널 연동은 남음
 

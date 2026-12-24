@@ -125,7 +125,7 @@
 | 순서 | 같은 주문의 앞 이벤트가 `PENDING`이면 뒤 이벤트를 발행하지 않음 (`FAILED`는 막지 않음) |
 | 알림 발송·조회 API | `NotificationDispatcher`(PENDING → SENT / FAILED) + 로그 발송기, `GET /api/notifications` |
 
-남은 것은 7장(DLT 재처리, #52)에서 반영한 것을 빼면: 실제 발송 채널(이메일·SMS·푸시) 연동, Alertmanager 연동, 대용량 시 파티셔닝
+남은 것은 7장(DLT 재처리, #52)에서 반영한 것을 빼면: 실제 발송 채널(이메일·SMS·푸시) 연동, 대용량 시 파티셔닝
 
 ## 7. DLT 재처리 · DLT 적재 카운터 (#52)
 

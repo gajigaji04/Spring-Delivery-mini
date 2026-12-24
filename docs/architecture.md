@@ -94,7 +94,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── TossPaymentsConfig.java          # PG 취소 재시도(V20)·승인 복구(V32)·일 대사(V33) 주기 작업 등록
 │   ├── RedisClientConfig.java           # Lettuce DNS 조회 상한(= connect-timeout) — compose Redis 장애 시 5초 지연 원인 조치
 │   ├── OwnerStreamProperties.java       # 사장님 실시간 주문 알림 설정(owner-stream.*) 바인딩·검증 (#76)
-│   ├── OpenEntityManagerInViewConfig.java # open-in-view를 직접 등록하고 SSE 경로만 제외 — 긴 응답이 DB 커넥션을 잡지 않도록 (#76)
+│   ├── OpenEntityManagerInViewConfig.java # open-in-view를 직접 등록하고 SSE·토스 승인 경로만 제외 — 긴 응답이 DB 커넥션을 잡지 않도록 (#76)
 │   ├── JpaAuditingConfig.java           # @EnableJpaAuditing, 생성·수정 시각을 Clock 기준으로 기록
 │   ├── OpenApiConfig.java               # springdoc 문서 정보, JWT(Bearer) 인증 방식
 │   ├── SocialLoginProperties.java       # 소셜 로그인 키·프론트 콜백 주소(social.*) 바인딩·검증 (V22)
@@ -354,7 +354,7 @@ Redis 기록만으로는 완료 기록 TTL(24h)이 지났거나 커밋 직후 Re
 - 보관 30일(`retention.payment-idempotency-keys`) 뒤 `RetentionCleaner`가 삭제 → 그 뒤 재시도는 DB 검사 409
 
 ### 관측성 (메트릭·알림)
-Redis 헬스체크를 꺼 두었으므로 장애는 메트릭으로 알아챔. 알림 규칙은 `monitoring/alerts.yml`(Prometheus `rule_files`, `/alerts`에서 확인 — Alertmanager는 붙이지 않음)
+Redis 헬스체크를 꺼 두었으므로 장애는 메트릭으로 알아챔. 알림 규칙은 `monitoring/alerts.yml`(Prometheus `rule_files`, 발생하면 Alertmanager가 Slack으로 — 아래 "알림 전달")
 
 | 메트릭 | 의미 | 알림 기준 |
 |---|---|---|
@@ -367,9 +367,17 @@ Redis 헬스체크를 꺼 두었으므로 장애는 메트릭으로 알아챔. �
   - `distributed.lock.overrun`은 락 이름이 태그라 락을 쓰는 쪽이 등록: `SettlementScheduler`가 `settlement-daily-aggregation`을 0으로 등록(#67 점검에서 누락 발견). DLT 재처리 CLI는 수집 대상이 아니라 등록하지 않음
 - 락 TTL(30분)은 위 게이지로 실측해 조정: 소요 시간이 절반을 넘으면 TTL을 늘리거나 집계를 나눔
 
+### 알림 전달 (Prometheus → Alertmanager → Slack)
+- 규칙 19개(`monitoring/alerts.yml`). `critical` = 고객 돈·서비스 중단(1시간마다 다시 알림), `warning` = 근무 시간에 확인(12시간)
+- 같은 규칙의 알림은 한 메시지로 묶고(`group_by: alertname`), 해결되면 `[해결]` 메시지. 토스 장애 알림이 있으면 같은 원인인 "느림" 알림은 보내지 않음
+- **앱의 Slack 발송기를 쓰지 않는 이유**: 앱이 죽었을 때도 알려야 함. `AppDown`은 메트릭 수집 실패(`up == 0`)로 판단. 앱이 꺼진 동안 다른 앱 알림은 데이터가 없어 해제된 것처럼 보일 수 있음
+- 웹훅 주소는 `ALERTMANAGER_SLACK_WEBHOOK_URL`(`.env`). 비우면 보내지 않고 http://localhost:9093 에서만 확인
+- 규칙 단위 테스트 `monitoring/alerts.test.yml`: 울려야 할 때뿐 아니라 울리지 않아야 할 때(재배포 정도의 짧은 중단, 한 건뿐인 시간 초과, 카드 거절)도 확인. CI `monitoring.yml`
+- 한계: Prometheus·Alertmanager 자체가 멈추면 알릴 수 없음(외부 감시 필요). 무료 배포(Render)에는 모니터링이 없음
+
 ### 후속 개선
 - **Redis 고가용성·장애 복구**: 단일 노드 기준 → 복제·Sentinel(또는 클러스터) 구성과 장애 조치 중 기록 유실 시 동작, 복구 절차 검토
-- **알림 전달**: 규칙만 정의됨 → Alertmanager 연동(메신저·메일), Lettuce 명령 지연 메트릭 대시보드 (Redis 실패·스케줄러 패널은 #67에서 추가)
+- Lettuce 명령 지연 메트릭 대시보드 (Redis 실패·스케줄러 패널은 #67에서 추가)
 - ~~**결제 단건 조회 API**: 재전송 본문은 결제 직후 값이라, 현재 결제 상태는 주문 조회로만 확인 가능~~ → `GET /api/payments/{id}` (#53, 본인 결제의 현재 상태)
 
 ## Kafka · Transactional Outbox (#42)
@@ -533,7 +541,7 @@ docker compose run --rm app --spring.profiles.active=dev,dlt-reprocess --all
 ### 후속 개선
 - **실제 발송 채널**: 운영 채널 Slack은 #69에서 연결. 받는 사람별 이메일·SMS·푸시 연동, 발송 `FAILED` 알림의 재발송 API, 발송을 행 잠금 트랜잭션 밖으로 분리(위 Slack 한계)
 - **대용량 정리**: 행 수가 크게 늘면 주기 삭제 대신 테이블 파티셔닝(파티션 DROP)
-- **알림 전달**: Alertmanager 연동 (~~Outbox·알림 대시보드 패널~~ #67에서 추가)
+- ~~**알림 전달**: Alertmanager 연동~~ → Redis 장 "알림 전달" (Outbox·알림 대시보드 패널은 #67에서 추가)
 
 ## 실시간 주문 알림 (SSE, #76)
 
@@ -561,6 +569,7 @@ docker compose run --rm app --spring.profiles.active=dev,dlt-reprocess --all
 - Spring Boot 기본 open-in-view는 요청마다 EntityManager를 열고 **응답이 끝날 때** 닫음. Spring의 Hibernate 설정(`DELAYED_ACQUISITION_AND_HOLD`)이라 한 번 조회하면 그 커넥션을 EntityManager가 닫힐 때까지 잡음
   → SSE 응답은 몇 분씩 열려 있으므로 **연결 수만큼 커넥션을 점유** (풀 20 → 사장님 20명이면 다른 API가 모두 대기)
 - `@Transactional(propagation = REQUIRES_NEW)`로는 못 피함: open-in-view EntityManager는 "진행 중 트랜잭션"이 아니어서 새 트랜잭션도 같은 EntityManager를 씀 — 통합 테스트에서 열린 SSE 4개 = 활성 커넥션 4개로 확인
+- 토스 승인 경로도 같은 이유로 제외 (2026-12-24, [결제 장애 실험](payment-chaos.md) 4장)
 - 해결: `spring.jpa.open-in-view=false`로 기본 등록을 끄고 `config.OpenEntityManagerInViewConfig`에서 같은 인터셉터를 **SSE 경로만 빼고** 다시 등록. 다른 API 동작은 그대로. SSE 경로의 서비스는 엔티티가 아니라 id만 반환(지연 로딩 금지)
 - 검증: `OwnerOrderStreamIntegrationTest` — 연결이 열린 상태에서 Hikari 활성 커넥션 0
 
@@ -737,7 +746,7 @@ TossPaymentController ─▶ PaymentIdempotencyService.confirmToss (Idempotency-
 
 OrderService.cancelOrder / AdminPaymentService.refund
   └ PgCancelService.requestCancel (MANDATORY — 같은 트랜잭션에 pg_cancel_requests INSERT + 이벤트)
-       └ 커밋 후 PgCancelProcessor.onRequested (AFTER_COMMIT, 1회 시도)
+       └ 커밋 후 PgCancelDispatcher (AFTER_COMMIT → 전용 스레드 4개) → PgCancelProcessor.processNow (1회 시도)
          실패분은 pg-cancel-retry 주기 작업 → processDue (SKIP LOCKED + 임대, 백오프, FAILED + 메트릭)
 
 payment-recovery 주기 작업 → PaymentRecoveryProcessor.processDue   (V32, 끝나지 않은 승인 시도)
@@ -745,11 +754,16 @@ payment-recovery 주기 작업 → PaymentRecoveryProcessor.processDue   (V32, �
                        → 거절·만료: REJECTED / 모름: 백오프 후 재확인 → 한도 초과·금액 불일치: NEEDS_REVIEW
 ```
 
-- **왜 승인 호출을 트랜잭션 밖에서**: 토스 응답(최대 15초)을 기다리는 동안 커넥션·주문 행 잠금을 잡으면 사장님 수락·고객 취소가 막히고 풀이 마름(#76 open-in-view와 같은 문제). 대신 승인 전후로 주문 상태를 두 번 확인하고, 그 사이 바뀌었으면 보상 취소
+- **왜 승인 호출을 트랜잭션 밖에서**: 토스 응답(최대 15초)을 기다리는 동안 커넥션·주문 행 잠금을 잡으면 사장님 수락·고객 취소가 막히고 풀이 마름(#76 open-in-view와 같은 문제). 트랜잭션만 없애서는 부족해 `/api/payments/toss/confirm`도 open-in-view에서 제외 — 장애 실험에서 발견([결제 장애 실험](payment-chaos.md) 4장). 대신 승인 전후로 주문 상태를 두 번 확인하고, 그 사이 바뀌었으면 보상 취소
 - **왜 취소 호출을 커밋 후에**: 커밋 전에 토스 취소가 성공하고 커밋이 실패하면 "환불됐는데 주문은 살아 있음". DB를 먼저 확정하고 외부 호출은 재시도 가능한 기록(Outbox와 같은 방식)으로
 - **부분 취소 (V21)**: 관리자 부분 환불 1건 = 취소 요청 1건(`amount`·`balance_after`). 같은 결제의 요청은 순서대로 하나씩, 결과 불명 뒤 재시도는 토스 잔액을 먼저 조회해 이미 반영됐으면 다시 보내지 않음
 - **가짜 PG 모드 (V21)**: `TossPaymentsClient`를 인터페이스로 나눠 `toss.payments.mode`로 구현 선택 — `real`(`TossPaymentsHttpClient`) / `fake`(`FakeTossPaymentsClient`, 메모리, prod 기동 불가). 서버의 승인·취소 코드는 그대로, PG만 바뀜 → 응답 유실·PG 지연 같은 장애를 버튼으로 재현
+- **왜 즉시 취소를 전용 스레드에서**: 커밋 후 콜백 동안에는 끝난 트랜잭션의 커넥션이 아직 반환되지 않아, 요청 스레드에서 토스를 부르면 커넥션을 쥔 채 기다림. 대기열(메모리 200건)이 넘치거나 서버가 꺼지면 `pg_cancel_requests`에 남은 행을 주기 작업이 처리
 - **메트릭**: `pg_cancel_attempts_total{result=done|retry|failed}` — 알림 `PgCancelFailed`(failed 증가, `monitoring/alerts.yml`)
+  - `pg_requests_seconds{operation=confirm|query|cancel|transactions, result}` — 토스 호출 시간·결과. `pg.MeteredTossPaymentsClient`가 구현을 감싸 모든 호출을 셈
+    - `rejected`(카드 거절, 평소에도 생김) / `blocked`(키 오류·호출 한도, 모든 결제가 막힘) / `unknown`(시간 초과·5xx, 토스 장애 신호) — 사람이 할 일이 다른 것끼리 나눔
+  - `payment_confirm_total{result=approved|replayed|rejected|refused|blocked|unknown|error}` — 고객이 받은 결과. 토스 호출이 실패해도 조회로 확인해 기록했으면 `approved`
+  - 알림 `PgResultUnknown`·`PgAccessBlocked`·`PaymentConfirmError`·`PgConfirmSlow`·`AppDown`
 - **결과를 모르는 승인 자동 복구 (V32)**: 승인을 부르기 전에 `payment_attempts`를 커밋 → 고객이 떠나거나 서버가 죽어도 첫 확인(1분 뒤)부터 토스 조회로 결론을 냄
   - **조회만 하고 승인은 부르지 않음**: 고객이 떠난 뒤 서버가 새로 청구하는 일이 없도록. 승인되지 않은 결제는 토스에서 만료됨
   - **기록과 취소 중 하나만**: 결제 기록과 보상 취소가 같은 시도 행을 잠그고 판단. 이 확인이 없으면 취소한 결제의 재시도에 토스가 (같은 멱등 키라) 처음 승인 응답을 돌려줘 다시 기록될 수 있음

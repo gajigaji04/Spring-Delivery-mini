@@ -1,5 +1,6 @@
 package com.sparta.springdeliverymini.service;
 
+import java.time.Duration;
 import com.sparta.springdeliverymini.TestAddresses;
 import com.sparta.springdeliverymini.TestcontainersConfiguration;
 import com.sparta.springdeliverymini.dto.PaymentRequest;
@@ -25,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -39,6 +41,7 @@ class PaymentRecoveryIntegrationTest {
     private static final long TOTAL = 36000;
     private static final String CUSTOMER = "customer1";
 
+    @Autowired private PgCancelDispatcher pgCancelDispatcher;
     @Autowired private FakeTossPaymentsClient fakeToss;
     @Autowired private PaymentRecoveryProcessor processor;
     @Autowired private PaymentAttemptService paymentAttemptService;
@@ -68,8 +71,14 @@ class PaymentRecoveryIntegrationTest {
         order = orderRepository.save(newOrder);
     }
 
+    // 커밋 직후 취소는 전용 스레드에서 함(PgCancelDispatcher) → 결과를 확인하기 전에 끝나기를 기다림
+    private void awaitPgCancel() {
+        await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
+    }
+
     @AfterEach
     void tearDown() {
+        awaitPgCancel();
         pgCancelRequestRepository.deleteAllInBatch();
         paymentRepository.deleteAllInBatch();
         paymentAttemptRepository.deleteAllInBatch();
@@ -113,9 +122,11 @@ class PaymentRecoveryIntegrationTest {
     void 그_사이_주문이_취소됐으면_기록하지_않고_돈을_돌려준다() {
         TossConfirmRequest request = approvedButNotRecorded();
         orderService.cancelOrder(order.getId(), CUSTOMER);
+        awaitPgCancel();
 
         makeDue(request);
         processor.processDue();
+        awaitPgCancel();
 
         assertRefundedWithoutPayment(request);
     }
@@ -127,6 +138,7 @@ class PaymentRecoveryIntegrationTest {
 
         makeDue(lost);
         processor.processDue();
+        awaitPgCancel();
 
         assertThat(status(lost)).isEqualTo(PaymentAttemptStatus.COMPENSATED);
         assertThat(fakeToss.getPayment(lost.paymentKey()).isCanceled()).isTrue();
@@ -141,6 +153,7 @@ class PaymentRecoveryIntegrationTest {
 
         makeDue(request);
         processor.processDue();
+        awaitPgCancel();
         assertRefundedWithoutPayment(request);
 
         // 주문은 아직 결제 전이고 토스는 같은 멱등 키에 처음 승인 응답을 돌려주므로, 막지 않으면 기록돼 버림
@@ -157,6 +170,7 @@ class PaymentRecoveryIntegrationTest {
 
         makeDue(request);
         processor.processDue();
+        awaitPgCancel();
 
         PaymentAttempt attempt = paymentAttemptRepository.findByPaymentKey(request.paymentKey()).orElseThrow();
         assertThat(attempt.isOpen()).isTrue();
@@ -166,6 +180,7 @@ class PaymentRecoveryIntegrationTest {
         jdbc.update("UPDATE payment_attempts SET check_count = 11");
         makeDue(request);
         processor.processDue();
+        awaitPgCancel();
         assertThat(status(request)).isEqualTo(PaymentAttemptStatus.NEEDS_REVIEW);
         assertThat(processor.processDue()).isZero();
     }
@@ -177,6 +192,7 @@ class PaymentRecoveryIntegrationTest {
 
         makeDue(request);
         processor.processDue();
+        awaitPgCancel();
 
         assertThat(status(request)).isEqualTo(PaymentAttemptStatus.NEEDS_REVIEW);
         assertThat(paymentRepository.count()).isZero();
@@ -271,7 +287,7 @@ class PaymentRecoveryIntegrationTest {
         assertThat(fakeToss.getPayment(request.paymentKey()).isCanceled()).isTrue();
     }
 
-    private static void race(Runnable first, Runnable second) throws Exception {
+    private void race(Runnable first, Runnable second) throws Exception {
         CountDownLatch start = new CountDownLatch(1);
         CompletableFuture<?>[] tasks = new CompletableFuture<?>[2];
         Runnable[] runnables = {first, second};
@@ -288,5 +304,6 @@ class PaymentRecoveryIntegrationTest {
         }
         start.countDown();
         CompletableFuture.allOf(tasks).get(30, TimeUnit.SECONDS);
+        awaitPgCancel();
     }
 }

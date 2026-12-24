@@ -350,7 +350,7 @@
 | requested_at · completed_at | timestamp(6) | | 요청(업무 트랜잭션 커밋) 시각 · 완료 시각 |
 | created_at · updated_at | timestamp(6) | | BaseEntity |
 
-> 주문 취소·관리자 환불·보상 취소 때 업무 트랜잭션 안에서 INSERT → 커밋 후 `PgCancelProcessor`가 토스 취소 API 호출 (Outbox와 같은 방식, [API · 토스페이먼츠 결제](api.md))
+> 주문 취소·관리자 환불·보상 취소 때 업무 트랜잭션 안에서 INSERT → 커밋 후 `PgCancelDispatcher`·`PgCancelProcessor`가 토스 취소 API 호출 (Outbox와 같은 방식, [API · 토스페이먼츠 결제](api.md))
 > 처리 대상은 `FOR UPDATE SKIP LOCKED` + `next_attempt_at` 임대로 한 작업자만 가져감 — `idx_pg_cancel_requests_pending (next_attempt_at, id) WHERE status = 'PENDING'`, FAILED 확인용 `idx_pg_cancel_requests_failed`
 > 보관 기간 정리 대상 아님 (금전 처리 기록)
 

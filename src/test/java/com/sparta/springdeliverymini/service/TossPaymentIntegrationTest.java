@@ -1,5 +1,12 @@
 package com.sparta.springdeliverymini.service;
 
+import java.time.Duration;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
 import com.sparta.springdeliverymini.TestAddresses;
 import com.sparta.springdeliverymini.TestcontainersConfiguration;
 import com.sparta.springdeliverymini.config.TossPaymentsProperties;
@@ -33,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.matchesPattern;
@@ -45,6 +53,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -64,9 +73,11 @@ class TossPaymentIntegrationTest {
 
     @MockitoBean private TossPaymentsClient tossPaymentsClient;
 
+    @Autowired private PgCancelDispatcher pgCancelDispatcher;
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtProvider jwtProvider;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
     @Autowired private Clock clock;
     @Autowired private StringRedisTemplate redisTemplate;
     @Autowired private TossPaymentService tossPaymentService;
@@ -100,8 +111,14 @@ class TossPaymentIntegrationTest {
         menu = menuRepository.save(new Menu("후라이드 치킨", 18000, "바삭한 치킨", store));
     }
 
+    // 커밋 직후 취소는 전용 스레드에서 함(PgCancelDispatcher) → 결과를 확인하기 전에 끝나기를 기다림
+    private void awaitPgCancel() {
+        await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
+    }
+
     @AfterEach
     void tearDown() {
+        awaitPgCancel();
         // FK 순서: PG 취소 요청·멱등성 기록(payments 참조) → payments → orders → menus → stores → users
         pgCancelRequestRepository.deleteAllInBatch();
         idempotencyKeyRepository.deleteAllInBatch();
@@ -341,6 +358,7 @@ class TossPaymentIntegrationTest {
         given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), anyString(), any(), anyString())).willReturn(canceled("x"));
 
         orderService.cancelOrder(order.getId(), customer.getUsername());
+        awaitPgCancel();
 
         Payment payment = paymentRepository.findByOrderId(order.getId()).orElseThrow();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELLED);
@@ -357,6 +375,7 @@ class TossPaymentIntegrationTest {
         given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), anyString(), any(), anyString())).willReturn(canceled("x"));
 
         orderService.rejectOrder(order.getId(), owner.getUsername(), "SOLD_OUT", "닭이 떨어졌어요");
+        awaitPgCancel();
 
         assertThat(paymentRepository.findByOrderId(order.getId()).orElseThrow().getStatus())
                 .isEqualTo(PaymentStatus.CANCELLED);
@@ -375,6 +394,7 @@ class TossPaymentIntegrationTest {
         given(tossPaymentsClient.getPayment(PAYMENT_KEY)).willReturn(canceled("x"));
 
         orderService.cancelOrder(order.getId(), customer.getUsername());
+        awaitPgCancel();
 
         assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.ORDER_CANCELLED);
         PgCancelRequest pending = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY).getFirst();
@@ -403,6 +423,7 @@ class TossPaymentIntegrationTest {
         given(tossPaymentsClient.getPayment(PAYMENT_KEY)).willReturn(done("x", TOTAL)); // 잔액 그대로 = 반영 안 됨
 
         orderService.cancelOrder(order.getId(), customer.getUsername());
+        awaitPgCancel();
         PgCancelRequest pending = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY).getFirst();
         makeDue(pending);
         pgCancelProcessor.processDue();
@@ -425,6 +446,7 @@ class TossPaymentIntegrationTest {
                 """, order.getId(), TOTAL);
 
         orderService.cancelOrder(order.getId(), customer.getUsername());
+        awaitPgCancel();
 
         assertThat(pgCancelRequestRepository.count()).isZero();
         verify(tossPaymentsClient, never()).cancel(anyString(), anyString(), any(), anyString());
@@ -442,6 +464,7 @@ class TossPaymentIntegrationTest {
         Long paymentId = paymentRepository.findByOrderId(order.getId()).orElseThrow().getId();
 
         adminPaymentService.refund(paymentId, admin.getUsername());
+        awaitPgCancel();
 
         PgCancelRequest request = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY).getFirst();
         assertThat(request.getStatus()).isEqualTo(PgCancelStatus.DONE);
@@ -456,6 +479,7 @@ class TossPaymentIntegrationTest {
         Long paymentId = paymentRepository.findByOrderId(order.getId()).orElseThrow().getId();
 
         adminPaymentService.partialRefund(paymentId, 3000, "음료 누락", "admin1");
+        awaitPgCancel();
 
         PgCancelRequest request = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY).getFirst();
         assertThat(request.getAmount()).isEqualTo(3000);
@@ -473,7 +497,9 @@ class TossPaymentIntegrationTest {
         Long paymentId = paymentRepository.findByOrderId(order.getId()).orElseThrow().getId();
 
         adminPaymentService.partialRefund(paymentId, 3000, "1차", "admin1"); // 토스 결과 불명 → PENDING
+        awaitPgCancel();
         adminPaymentService.partialRefund(paymentId, 2000, "2차", "admin1"); // 앞 요청이 안 끝나 대기
+        awaitPgCancel();
 
         List<PgCancelRequest> requests = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(PAYMENT_KEY);
         assertThat(requests).extracting(PgCancelRequest::getAttempts).containsExactly(1, 0);
@@ -513,6 +539,50 @@ class TossPaymentIntegrationTest {
     // ===== 도우미 =====
 
     // 다음 시도 시각이 지난 것으로 만듦 (백오프를 기다리지 않고 주기 작업 실행)
+    // ===== 토스를 기다리는 동안 DB 커넥션 =====
+
+    // 토스 응답은 최대 15초 → 그동안 커넥션을 쥐면 결제 10건(풀 크기)만으로 다른 API까지 멈춤
+    // 주기 작업이 잠깐 쓰는 커넥션과 구분하려고, 기다리는 동안 0이 되는 순간이 있는지로 판단
+    @Test
+    void 토스_승인을_기다리는_동안_DB_커넥션을_잡지_않는다() throws Exception {
+        Order order = order();
+        String tossOrderId = checkout(order);
+        AtomicInteger held = new AtomicInteger(-1);
+        given(tossPaymentsClient.confirm(eq(PAYMENT_KEY), eq(tossOrderId), eq(TOTAL), anyString())).willAnswer(call -> {
+            held.set(lowestActiveConnections());
+            return done(tossOrderId, TOTAL);
+        });
+
+        confirm(order.getId(), tossOrderId, TOTAL, "key-1").andExpect(status().isCreated());
+
+        assertThat(held).hasValue(0);
+    }
+
+    @Test
+    void 토스_취소를_기다리는_동안_DB_커넥션을_잡지_않는다() throws Exception {
+        Order order = paidByToss();
+        CompletableFuture<Integer> held = new CompletableFuture<>();
+        given(tossPaymentsClient.cancel(eq(PAYMENT_KEY), anyString(), any(), anyString())).willAnswer(call -> {
+            held.complete(lowestActiveConnections());
+            return canceled("x");
+        });
+
+        mockMvc.perform(patch("/api/orders/{id}/cancel", order.getId())
+                .header(HttpHeaders.AUTHORIZATION, bearer(customer, Role.CUSTOMER))).andExpect(status().is2xxSuccessful());
+
+        assertThat(held.get(5, TimeUnit.SECONDS)).isZero();
+    }
+
+    private int lowestActiveConnections() throws Exception {
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        int lowest = Integer.MAX_VALUE;
+        for (int i = 0; i < 50 && lowest > 0; i++) {
+            lowest = Math.min(lowest, pool.getActiveConnections());
+            Thread.sleep(20);
+        }
+        return lowest;
+    }
+
     private void makeDue(PgCancelRequest request) {
         jdbc.update("UPDATE pg_cancel_requests SET next_attempt_at = ? WHERE id = ?",
                 LocalDateTime.now(clock).minusSeconds(1), request.getId());
@@ -560,7 +630,9 @@ class TossPaymentIntegrationTest {
         if (idempotencyKey != null) {
             request.header("Idempotency-Key", idempotencyKey);
         }
-        return mockMvc.perform(request);
+        ResultActions result = mockMvc.perform(request);
+        awaitPgCancel(); // 승인 뒤 보상 취소가 생긴 경우
+        return result;
     }
 
     private String bearer(User user, Role role) {

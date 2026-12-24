@@ -1,0 +1,33 @@
+# Alertmanager 설정 — Prometheus 알림(monitoring/alerts.yml)을 묶어 Slack으로 보냄
+# 웹훅 주소는 이 파일에 적지 않고 컨테이너 시작 때 환경변수(ALERTMANAGER_SLACK_WEBHOOK_URL)로 만든 파일에서 읽음
+# 주소를 넣지 않으면 ui-only.yml로 떠서 http://localhost:9093 화면에서만 확인
+route:
+  receiver: slack
+  group_by: [alertname]   # 같은 원인은 한 메시지로 (예: 매장 여러 곳의 대사 불일치)
+  group_wait: 10s         # 첫 알림을 이만큼 모았다가 보냄
+  group_interval: 1m      # 같은 묶음에 새 알림·해제가 생기면 다시 보내는 간격
+  repeat_interval: 12h    # 해결되지 않은 warning을 다시 알리는 간격
+  routes:
+    - matchers: [severity="critical"]
+      repeat_interval: 1h # 고객 돈이 걸린 알림은 더 자주
+
+inhibit_rules:
+  # 토스 장애 알림이 있으면 느리다는 알림은 같은 원인이라 보내지 않음
+  - source_matchers: [alertname="PgResultUnknown"]
+    target_matchers: [alertname="PgConfirmSlow"]
+  # Redis 장애로 정산을 건너뛴 알림이 있으면 Redis 명령 실패는 같은 원인
+  - source_matchers: [alertname="SettlementSchedulerSkippedByRedis"]
+    target_matchers: [alertname="RedisCommandFailures", operation="lock.acquire"]
+
+receivers:
+  - name: slack
+    slack_configs:
+      - api_url_file: /tmp/slack-webhook-url
+        send_resolved: true
+        color: '{{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}'
+        title: '{{ if eq .Status "resolved" }}[해결]{{ else }}[{{ .CommonLabels.severity }}]{{ end }} {{ .CommonLabels.alertname }}'
+        title_link: '{{ .ExternalURL }}'
+        text: |-
+          {{ range .Alerts }}{{ if eq .Status "resolved" }}(해결) {{ end }}{{ .Annotations.summary }}
+          {{ if eq .Status "firing" }}{{ .Annotations.description }}
+          {{ end }}{{ end }}

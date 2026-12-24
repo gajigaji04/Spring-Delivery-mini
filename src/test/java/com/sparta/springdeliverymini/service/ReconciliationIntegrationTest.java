@@ -1,5 +1,6 @@
 package com.sparta.springdeliverymini.service;
 
+import java.time.Duration;
 import com.sparta.springdeliverymini.TestAddresses;
 import com.sparta.springdeliverymini.TestcontainersConfiguration;
 import com.sparta.springdeliverymini.dto.PageQuery;
@@ -25,6 +26,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -38,6 +40,7 @@ class ReconciliationIntegrationTest {
     private static final long TOTAL = 36000;
     private static final String CUSTOMER = "customer1";
 
+    @Autowired private PgCancelDispatcher pgCancelDispatcher;
     @Autowired private FakeTossPaymentsClient fakeToss;
     @Autowired private ReconciliationService reconciliationService;
     @Autowired private AdminReconciliationService adminReconciliationService;
@@ -74,8 +77,14 @@ class ReconciliationIntegrationTest {
         before = reconcile();
     }
 
+    // 커밋 직후 취소는 전용 스레드에서 함(PgCancelDispatcher) → 결과를 확인하기 전에 끝나기를 기다림
+    private void awaitPgCancel() {
+        await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
+    }
+
     @AfterEach
     void tearDown() {
+        awaitPgCancel();
         mismatchRepository.deleteAllInBatch();
         runRepository.deleteAllInBatch();
         pgCancelRequestRepository.deleteAllInBatch();
@@ -94,6 +103,7 @@ class ReconciliationIntegrationTest {
         TossConfirmRequest canceled = authorize();
         tossPaymentService.confirm(canceled, CUSTOMER, null, null);
         orderService.cancelOrder(canceled.orderId(), CUSTOMER);
+        awaitPgCancel();
 
         ReconciliationRun run = reconcile();
 
@@ -190,6 +200,7 @@ class ReconciliationIntegrationTest {
         assertThatThrownBy(() -> adminPaymentAttemptService.recheck(firstId, "admin1"))
                 .isInstanceOf(InvalidPaymentStatusException.class);
         paymentRecoveryProcessor.processDue();
+        awaitPgCancel();
         assertThat(paymentAttemptRepository.findByPaymentKey(first.paymentKey()).orElseThrow().getStatus())
                 .isEqualTo(PaymentAttemptStatus.RECORDED);
 

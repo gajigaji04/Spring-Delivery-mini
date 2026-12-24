@@ -13,11 +13,12 @@ import com.sparta.springdeliverymini.pg.TossPayment;
 import com.sparta.springdeliverymini.pg.TossPaymentsClient;
 import com.sparta.springdeliverymini.pg.TossUnknownResultException;
 import com.sparta.springdeliverymini.service.PaymentIdempotencyService.PaymentResult;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Optional;
 
 // 토스페이먼츠 결제 승인 순서 조립 (테스트 모드, docs/api.md 토스페이먼츠 결제 장)
@@ -37,13 +38,33 @@ import java.util.Optional;
 // - 고객이 재시도하지 않고 떠나거나 서버가 죽어도 payment_attempts에 남은 시도를 PaymentRecoveryProcessor가 확인해 결론을 냄
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class TossPaymentService {
+
+    // 고객이 받은 승인 결과 (메트릭 payment.confirm{result}) — 토스 호출 자체의 성공률은 pg.requests
+    //   approved·replayed: 결제됨(replayed는 이미 기록된 결과) / rejected: 토스가 거절
+    //   refused: 금액 불일치·취소된 주문 등 이 서비스가 거절 / unknown: 결과를 몰라 재시도 안내
+    //   blocked: 키 오류·미설정으로 결제하지 못함 (청구 없음)
+    //   error: 그 밖의 오류 — 승인된 뒤 기록하지 못했을 수 있어 바로 알림
+    static final String METRIC = "payment.confirm";
 
     private final PaymentService paymentService;
     private final TossPaymentsClient tossPaymentsClient;
     private final PgCancelService pgCancelService;
     private final PaymentAttemptService paymentAttemptService;
+    private final MeterRegistry meterRegistry;
+
+    public TossPaymentService(PaymentService paymentService, TossPaymentsClient tossPaymentsClient,
+                              PgCancelService pgCancelService, PaymentAttemptService paymentAttemptService,
+                              MeterRegistry meterRegistry) {
+        this.paymentService = paymentService;
+        this.tossPaymentsClient = tossPaymentsClient;
+        this.pgCancelService = pgCancelService;
+        this.paymentAttemptService = paymentAttemptService;
+        this.meterRegistry = meterRegistry;
+        for (String result : List.of("approved", "replayed", "rejected", "refused", "blocked", "unknown", "error")) {
+            meterRegistry.counter(METRIC, "result", result); // 처음부터 0으로 노출
+        }
+    }
 
     public TossConfigResponse config() {
         return new TossConfigResponse(tossPaymentsClient.enabled(),
@@ -59,6 +80,37 @@ public class TossPaymentService {
     // idempotencyKey·fingerprint: Idempotency-Key 헤더가 있을 때 PaymentIdempotencyService가 넘김 (결제와 같은 트랜잭션에 기록)
     public PaymentResult confirm(TossConfirmRequest request, String username, String idempotencyKey,
                                  String fingerprint) {
+        String result = "error";
+        try {
+            PaymentResult payment = confirmPayment(request, username, idempotencyKey, fingerprint);
+            result = payment.replayed() ? "replayed" : "approved";
+            return payment;
+        } catch (ApiException e) {
+            result = resultOf(e);
+            throw e;
+        } catch (InvalidOrderStatusException e) {
+            result = "refused";
+            throw e;
+        } finally {
+            meterRegistry.counter(METRIC, "result", result).increment();
+        }
+    }
+
+    private static String resultOf(ApiException e) {
+        if (e.getCode() == ErrorCode.PG_RESULT_UNKNOWN) {
+            return "unknown";
+        }
+        if (e.getCode() == ErrorCode.PG_PAYMENT_REJECTED) {
+            return "rejected";
+        }
+        if (e.getCode() == ErrorCode.PG_NOT_CONFIGURED) {
+            return "blocked";
+        }
+        return e.getStatus().is5xxServerError() ? "error" : "refused";
+    }
+
+    private PaymentResult confirmPayment(TossConfirmRequest request, String username, String idempotencyKey,
+                                         String fingerprint) {
         requireEnabled();
 
         // 1. 같은 결제 키가 이미 기록됨 → 처음 결과를 돌려줌 (새로 고침·응답 유실 후 재전송)
