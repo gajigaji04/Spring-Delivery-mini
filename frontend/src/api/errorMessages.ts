@@ -1,9 +1,8 @@
 import { ApiError } from './client';
 
 /**
- * 오류 코드(ApiErrorResponse.code)별 사용자 안내 (#77).
- * 서버 message는 개발자용 설명에 가깝고 바뀔 수 있어, 화면 문구는 code로 정함 (docs/api.md "오류 코드").
- * 매핑이 없는 code·code 없는 오류는 상태 코드별 기본 문구 → 그것도 없으면 서버 message.
+ * 서버 문구는 개발자용이고 바뀔 수 있어 화면 문구는 code로 정한다.
+ * code가 없거나 여기 없으면 상태 코드별 문구, 그것도 없으면 서버 문구를 쓴다
  */
 const CODE_MESSAGES: Record<string, string> = {
   // 주소·주문 입력
@@ -34,7 +33,7 @@ const CODE_MESSAGES: Record<string, string> = {
   PAYMENT_NOT_REFUNDABLE: '배달 완료 전 결제는 환불 대신 주문 취소를 이용해 주세요.',
   INVALID_PAYMENT_STATUS: '결제 상태가 바뀌었습니다. 화면을 새로 고쳐 확인해 주세요.',
 
-  // 토스페이먼츠 (V20)
+  // 토스페이먼츠
   PAYMENT_AMOUNT_MISMATCH: '결제 금액이 주문 금액과 달라 결제하지 않았습니다. 주문에서 다시 결제해 주세요.',
   INVALID_PG_ORDER_ID: '결제 정보가 이 주문과 맞지 않습니다. 주문에서 다시 결제해 주세요.',
   PG_PAYMENT_REJECTED: '결제가 승인되지 않았습니다. 카드 정보를 확인하고 다시 결제해 주세요.',
@@ -42,19 +41,19 @@ const CODE_MESSAGES: Record<string, string> = {
   INVALID_REFUND_AMOUNT: '환불 금액이 남은 결제 금액보다 큽니다.',
   PG_RESULT_UNKNOWN: '결제 결과를 확인하고 있습니다. 결제창을 다시 열지 말고 잠시 후 다시 확인해 주세요.',
 
-  // 비밀번호·이메일 (V23)
+  // 비밀번호와 이메일
   INVALID_CURRENT_PASSWORD: '현재 비밀번호가 올바르지 않습니다.',
   PASSWORD_RESET_TOKEN_INVALID: '링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 요청해 주세요.',
   EMAIL_ALREADY_USED: '이미 다른 계정에서 사용 중인 이메일입니다.',
   DEMO_ACCOUNT_PROTECTED: '공개 데모 계정에서는 쓸 수 없는 기능이에요. (비밀번호·이메일 변경, 소셜 연결, 사장님 전환 신청)',
   PASSWORD_RESET_UNAVAILABLE: '지금은 비밀번호 찾기를 사용할 수 없습니다. 관리자에게 문의해 주세요.',
 
-  // 이메일 인증 (V24)
+  // 이메일 인증
   EMAIL_VERIFICATION_TOKEN_INVALID: '인증 링크가 만료되었거나 이미 사용되었습니다. 내 정보에서 인증 메일을 다시 요청해 주세요.',
   EMAIL_VERIFICATION_TOO_FREQUENT: '인증 메일을 방금 보냈어요. 1분 뒤 다시 요청해 주세요.',
   EMAIL_VERIFICATION_UNAVAILABLE: '지금은 이메일을 등록·변경할 수 없습니다. 관리자에게 문의해 주세요.',
 
-  // 소셜 로그인 (V22) — API 오류 code와 /oauth/callback?error= 값이 같음
+  // 소셜 로그인. /oauth/callback?error=에도 같은 값이 온다
   SOCIAL_PROVIDER_NOT_SUPPORTED: '지금은 이 소셜 로그인을 사용할 수 없습니다.',
   SOCIAL_LINK_FORBIDDEN: '관리자 계정은 소셜 계정을 연결할 수 없습니다.',
   SOCIAL_ACCOUNT_ALREADY_LINKED: '이 소셜 계정은 이미 다른 회원이 사용 중입니다. 그 계정으로 로그인해 주세요.',
@@ -75,7 +74,7 @@ const STATUS_MESSAGES: Record<number, string> = {
   503: '잠시 후 다시 시도해 주세요. (요청은 반영되지 않았습니다)',
 };
 
-/** 화면에 보여 줄 문구 (문의 코드는 붙이지 않음) */
+/** 문의 코드는 붙이지 않는다 */
 export function userMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return '네트워크 오류가 발생했습니다. 연결을 확인한 뒤 다시 시도해 주세요.';
   if (error.code && CODE_MESSAGES[error.code]) return CODE_MESSAGES[error.code];
@@ -83,10 +82,7 @@ export function userMessage(error: unknown): string {
   return STATUS_MESSAGES[error.status] ?? error.message;
 }
 
-/**
- * 주문 상태가 이미 바뀐 오류 — 다시 눌러도 같은 결과라 화면을 최신 상태로 다시 불러와야 함.
- * 결제라면 저장해 둔 Idempotency-Key도 버림 (이 주문으로 다시 결제할 일이 없음).
- */
+/** 주문 상태가 이미 바뀌어 다시 눌러도 같은 오류가 난다. 화면을 다시 불러오고 결제 키도 버려야 한다 */
 export function isStaleOrderState(error: unknown): boolean {
   return (
     error instanceof ApiError &&

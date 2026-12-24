@@ -1,10 +1,9 @@
 import type { TossCheckout } from '../api/types';
 
 /**
- * 토스페이먼츠 결제창 SDK v2 (V20, 테스트 모드) — https://docs.tosspayments.com/sdk/v2/js
- * 결제 버튼을 누를 때 처음 한 번만 불러옴 (모든 화면의 첫 로딩에 외부 스크립트를 넣지 않도록, 우편번호 스크립트와 같은 방식).
- * 결제창은 리다이렉트 방식: 성공·실패 시 successUrl·failUrl로 이동하고 이 페이지의 상태는 사라짐
- * → 승인에 필요한 값은 모두 URL 쿼리로 돌아옴 (paymentKey·orderId·amount / code·message·orderId).
+ * 토스페이먼츠 결제창 SDK v2. https://docs.tosspayments.com/sdk/v2/js
+ * 첫 로딩이 느려지지 않도록 결제 버튼을 누를 때 한 번만 불러온다.
+ * 결제창으로 이동하면 이 페이지의 상태가 사라지므로 승인에 필요한 값은 URL로 돌려받는다
  */
 const SCRIPT_URL = 'https://js.tosspayments.com/v2/standard';
 const LOAD_TIMEOUT_MS = 10_000;
@@ -60,10 +59,7 @@ export function loadTossPayments(): Promise<TossPaymentsFactory> {
   return loading;
 }
 
-/**
- * 돌아올 주소 — 이 서비스의 주문 id는 `order`로 붙임.
- * 토스가 `orderId`(토스 주문번호)를 따로 붙이므로 이름이 겹치지 않게 함.
- */
+/** 토스가 붙이는 orderId와 겹치지 않도록 우리 주문 id는 order로 넣는다 */
 export function tossReturnUrls(origin: string, orderId: number): { successUrl: string; failUrl: string } {
   return {
     successUrl: `${origin}/payments/toss/success?order=${orderId}`,
@@ -71,10 +67,7 @@ export function tossReturnUrls(origin: string, orderId: number): { successUrl: s
   };
 }
 
-/**
- * 가짜 결제창 주소 (서버 toss.payments.mode=fake, V21) — 토스 SDK를 불러오지 않고 이 앱의 /payments/fake-toss 화면으로 이동.
- * 실제 결제창처럼 결제 값은 쿼리로 넘기고, 결과는 같은 successUrl·failUrl로 돌아감 → 성공·실패 화면과 서버 승인은 실제와 같음
- */
+/** SDK를 불러오지 않고 이 앱의 가짜 결제창으로 간다. 결과는 실제와 같은 주소로 돌아온다 */
 export function fakeTossCheckoutPath(checkout: TossCheckout, orderId: number): string {
   const q = new URLSearchParams({
     order: String(orderId),
@@ -85,7 +78,7 @@ export function fakeTossCheckoutPath(checkout: TossCheckout, orderId: number): s
   return `/payments/fake-toss?${q.toString()}`;
 }
 
-/** 결제창이 돌아갈 때 붙이는 쿼리 — 토스와 같은 이름(paymentKey·orderId·amount / code·message·orderId) */
+/** 토스가 붙이는 이름과 같아야 한다 */
 export function withTossSuccessParams(successUrl: string, paymentKey: string, tossOrderId: string, amount: number): string {
   const q = new URLSearchParams({ paymentKey, orderId: tossOrderId, amount: String(amount) });
   return `${successUrl}&${q.toString()}`;
@@ -96,7 +89,7 @@ export function withTossFailParams(failUrl: string, code: string, message: strin
   return `${failUrl}&${q.toString()}`;
 }
 
-/** 카드 결제창 열기 — 성공하면 페이지가 이동하므로 이 Promise는 보통 끝나지 않음 */
+/** 성공하면 페이지가 이동하므로 이 Promise는 보통 끝나지 않는다 */
 export async function openTossCardPayment(checkout: TossCheckout, orderId: number): Promise<void> {
   const TossPayments = await loadTossPayments();
   const payment = TossPayments(checkout.clientKey).payment({ customerKey: checkout.customerKey });

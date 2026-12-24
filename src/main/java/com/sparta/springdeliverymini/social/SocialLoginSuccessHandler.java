@@ -19,13 +19,9 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
-// 공급자 인증이 끝난 뒤(코드 교환·사용자 정보 조회 성공) — 우리 회원으로 로그인하거나 기존 회원에 연결 (V22)
-//
-// - 로그인: SocialAccountService.login → 기존 로그인과 같은 Refresh Token 계열 발급 → 같은 HttpOnly 쿠키 → 프론트 ?result=login
-//   Access Token은 URL·본문으로 주지 않음 (프론트가 POST /api/users/refresh로 받음 = 새로고침 후 복구와 같은 경로)
-// - 연결: 시작 기록에 회원 id가 있을 때만 (SocialAuthorizationRequestResolver), 쿠키는 건드리지 않음 → ?result=linked
-// - 업무 오류(이미 연결됨 등)는 예외로 끝내지 않고 ?error=code로 프론트에 알림
-// Spring Security 인증 결과는 어디에도 저장하지 않음 (STATELESS — 이후 요청은 우리 JWT로 인증)
+// 공급자 인증이 끝나면 우리 회원으로 로그인시키거나 기존 회원에 연결한다.
+// Access Token은 URL에 남지 않도록 주지 않고, 프론트가 쿠키로 재발급받는다.
+// 이미 연결된 계정 같은 오류는 ?error=code로 프론트에 알린다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -67,7 +63,7 @@ public class SocialLoginSuccessHandler implements AuthenticationSuccessHandler {
         }
     }
 
-    // 콜백 처리 중 저장소가 꺼내 둔 시작 기록의 연결 요청 값 (일반 로그인이면 null)
+    // 일반 로그인이면 null
     private static String linkIntentOf(HttpServletRequest request) {
         Object removed = request.getAttribute(CookieAuthorizationRequestRepository.REMOVED_REQUEST_ATTRIBUTE);
         if (removed instanceof OAuth2AuthorizationRequest authorizationRequest) {

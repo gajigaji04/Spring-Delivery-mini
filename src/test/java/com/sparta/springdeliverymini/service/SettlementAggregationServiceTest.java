@@ -31,7 +31,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
-// SettlementAggregationService의 집계·중복 방지·오류 격리·환불/이월 반영 흐름 검증 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class SettlementAggregationServiceTest {
 
@@ -45,7 +44,7 @@ class SettlementAggregationServiceTest {
     @Mock private SettlementAggregationFailureRepository settlementAggregationFailureRepository;
     @Mock private PlatformTransactionManager transactionManager;
 
-    // 11/6 01:10 → 11/5까지 집계 가능
+    // 11/5까지 집계할 수 있는 시각
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 6, 1, 10);
     private static final LocalDate NOV_5 = LocalDate.of(2026, 11, 5);
     private static final LocalDateTime START = LocalDateTime.of(2026, 11, 5, 0, 0);
@@ -69,7 +68,7 @@ class SettlementAggregationServiceTest {
         return new Payment(null, amount, new BigDecimal("0.0500"), PaymentMethod.CARD, LocalDateTime.of(2026, 11, 5, 12, 0));
     }
 
-    // 매장(store)의 배달완료 주문 결제 → refundedAt에 환불
+    // 이 매장의 배달완료 결제를 refundedAt에 환불한다
     private PaymentRefund refundedPayment(long amount, LocalDateTime refundedAt) {
         Order order = new Order(new User("customer1", "pw", Role.CUSTOMER), store, TestAddresses.seoul(), OrderStatus.DELIVERY_COMPLETED);
         ReflectionTestUtils.setField(order, "deliveredAt", LocalDateTime.of(2026, 11, 1, 12, 0));
@@ -228,14 +227,14 @@ class SettlementAggregationServiceTest {
 
         assertThat(result).isEqualTo(new DailyResult(NOV_5, 0, 1, 0));
         verify(settlementRepository, never()).saveAndFlush(any());
-        verify(settlementRepository, never()).findUnsettledCarryovers(anyLong(), any()); // 이월분만으로는 만들지 않음
+        verify(settlementRepository, never()).findUnsettledCarryovers(anyLong(), any()); // 이월만 있으면 정산을 만들지 않는다
     }
 
     @Test
     void 동시에_먼저_집계된_경우_UNIQUE_위반은_중복으로_보고_건너뛴다() {
         given(paymentRepository.findSettlementStoreIds(START, END)).willReturn(List.of(10L));
         givenStore(10L);
-        // 집계 전 확인: 아직 없음 → 저장 시 UNIQUE 위반 → 다시 확인: 다른 실행이 저장해 둠
+        // 확인할 때는 없었지만 저장하기 전에 다른 실행이 먼저 만들었다
         given(settlementRepository.existsByStoreIdAndSettlementDate(10L, NOV_5)).willReturn(false, true);
         given(paymentRepository.findSettlementTargets(10L, START, END)).willReturn(List.of(payment(10000)));
         given(settlementRepository.saveAndFlush(any())).willThrow(new DataIntegrityViolationException("uk_settlements_store_date"));
@@ -262,7 +261,7 @@ class SettlementAggregationServiceTest {
     void 환불_연결_기록이_UNIQUE_위반이면_정산까지_롤백하고_실패로_기록한다() {
         given(paymentRefundRepository.findUnsettledRefundStoreIds(END)).willReturn(List.of(10L));
         givenStore(10L);
-        // 롤백되므로 다시 확인해도 정산은 없음 → 중복이 아니라 실패
+        // 다시 확인해도 정산이 없으면 중복이 아니라 실패다
         given(settlementRepository.existsByStoreIdAndSettlementDate(10L, NOV_5)).willReturn(false, false);
         given(paymentRefundRepository.findUnsettledRefunds(10L, END))
                 .willReturn(List.of(refundedPayment(10000, LocalDateTime.of(2026, 11, 5, 9, 0))));
@@ -309,7 +308,7 @@ class SettlementAggregationServiceTest {
         verifyNoInteractions(settlementRepository, storeRepository);
     }
 
-    // ---- 감사 이력·실패 기록·재집계 (#39) ----
+    // 감사 이력, 실패 기록, 재집계
 
     private final User admin = new User("admin", "pw", Role.ADMIN);
 
@@ -394,7 +393,7 @@ class SettlementAggregationServiceTest {
     @Test
     void DB_제약_위반_실패는_제약_이름만_기록한다() {
         givenSales(10L);
-        // DB 오류 메시지에는 입력값이 들어 있을 수 있으므로 저장하지 않음
+        // DB 오류 메시지에는 입력값이 들어 있을 수 있어 저장하지 않는다
         given(settlementRepository.saveAndFlush(any())).willThrow(new DataIntegrityViolationException(
                 "Detail: Key (store_id)=(10)", new org.hibernate.exception.ConstraintViolationException(
                 "violation", new java.sql.SQLException("x"), "settlements_net_amount_check")));
@@ -428,7 +427,7 @@ class SettlementAggregationServiceTest {
     void 실패한_사이_다른_실행이_정산을_만들었으면_실패로_남기지_않는다() {
         given(paymentRepository.findSettlementStoreIds(START, END)).willReturn(List.of(10L));
         givenStore(10L);
-        // 집계 트랜잭션에서는 없었지만, 실패 기록 트랜잭션(매장 잠금 후)에서는 이미 있음
+        // 집계할 때는 없었지만 실패를 기록할 때는 이미 있다
         given(settlementRepository.existsByStoreIdAndSettlementDate(10L, NOV_5)).willReturn(false, true);
         given(paymentRepository.findSettlementTargets(10L, START, END)).willThrow(new IllegalStateException("DB 오류"));
 

@@ -47,11 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 비밀번호 찾기·변경, 이메일 등록 (V23)·이메일 인증 (V24)을 실제 PostgreSQL + 보안 필터까지 통과시켜 검증
-// - 재설정: 가입 여부와 관계없이 202, 메일 링크(#token=)로 1회만 재설정, 재설정하면 모든 로그인 폐기
-// - 변경: 현재 비밀번호 확인, 지금 기기 외 로그인 폐기, 소셜 전용 회원은 첫 설정
-// - 이메일 인증: 인증 링크를 열어야 주소 확정, 링크는 만료·1회, 미인증 주소로는 비밀번호 찾기 메일을 보내지 않음
-// 메일은 가짜 발송기로 받음 (발송은 커밋 뒤 전용 스레드라 도착을 기다림)
+// 메일은 가짜 발송기로 받는다. 발송은 커밋한 뒤 다른 스레드에서 하므로 도착을 기다린다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class,
@@ -102,23 +98,23 @@ class PasswordIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: password_reset_tokens·email_verification_tokens·refresh_tokens → users
+        // 참조하는 쪽부터 지운다
         passwordResetTokenRepository.deleteAllInBatch();
         emailVerificationTokenRepository.deleteAllInBatch();
         refreshTokenRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
-    // 가입 + 인증 메일 링크까지 열어 이메일을 확정 (V24) — 비밀번호 찾기 시나리오의 출발점. 인증 메일은 지움
+    // 가입하고 인증 링크까지 열어 이메일을 확정한다. 받은 인증 메일은 지운다
     private void signup(String username, String password, String email) throws Exception {
         signupWithoutVerification(username, password, email);
         assertThat(confirmVerification(awaitLinkToken(VERIFY_LINK)).getResponse().getStatus()).isEqualTo(204);
         mail.sent.clear();
     }
 
-    // 발송은 커밋 뒤 전용 스레드 — 그 링크가 담긴 메일이 올 때까지 기다린 뒤 가장 최근 것의 토큰
+    // 그 링크가 담긴 메일이 올 때까지 기다려 가장 최근 토큰을 꺼낸다
     private String awaitLinkToken(String link) {
         await().atMost(Duration.ofSeconds(5))
                 .until(() -> mail.sent.stream().anyMatch(m -> m.text().contains(link)));
@@ -189,14 +185,14 @@ class PasswordIntegrationTest {
         return "Bearer " + jwtProvider.createToken(username, Role.CUSTOMER);
     }
 
-    // ===== 비밀번호 찾기 =====
+    // 비밀번호 찾기
 
     @Test
     void 메일_링크로_비밀번호를_재설정하면_새_비밀번호로만_로그인되고_기존_로그인은_모두_끊긴다() throws Exception {
         signup("customer1", "password123", "Customer1@Example.com");
         String loggedIn = refreshCookie("customer1", "password123");
 
-        // 대소문자가 달라도 같은 주소 (저장·조회 모두 소문자)
+        // 대소문자가 달라도 같은 주소로 본다
         assertThat(requestReset("customer1@example.COM").getResponse().getStatus()).isEqualTo(202);
         String token = awaitResetToken();
         assertThat(mail.sent.getLast().to()).isEqualTo("customer1@example.com");
@@ -229,7 +225,7 @@ class PasswordIntegrationTest {
 
         assertThat(requestReset("nobody@example.com").getResponse().getStatus()).isEqualTo(202);
 
-        // 발송은 비동기 — 가입된 주소로 한 통 보낸 뒤 그 한 통만 있는지 확인 (없는 주소 메일이 늦게 도착하지 않았음)
+        // 뒤에 보낸 한 통만 있으면 없는 주소로는 보내지 않은 것이다
         requestReset("customer1@example.com");
         awaitResetToken();
         assertThat(mail.sent).hasSize(1);
@@ -270,7 +266,7 @@ class PasswordIntegrationTest {
         assertThat(login("customer1", "password123").getResponse().getStatus()).isEqualTo(200);
     }
 
-    // ===== 비밀번호 변경 =====
+    // 비밀번호 변경
 
     @Test
     void 비밀번호를_바꾸면_지금_기기의_로그인은_유지되고_다른_기기의_로그인은_끊긴다() throws Exception {
@@ -319,7 +315,7 @@ class PasswordIntegrationTest {
         assertThat(login("kakao_1234", "newpassword456").getResponse().getStatus()).isEqualTo(200);
     }
 
-    // ===== 이메일 =====
+    // 이메일
 
     @Test
     void 다른_회원이_쓰는_이메일은_가입과_변경_모두_409다() throws Exception {
@@ -339,7 +335,7 @@ class PasswordIntegrationTest {
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_USED"));
     }
 
-    // V24: 등록 요청만으로는 주소가 바뀌지 않고, 인증 링크를 연 뒤 내 정보에 보이고 비밀번호 찾기에 쓰임
+    // 인증 링크를 열어야 주소가 바뀌고 비밀번호 찾기에 쓸 수 있다
     @Test
     void 이메일을_등록하고_인증하면_내_정보에_보이고_그_주소로_비밀번호를_찾을_수_있다() throws Exception {
         userRepository.save(new User("customer1", passwordEncoder.encode("password123"), Role.CUSTOMER));
@@ -365,7 +361,7 @@ class PasswordIntegrationTest {
         assertThat(awaitLinkToken(RESET_LINK)).hasSize(43);
     }
 
-    // ===== 이메일 인증 (V24) =====
+    // 이메일 인증
 
     @Test
     void 가입할_때_입력한_이메일은_인증하기_전에는_비밀번호_찾기_메일을_받지_못한다() throws Exception {
@@ -380,7 +376,7 @@ class PasswordIntegrationTest {
                 .andExpect(jsonPath("$.email").isEmpty())
                 .andExpect(jsonPath("$.pendingEmail").value("customer1@example.com"));
 
-        // 미인증 — 없는 주소와 같은 202, 재설정 링크는 만들지 않음
+        // 미인증 주소도 응답은 같고 재설정 링크만 만들지 않는다
         assertThat(requestReset("customer1@example.com").getResponse().getStatus()).isEqualTo(202);
         assertThat(passwordResetTokenRepository.count()).isZero();
 
@@ -412,7 +408,7 @@ class PasswordIntegrationTest {
     void 이메일을_바꿔도_새_주소를_인증하기_전에는_기존_주소가_유지되고_인증하면_이전_재설정_링크는_무효가_된다()
             throws Exception {
         signup("customer1", "password123", "old@example.com");
-        clock.set(NOW.plusMinutes(2)); // 가입 때 보낸 인증 메일도 재요청 간격에 들어감
+        clock.set(NOW.plusMinutes(2)); // 가입할 때 보낸 메일도 재요청 간격에 들어간다
 
         assertThat(changeEmail("customer1", "new@example.com").getResponse().getStatus()).isEqualTo(200);
         String verify = awaitLinkToken(VERIFY_LINK);
@@ -426,7 +422,7 @@ class PasswordIntegrationTest {
 
         assertThat(confirmVerification(verify).getResponse().getStatus()).isEqualTo(204);
         assertThat(userRepository.findByUsername("customer1").orElseThrow().getEmail()).isEqualTo("new@example.com");
-        // 이전 주소로 보낸 재설정 링크는 더 쓸 수 없음
+        // 이전 주소로 보낸 재설정 링크는 쓸 수 없다
         assertThat(confirmReset(oldReset, "newpassword456").getResponse().getStatus()).isEqualTo(400);
     }
 

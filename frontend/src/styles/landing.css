@@ -1,5 +1,4 @@
-/* 공식 랜딩 (`/`) — LandingPage에서만 import → 랜딩 청크와 함께 받음 (앱 화면 첫 로딩에 포함되지 않음)
-   색·글꼴·간격은 tokens.css, 버튼·칩·로고는 base.css 클래스 재사용. 애니메이션은 CSS 전환 + landing/motion.ts */
+/* LandingPage에서만 불러와 앱 화면의 첫 로딩에 들어가지 않는다 */
 
 .landing {
   min-height: 100vh;
@@ -17,7 +16,7 @@
   margin: 0;
 }
 
-/* 키보드 포커스 — 랜딩 전체에서 분명하게 */
+/* 키보드 포커스 */
 .landing :focus-visible {
   outline: 3px solid var(--tomato-600);
   outline-offset: 3px;
@@ -50,7 +49,7 @@
   top: 12px;
 }
 
-/* 버튼 공통 상호작용 — 살짝 떠오르고 누르면 눌림 */
+/* 버튼 공통 효과 */
 .lbtn {
   gap: 8px;
   transition:
@@ -712,7 +711,7 @@
   transform: none;
 }
 
-/* ---------------- 서비스 소개: 기존 → 개선 비교 ---------------- */
+/* 서비스 소개 */
 .lproblems {
   list-style: none;
   margin: 0;
@@ -1227,7 +1226,7 @@
   background: var(--bar-idle);
 }
 
-/* 새 주문 강조 — 화면에 들어온 뒤 한 번 깜빡임 */
+/* 화면에 들어오면 한 번 깜빡인다 */
 .reveal.is-in .mo__new .mticket {
   animation: lflash 1.6s var(--ease) 600ms 1;
 }
@@ -1393,7 +1392,7 @@
   position: relative;
 }
 
-/* 단계 사이 선 — 화면에 들어오면 왼쪽부터 채워짐 */
+/* 화면에 들어오면 왼쪽부터 채워진다 */
 .lflow__track::before,
 .lflow__track::after {
   content: '';

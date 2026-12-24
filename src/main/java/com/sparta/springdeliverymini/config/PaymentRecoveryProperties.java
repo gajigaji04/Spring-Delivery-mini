@@ -4,16 +4,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
 
-// application.yml의 toss.payments.recovery.* — 결과를 모르는 승인 자동 복구 (service.PaymentRecoveryProcessor, V32)
+// toss.payments.recovery.*
 //
-// - enabled: 이 인스턴스에서 주기 작업을 돌릴지 (false여도 승인 시도 기록은 남음)
-// - initial-delay: 승인을 요청한 뒤 첫 확인까지. 정상 승인 요청의 상한(연결+승인+연결+조회)보다 길어야
-//   아직 진행 중인 요청을 복구 작업이 건드리지 않음
-// - 확인 간격 = min(initial-backoff × 2^(확인 횟수-1), max-backoff), max-checks번 확인해도 모르면 NEEDS_REVIEW
-//   승인되지 않은 토스 결제는 유효 시간(문서상 인증 후 10분, 길게는 30분)이 지나야 EXPIRED가 되므로 전체 확인 기간이 그보다 길어야 함
-// - record-within: 승인 요청 뒤 이 시간 안에 복구된 결제만 기록. 더 늦으면 고객이 이미 떠난 주문이라
-//   뒤늦게 매장에 주문을 넣지 않고 돈을 돌려줌
-// - lease: 작업자가 가져간 행을 다른 작업자가 가져가지 못하는 시간
+// initial-delay: 첫 확인까지의 시간. 진행 중인 승인을 건드리지 않도록 정상 승인의 최대 시간보다 길어야 한다.
+// max-checks: 이만큼 확인해도 모르면 NEEDS_REVIEW. 토스 결제는 최대 30분 뒤 만료되므로 전체 확인 기간이 그보다 길어야 한다.
+// record-within: 이보다 늦게 확인된 승인은 주문으로 넣지 않고 돌려준다.
+// lease: 가져간 행을 다른 작업자가 가져가지 못하는 시간
 @ConfigurationProperties(prefix = "toss.payments.recovery")
 public record PaymentRecoveryProperties(boolean enabled, Duration fixedDelay, int batchSize, Duration initialDelay,
                                         int maxChecks, Duration initialBackoff, Duration maxBackoff,
@@ -31,7 +27,7 @@ public record PaymentRecoveryProperties(boolean enabled, Duration fixedDelay, in
         }
     }
 
-    // 토스 호출 상한과 맞는지 — 어긋나면 진행 중인 승인을 건드리거나 두 작업자가 같은 행을 확인하게 됨
+    // 어긋나면 진행 중인 승인을 건드리거나 두 작업자가 같은 행을 확인하게 된다
     public void validateAgainst(TossPaymentsProperties toss) {
         Duration query = toss.connectTimeout().plus(toss.queryTimeout());
         Duration confirm = toss.connectTimeout().plus(toss.confirmTimeout()).plus(query);

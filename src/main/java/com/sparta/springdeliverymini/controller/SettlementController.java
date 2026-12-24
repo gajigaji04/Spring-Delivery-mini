@@ -18,14 +18,12 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/settlements")
-@RequiredArgsConstructor // final 필드를 받는 생성자 자동 생성 (생성자 주입)
+@RequiredArgsConstructor
 public class SettlementController {
 
     private final OwnerSettlementService ownerSettlementService;
 
-    // 내 정산 내역 — OWNER만 가능(SecurityConfig), 본인 매장의 정산만 Service에서 조회
-    // 조건은 모두 선택: ?storeId=&status=&from=&to= (from·to는 yyyy-MM-dd, 둘 다 포함)
-    // 페이지 단위 (?page=0&size=20, size 최대 100), 본문은 배열 그대로이고 페이지 정보는 응답 헤더 (#40과 같은 방식)
+    // 조건은 모두 선택이고 from과 to를 모두 포함한다. 본문은 배열이고 페이지 정보는 응답 헤더로 준다
     @GetMapping
     public ResponseEntity<List<MySettlementResponse>> getMySettlements(
             @RequestParam(required = false) Long storeId,

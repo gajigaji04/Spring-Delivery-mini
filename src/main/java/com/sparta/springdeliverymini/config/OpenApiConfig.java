@@ -23,8 +23,8 @@ public class OpenApiConfig {
                         .title("Spring Delivery Mini API")
                         .description("배달 주문·결제·정산 API. 에러 응답 형식과 상세 정책은 docs/api.md 참고")
                         .version("v1"))
-                // Swagger UI의 Authorize 버튼에 로그인 응답의 accessToken을 넣으면 모든 요청에 Bearer 헤더가 붙음
-                // 회원가입·로그인 등 공개 API에도 표시되지만, 토큰이 없어도 그대로 호출됨
+                // Swagger UI의 Authorize 버튼에 로그인 응답의 accessToken을 넣으면 모든 요청에 Bearer 헤더가 붙는다
+                // 회원가입·로그인 등 공개 API에도 표시되지만, 토큰이 없어도 호출된다
                 .components(new Components().addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")

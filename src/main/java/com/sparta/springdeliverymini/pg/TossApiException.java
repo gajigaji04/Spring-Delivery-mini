@@ -1,8 +1,6 @@
 package com.sparta.springdeliverymini.pg;
 
-// 토스가 요청을 처리하고 명확히 거절한 경우 (4xx + {code, message}) — 결과가 확정됨
-// 예: REJECT_CARD_COMPANY(카드사 거절), NOT_FOUND_PAYMENT_SESSION(결제 시간 만료), ALREADY_PROCESSED_PAYMENT(이미 승인됨)
-// message는 토스가 사용자에게 보여 주라고 주는 문구 — 시크릿 키 등 비밀 값은 들어 있지 않음
+// 토스가 요청을 명확히 거절한 경우 (4xx). tossMessage는 고객에게 보여 줘도 되는 문구다.
 public class TossApiException extends RuntimeException {
 
     public static final String ALREADY_PROCESSED_PAYMENT = "ALREADY_PROCESSED_PAYMENT";
@@ -17,6 +15,12 @@ public class TossApiException extends RuntimeException {
         this.httpStatus = httpStatus;
         this.code = code;
         this.tossMessage = tossMessage;
+    }
+
+    // 키 오류(0은 키 미설정)나 호출 한도 초과. 이 결제가 거절된 것이 아니라 요청 자체가 막힌 것이다.
+    // 카드사 거절도 403으로 오므로 403은 넣지 않는다
+    public boolean isBlocked() {
+        return httpStatus == 0 || httpStatus == 401 || httpStatus == 429;
     }
 
     public int httpStatus() {

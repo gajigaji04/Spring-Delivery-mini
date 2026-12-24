@@ -8,7 +8,7 @@ import { useAuth } from './AuthContext';
 
 const ROLE_TITLE: Record<Role, string> = { CUSTOMER: '고객', OWNER: '사장님', ADMIN: '관리자' };
 
-/** 화면 접근 제어는 편의용 — 최종 권한 판단은 서버(403)가 한다 */
+/** 화면 이동 편의를 위한 것이고 최종 권한은 서버가 판단한다 */
 export function RequireRole({ roles, children }: { roles?: Role[]; children: ReactNode }) {
   const { status, me } = useAuth();
   const location = useLocation();

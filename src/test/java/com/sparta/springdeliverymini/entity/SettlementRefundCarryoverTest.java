@@ -12,8 +12,7 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 환불 차감·이월 계산(Settlement)과 차감 연결 기록(SettlementRefund, SettlementCarryover)의 규칙 검증
-// docs/settlement-policy.md 9장
+// 규칙은 docs/settlement-policy.md 9장
 class SettlementRefundCarryoverTest {
 
     private static final LocalDate NOV_5 = LocalDate.of(2026, 11, 5);
@@ -43,7 +42,7 @@ class SettlementRefundCarryoverTest {
         return payment.refund(refundedAt, new User("admin", "pw", Role.ADMIN));
     }
 
-    // ===== 지급액·이월 계산 =====
+    // 지급액·이월 계산
 
     @Test
     void 판매만_있으면_지급액은_판매_정산액이다() {
@@ -122,7 +121,7 @@ class SettlementRefundCarryoverTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ===== 환불 차감 기록 =====
+    // 환불 차감 기록
 
     @Test
     void 환불_차감_기록은_환불_1건의_금액을_그대로_스냅샷한다() {
@@ -139,7 +138,7 @@ class SettlementRefundCarryoverTest {
     @Test
     void 환불보다_이른_날짜의_정산에서는_차감할_수_없다() {
         Settlement s = settlement(store, NOV_5, sales(1), SettlementTotals.EMPTY, 0);
-        // 11/6 00:00 환불 → 11/5 정산 구간의 끝(미포함)과 같으므로 11/5에서는 차감 불가
+        // 11/6 00:00은 11/5 구간에 들어가지 않으므로 11/5 정산에서 차감할 수 없다
         PaymentRefund refund = refundedPayment(store, LocalDateTime.of(2026, 11, 6, 0, 0));
 
         assertThatThrownBy(() -> new SettlementRefund(s, refund)).isInstanceOf(IllegalArgumentException.class);
@@ -147,14 +146,13 @@ class SettlementRefundCarryoverTest {
 
     @Test
     void 다른_매장_결제의_환불은_차감할_수_없다() {
-        // (환불되지 않은 결제는 V21부터 차감 대상 타입이 환불 1건(PaymentRefund)이라 애초에 넘길 수 없음)
         Settlement s = settlement(store, NOV_5, sales(1), SettlementTotals.EMPTY, 0);
         PaymentRefund otherStoreRefund = refundedPayment(otherStore, LocalDateTime.of(2026, 11, 5, 9, 0));
 
         assertThatThrownBy(() -> new SettlementRefund(s, otherStoreRefund)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ===== 이월 차감 기록 =====
+    // 이월 차감 기록
 
     @Test
     void 이월_기록은_넘긴_정산의_이월액을_그대로_옮긴다() {

@@ -15,9 +15,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// 가짜 결제창의 "인증" 단계 (toss.payments.mode=fake일 때만 등록, 아니면 404) — CUSTOMER만 (SecurityConfig POST /api/payments/**)
-// 실제 토스에서는 결제창이 카드 인증 후 결제 키를 발급하고 successUrl로 보냄. 가짜 모드에서는 화면(/payments/fake-toss)이 이 API로 키를 받음
-// 금액은 결제창에 넘긴 값 그대로 기록 → 승인 때 서버가 주문 총액과 대조하는 흐름은 실제와 같음
+// 토스 결제창 대신 결제 키를 발급한다. fake 모드가 아니면 등록되지 않아 404다.
+// 금액은 받은 그대로 기록하고, 승인할 때 실제와 같이 주문 총액과 비교한다
 @RestController
 @RequestMapping("/api/payments/fake-toss")
 @RequiredArgsConstructor

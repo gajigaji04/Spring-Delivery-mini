@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 수수료 계산·반올림 정책 검증 (DB 없이 실행)
 class PaymentFeeTest {
 
     private static final BigDecimal RATE = new BigDecimal("0.05"); // application.yml 기본값 5%
@@ -23,15 +22,15 @@ class PaymentFeeTest {
         assertThat(fee.settlementAmount()).isEqualTo(34200);
     }
 
-    // HALF_UP: 0.5원 이상 올림, 미만 버림
+    // 0.5원 이상은 올리고 미만은 버린다
     @ParameterizedTest(name = "{0}원 × {1} = {2}원")
     @CsvSource({
-            "18009, 0.05,  900",   // 900.45 → 버림
-            "18010, 0.05,  901",   // 900.5  → 올림 (HALF_EVEN이면 900)
-            "15,    0.1,   2",     // 1.5    → 올림 (HALF_EVEN이면 2)
-            "25,    0.1,   3",     // 2.5    → 올림 (HALF_EVEN이면 2 → HALF_UP임을 구분)
-            "4,     0.1,   0",     // 0.4    → 버림
-            "1,     0.5,   1",     // 0.5    → 올림
+            "18009, 0.05,  900", // 900.45
+            "18010, 0.05,  901", // 900.5. HALF_EVEN이면 900
+            "15,    0.1,   2", // 1.5
+            "25,    0.1,   3", // 2.5. HALF_EVEN이면 2
+            "4,     0.1,   0", // 0.4
+            "1,     0.5,   1", // 0.5
     })
     void 수수료는_원_단위_HALF_UP으로_반올림한다(long amount, BigDecimal rate, long expectedFee) {
         PaymentFee fee = PaymentFee.calculate(amount, rate);
@@ -53,7 +52,7 @@ class PaymentFeeTest {
         long amount = 9_007_199_254_740_993L; // 2^53 + 1
         PaymentFee fee = PaymentFee.calculate(amount, RATE);
 
-        // 9007199254740993 × 0.05 = 450359962737049.65 → 450359962737050
+        // 450359962737049.65를 올린 값
         assertThat(fee.feeAmount()).isEqualTo(450_359_962_737_050L);
         assertThat(fee.settlementAmount()).isEqualTo(amount - 450_359_962_737_050L);
     }
@@ -103,17 +102,17 @@ class PaymentFeeTest {
 
     @Test
     void 끝자리_0은_자릿수로_세지_않는다() {
-        // 0.12340은 실제로 소수점 4자리 → 허용
+        // 0.12340은 소수점 4자리라 허용한다
         PaymentFee fee = PaymentFee.calculate(10000, new BigDecimal("0.12340"));
 
         assertThat(fee.feeAmount()).isEqualTo(1234);
     }
 
-    // ===== 부분 환불 수수료 (V21) =====
+    // 부분 환불 수수료
 
     @Test
     void 부분_환불_수수료는_누적_환불액_수수료의_차이다() {
-        // 결제 10,001원 5% → 수수료 500(500.05). 1원씩 나눠 환불하면 건별 반올림은 0원씩이지만 누적 기준이면 합계 500
+        // 1원씩 나눠 환불하면 건별 반올림으로는 모두 0원이지만 누적 기준이면 합계가 500이 된다
         BigDecimal rate = new BigDecimal("0.05");
         long feeSum = 0;
         for (long refunded = 0; refunded < 10001; refunded += 1) {

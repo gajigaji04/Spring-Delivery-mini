@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.util.List;
 
-// 관리자 대사 (V33 토스, V34 정산) — ADMIN만 접근 가능 (SecurityConfig의 /api/admin/**, Service에서도 한 번 더 확인)
 @RestController
 @RequestMapping("/api/admin/reconciliations")
 @RequiredArgsConstructor
@@ -26,7 +25,7 @@ public class AdminReconciliationController {
 
     private final AdminReconciliationService adminReconciliationService;
 
-    // 하루치 대사 실행 (?kind=SETTLEMENT&date=2026-12-23) — 자동 실행과 같은 처리, 같은 날짜를 여러 번 실행해도 됨
+    // 같은 날짜를 여러 번 실행해도 된다
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ReconciliationRunResponse run(@RequestParam(defaultValue = "TOSS") ReconciliationKind kind,
@@ -43,7 +42,7 @@ public class AdminReconciliationController {
         return SliceResponse.of(adminReconciliationService.getRuns(PageQuery.of(page, size), authentication.getName()));
     }
 
-    // 확인한 불일치 닫기 (V34) — 처리 내용 필수, 이미 처리됐으면 409
+    // 처리 내용은 필수이고 이미 처리됐으면 409
     @PatchMapping("/mismatches/{id}/close")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void closeMismatch(@PathVariable Long id, @Valid @RequestBody HandleNoteRequest request,
@@ -51,7 +50,7 @@ public class AdminReconciliationController {
         adminReconciliationService.closeMismatch(id, request.note(), authentication.getName());
     }
 
-    // 불일치 목록 — 기본은 해결되지 않은 것 (?status=OPEN)
+    // 기본은 해결되지 않은 OPEN
     @GetMapping("/mismatches")
     public ResponseEntity<List<ReconciliationMismatchResponse>> getMismatches(
             @RequestParam(defaultValue = "OPEN") ReconciliationMismatchStatus status,

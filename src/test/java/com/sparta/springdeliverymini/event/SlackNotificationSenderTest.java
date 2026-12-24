@@ -44,13 +44,13 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
-// Slack Incoming Webhook 발송기 (#69) — 로컬 HTTP 서버(JDK 내장)를 웹훅 대신 세워 응답 코드·지연을 흉내 냄
+// 로컬 HTTP 서버를 웹훅 대신 세워 응답 코드와 지연을 흉내 낸다
 class SlackNotificationSenderTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 20, 12, 0);
     private static final long ORDER_ID = 98765L;
     private static final long RECIPIENT_USER_ID = 4321L;
-    // 실제 웹훅처럼 경로에 비밀 값이 들어 있다고 가정 — 오류 메시지에 이 값이 나오면 안 됨
+    // 웹훅 URL의 경로가 비밀 값이라 오류 메시지에 나오면 안 된다
     private static final String SECRET_PATH = "/services/T000SECRET/B000SECRET/xyzSecretToken";
 
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
@@ -122,7 +122,7 @@ class SlackNotificationSenderTest {
         assertThat(text).doesNotContain(String.valueOf(ORDER_ID))
                 .doesNotContain(String.valueOf(RECIPIENT_USER_ID))
                 .doesNotContain("25000");
-        // text 외 다른 필드(채널 지정 등)는 보내지 않음 — 채널은 웹훅 URL이 정함
+        // 채널은 웹훅 URL이 정하므로 text만 보낸다
         assertThat(body.size()).isEqualTo(1);
     }
 
@@ -149,7 +149,7 @@ class SlackNotificationSenderTest {
     @Test
     void 응답이_5xx면_실패한다() {
         status.set(503);
-        responseBody.set("x".repeat(1000)); // 긴 본문은 잘라서 담음
+        responseBody.set("x".repeat(1000)); // 긴 본문은 잘라서 담는다
 
         assertThatThrownBy(() -> sender(Duration.ofSeconds(2)).send(notification(1L, OutboxEventType.DELIVERY_COMPLETED)))
                 .isInstanceOf(SlackSendException.class)
@@ -178,11 +178,11 @@ class SlackNotificationSenderTest {
         assertThatThrownBy(() -> sender.send(notification(1L, OutboxEventType.PAYMENT_COMPLETED)))
                 .isInstanceOf(SlackSendException.class)
                 .hasMessage("Slack 응답 시간 초과");
-        // 서버가 5초 동안 응답하지 않아도 읽기 시간 초과(0.3초) 근처에서 끝남
+        // 서버가 응답하지 않아도 읽기 시간 초과(0.3초) 근처에서 끝난다
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
     }
 
-    // 연결 시간 초과는 로컬에서 재현이 불안정(라우팅되지 않는 주소는 환경마다 즉시 거부되기도 함) → HttpClient를 가짜로 바꿔 확인
+    // 연결 시간 초과는 로컬에서 안정적으로 재현되지 않아 가짜 HttpClient를 쓴다
     @Test
     void 연결_시간_초과면_연결_시간_초과로_실패한다() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
@@ -208,7 +208,7 @@ class SlackNotificationSenderTest {
                 .hasMessageNotContaining("SECRET");
     }
 
-    // 발송기 예외 → NotificationDispatcher의 기존 재시도·FAILED 전환이 그대로 동작하는지 (DB 대신 저장소만 가짜)
+    // 발송기가 실패하면 기존 재시도와 FAILED 전환이 그대로 동작해야 한다
     @Test
     void 발송이_계속_실패하면_재시도하다가_최대_횟수에서_FAILED가_되고_오류에_URL이_남지_않는다() {
         status.set(500);

@@ -30,8 +30,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 결제 단건 조회 API(#53)의 URL 권한 규칙(SecurityConfig)과 응답·에러 형식 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest(PaymentController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class PaymentQuerySecurityTest {
@@ -67,7 +65,7 @@ class PaymentQuerySecurityTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.orderStatus").value("PAYMENT_COMPLETED"))
                 .andExpect(jsonPath("$.paidAt").value("2026-11-15T14:05:00"))
-                // 수수료·정산액은 CUSTOMER 응답에 포함하지 않음
+                // 수수료와 정산액은 고객에게 보이지 않는다
                 .andExpect(jsonPath("$.feeAmount").doesNotExist())
                 .andExpect(jsonPath("$.settlementAmount").doesNotExist());
     }

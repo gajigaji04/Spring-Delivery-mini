@@ -1,9 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-/**
- * active인 동안 intervalMs마다 tick 실행 — 탭이 숨겨져 있으면 건너뛰고, 다시 보이면 바로 한 번 실행
- * (백그라운드 탭이 무료 서버에 계속 요청하지 않도록. 화면으로 돌아왔을 때는 최신 상태를 바로 보여 줌)
- */
+/** 탭이 숨겨져 있으면 무료 서버에 요청하지 않도록 건너뛰고, 다시 보이면 바로 한 번 실행한다 */
 export function usePolling(active: boolean, intervalMs: number, tick: () => void): void {
   const tickRef = useRef(tick);
   tickRef.current = tick;

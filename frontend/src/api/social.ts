@@ -1,11 +1,8 @@
 import { buildUrl, get, request } from './client';
 
 /**
- * 소셜 로그인 (V22) — docs/api.md 소셜 로그인 장
- *
- * 로그인: 서버의 /oauth2/authorization/{provider}로 페이지 전체 이동 → 공급자 동의 → 서버 콜백이 Refresh 쿠키만 심고
- *        /oauth/callback?result=login 으로 돌려보냄 → 앱 시작 시 refresh(AuthContext)로 Access를 받음. 토큰은 URL에 없음
- * 연결: POST .../link(Bearer, 쿠키를 받아야 하므로 credentials 포함) → /oauth2/authorization/{provider}?mode=link 로 이동
+ * 로그인: 공급자에 다녀오면 서버가 Refresh 쿠키만 심고 /oauth/callback으로 보낸다. Access Token은 앱이 시작할 때 재발급받는다.
+ * 연결: 먼저 연결 요청 쿠키를 받은 뒤 /oauth2/authorization/{provider}?mode=link로 이동한다.
  */
 export type SocialProvider = 'kakao' | 'google' | (string & {});
 
@@ -26,7 +23,7 @@ export function socialAuthorizeUrl(provider: SocialProvider, mode?: 'link'): str
 }
 
 export const socialApi = {
-  /** 키가 설정된 공급자만 — 비어 있으면 버튼을 숨김 */
+  /** 키가 설정된 공급자만 온다. 비어 있으면 버튼을 숨긴다 */
   providers: () => get<SocialProvider[]>('/api/users/social/providers', undefined, false),
   mine: () => get<SocialAccounts>('/api/users/me/social-accounts'),
   /** 연결 요청 쿠키(HttpOnly, 5분)를 받은 뒤 공급자로 이동 */
@@ -46,7 +43,7 @@ export type OAuthCallbackResult =
   | { kind: 'linked'; provider: string }
   | { kind: 'error'; code: string };
 
-/** /oauth/callback 쿼리 해석 — 모르는 값은 실패로 (서버가 보내지 않는 조합이면 직접 친 주소) */
+/** 모르는 값은 실패로 본다 */
 export function parseOAuthCallback(search: string): OAuthCallbackResult {
   const params = new URLSearchParams(search);
   const error = params.get('error');

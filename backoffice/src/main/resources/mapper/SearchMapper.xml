@@ -35,8 +35,8 @@
          LIMIT #{limit}
     </select>
 
-    <!-- 조건을 OR로 묶지 않고 나눠 찾은 뒤 합침 — OR이면 (user_id, created_at, id)·(store_id, created_at, id) 인덱스를
-         정렬까지 쓰지 못해 주문이 쌓일수록 느려짐. 범위 제한은 LIMIT보다 먼저 걸려야 하므로 가지마다 넣음 -->
+    <!-- OR로 묶으면 인덱스를 정렬까지 쓰지 못해 주문이 쌓일수록 느려진다. 그래서 나눠 찾은 뒤 합친다.
+       조회 범위는 LIMIT보다 먼저 걸려야 하므로 조건마다 넣는다 -->
     <select id="findOrders" resultType="com.sparta.deliverybackoffice.search.SearchResult$OrderItem">
         WITH matched AS (
             (SELECT o.id

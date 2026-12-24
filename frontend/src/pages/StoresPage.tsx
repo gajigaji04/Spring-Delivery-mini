@@ -32,15 +32,12 @@ const SORTS: { id: StoreSort; label: string; needsMenus?: boolean }[] = [
   { id: 'menus', label: '메뉴 많은 순', needsMenus: true },
 ];
 
-/**
- * 고객 매장 목록 (`/stores`) — 검색·필터·정렬은 프론트에서 (서버 API에 없음, stores/storeCatalog.ts).
- * 조건은 URL 쿼리에 둬 매장 상세에서 뒤로 와도 그대로. 매장 정보는 API 값과 메뉴에서 계산한 값만 표시.
- */
+/** 서버에 검색과 정렬이 없어 화면에서 처리한다. 상세에서 뒤로 와도 유지되도록 조건을 URL에 둔다 */
 export default function StoresPage() {
   const { data, error, loading, reload } = useAsync(loadCatalogData, []);
   const [params, setParams] = useSearchParams();
   const query = parseQuery(params);
-  // 입력은 바로 반영하고 목록 계산은 한 박자 늦게 → 매장이 많아도 타이핑이 끊기지 않음
+  // 매장이 많아도 입력이 끊기지 않도록 목록 계산을 늦춘다
   const deferredQuery = useDeferredValue(query.q);
   const [now] = useState(() => new Date());
 
@@ -133,7 +130,7 @@ export default function StoresPage() {
       ) : (
         <>
           <div className="sbar">
-            {/* 결과 수는 스크린리더에도 바뀔 때마다 알림 */}
+            {/* 결과 수가 바뀌면 스크린리더에도 알린다 */}
             <p role="status" aria-live="polite">
               {filtered ? '검색 결과' : '전체 매장'} <b className="num">{items.length}</b>곳
             </p>

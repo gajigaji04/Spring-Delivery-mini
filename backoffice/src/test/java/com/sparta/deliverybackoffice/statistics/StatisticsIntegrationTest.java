@@ -30,7 +30,7 @@ class StatisticsIntegrationTest extends IntegrationTestSupport {
         payment(4, 902, 50_000, "2026-03-09 23:59:59", "PARTIALLY_REFUNDED");
         refund(4, 5_000, "2026-03-10 09:00:00");
         refund(4, 3_000, "2026-03-12 09:00:00");
-        // 같은 날 결제와 부분 환불 2번 — 조인으로 매출이 두 번 더해지면 안 됨
+        // 같은 날 부분 환불이 2번 있어도 매출이 두 번 더해지면 안 된다
         payment(5, 901, 20_000, "2026-03-12 10:00:00", "PARTIALLY_REFUNDED");
         refund(5, 1_000, "2026-03-12 11:00:00");
         refund(5, 1_000, "2026-03-12 12:00:00");
@@ -80,7 +80,7 @@ class StatisticsIntegrationTest extends IntegrationTestSupport {
     void 매장별_매출은_큰_순서이고_합이_전체_매출과_같다() {
         JsonNode body = call("stat_admin", HttpMethod.GET, PERIOD, null, 200);
 
-        // 두 매장의 매출이 30,000원으로 같음 → 매장 번호 순
+        // 매출이 같으면 매장 번호 순
         assertThat(body.get("topStores").findValuesAsText("storeName")).containsExactly("데모 매장", "다른 매장");
         assertThat(body.get("topStores").findValuesAsText("salesAmount")).containsExactly("30000", "30000");
 

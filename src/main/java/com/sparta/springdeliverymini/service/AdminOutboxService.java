@@ -21,34 +21,29 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 관리자 Outbox 관리 — 상태별 조회, FAILED 이벤트 재발행 (docs/architecture.md Kafka 장)
-//
-// - 재시도 한도를 넘겨 FAILED가 된 이벤트는 자동으로 다시 나가지 않음 → 원인(Kafka 장애 등)을 해결한 뒤 관리자가 재발행
-// - 재발행 = FAILED → PENDING (OutboxEvent.republish, FAILED가 아니면 409). 여기서 Kafka로 직접 보내지 않고
-//   OutboxPublisher의 다음 주기에 맡김 → 발행 경로가 하나로 유지되고, 재발행도 같은 재시도·순서 규칙을 따름
-// - 이벤트 내용(payload·eventId)은 바꾸지 않음 → 이미 Kafka에 저장됐던 이벤트라면 Consumer가 eventId로 중복을 걸러냄
+// FAILED 이벤트는 자동으로 다시 나가지 않으므로, 원인을 해결한 뒤 관리자가 재발행한다.
+// 여기서 직접 보내지 않고 PENDING으로 되돌려 OutboxPublisher가 같은 규칙으로 발행하게 한다
 @Slf4j
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class AdminOutboxService {
 
-    // 일괄 재발행 한 번에 되돌리는 최대 건수 — 한꺼번에 너무 많이 PENDING으로 돌려 발행이 몰리지 않도록
+    // 한꺼번에 되돌려 발행이 몰리지 않게 한다
     public static final int MAX_REPUBLISH_LIMIT = 100;
 
     private final OutboxEventRepository outboxEventRepository;
     private final UserRepository userRepository;
     private final Clock clock;
-    private final DemoAdminScope demoAdminScope; // 시스템 전체 이벤트라 데모 관리자는 사용 불가
+    private final DemoAdminScope demoAdminScope;
 
-    // 상태별 목록 (id 오름차순 페이징)
     public Slice<OutboxEventResponse> getEvents(OutboxEventStatus status, PageQuery pageQuery, String username) {
         validateAdmin(username);
         return outboxEventRepository.findAllByStatus(status, pageQuery.toPageable())
                 .map(OutboxEventResponse::from);
     }
 
-    // 단건 재발행 — 행 잠금으로 조회해 동시에 요청해도 한 번만 PENDING으로 바뀜 (뒤 요청은 409)
+    // 동시에 요청하면 뒤 요청은 409
     @Transactional
     public OutboxEventResponse republish(Long id, String username) {
         validateAdmin(username);
@@ -60,7 +55,6 @@ public class AdminOutboxService {
         return OutboxEventResponse.from(event);
     }
 
-    // 일괄 재발행 — FAILED 이벤트를 오래된 순으로 limit건
     @Transactional
     public OutboxRepublishResponse republishFailed(int limit, String username) {
         validateAdmin(username);
@@ -75,14 +69,14 @@ public class AdminOutboxService {
         return new OutboxRepublishResponse(events.size());
     }
 
-    // SecurityConfig에서도 ADMIN만 허용하지만, 토큰 발급 후 역할이 바뀐 경우에 대비해 DB 기준으로 한 번 더 확인
+    // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
     private void validateAdmin(String username) {
         User currentUser = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
         if (currentUser.getRole() != Role.ADMIN) {
             throw new ApiException(HttpStatus.FORBIDDEN, "관리자만 이벤트를 관리할 수 있습니다.");
         }
-        // 다른 회원의 주문·결제 내용이 담긴 이벤트 → 데모 관리자는 목록도 보지 않음
+        // 다른 회원의 주문 내용이 담겨 있어 목록도 보여 주지 않는다
         demoAdminScope.deny(currentUser, "데모 관리자는 Outbox 이벤트를 볼 수 없습니다. "
                 + "Outbox에는 다른 방문자의 주문·결제 정보가 담긴 시스템 전체 이벤트가 있어, 데모 매장 데이터만 다루는 데모 관리자에게는 열지 않습니다.");
     }

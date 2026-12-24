@@ -10,8 +10,7 @@ import java.util.List;
 
 public interface SettlementStatusHistoryRepository extends JpaRepository<SettlementStatusHistory, Long> {
 
-    // 정산들의 상태 변경 이력 (기록 순) — 응답에 처리자 이름을 담으므로 처리자를 함께 조회(N+1 방지)
-    // 스케줄러 집계 이력은 처리자가 없으므로 LEFT JOIN
+    // 응답에 처리자 이름이 들어가므로 함께 조회한다. 스케줄러가 집계한 이력은 처리자가 없어 LEFT JOIN을 쓴다
     @Query("""
             SELECT h FROM SettlementStatusHistory h
             LEFT JOIN FETCH h.actor

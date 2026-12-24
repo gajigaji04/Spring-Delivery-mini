@@ -24,10 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 결제 단건 조회 API(#53)를 실제 PostgreSQL + 보안 필터까지 통과시켜 검증
-// - 본인 결제는 현재 결제·주문 상태(환불 반영)를 돌려줌 (fetch join으로 지연 로딩 오류 없이 주문 정보 포함)
-// - 다른 CUSTOMER 403, 없는 결제 404, OWNER 403
-// 내 결제 목록(#62): 본인 결제만 id 오름차순 페이지, 헤더 X-Has-Next, OWNER 403
+// 권한과 함께 환불된 결제도 현재 상태로 보이는지 확인한다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -65,8 +62,8 @@ class PaymentQueryIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: payments → orders → menus → stores → users
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        // 참조하는 쪽부터 지운다
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();

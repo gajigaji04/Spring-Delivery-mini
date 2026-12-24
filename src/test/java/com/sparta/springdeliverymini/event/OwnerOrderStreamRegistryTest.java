@@ -16,7 +16,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 연결 보관·전송 규칙 — 받는 사장님·매장 범위, 연결 상한, 끊긴 연결 정리 (전송 스레드를 거치지 않고 deliver를 직접 호출)
+// 전송 스레드를 거치지 않고 deliver를 직접 부른다
 class OwnerOrderStreamRegistryTest {
 
     private static final long OWNER = 1L;
@@ -114,7 +114,7 @@ class OwnerOrderStreamRegistryTest {
                 5L, storeId, 15_000L, "새 주문 #5의 결제가 완료되었습니다.", LocalDateTime.of(2026, 11, 21, 12, 0)));
     }
 
-    // 실제 응답 없이 보낸 이벤트를 기록 — 이벤트 이름은 직렬화된 "event:" 줄에서 꺼냄
+    // 보낸 이벤트를 기록한다. 이름은 직렬화된 "event:" 줄에서 꺼낸다
     static class RecordingEmitter extends SseEmitter {
 
         final List<String> sent = new ArrayList<>();

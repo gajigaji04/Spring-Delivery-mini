@@ -33,9 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 관리자 매장 수수료율 API의 URL 단위 권한 규칙(SecurityConfig의 /api/admin/**)과 요청 검증(400),
-// 응답 JSON에서 미설정(null)과 0%(0.0000)가 구분되는지 (앱의 실제 Jackson 설정으로 직렬화)
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
+// 권한과 요청 검증에 더해, 응답 JSON에서 미설정(null)과 0%가 구분되는지 확인한다
 @WebMvcTest(AdminStoreController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class AdminStoreSecurityTest {
@@ -123,11 +121,11 @@ class AdminStoreSecurityTest {
         verify(adminStoreService, never()).changeFeeRate(anyLong(), any(), anyString());
     }
 
-    // ===== 응답 JSON — 미설정(null)과 0%(0.0000) 구분 =====
+    // 응답에서 null과 0% 구분
 
     private static final BigDecimal DEFAULT_RATE = new BigDecimal("0.05");
 
-    // Service는 Mock이지만 응답은 실제 Store 엔티티로 만듦 → 엔티티의 자릿수 처리부터 JSON 직렬화까지 그대로 검증
+    // 자릿수 처리부터 직렬화까지 확인하도록 실제 Store로 응답을 만든다
     private static AdminStoreFeeRateResponse responseOf(BigDecimal feeRate) {
         Store store = new Store("치킨집", new User("owner1", "pw", Role.OWNER));
         org.springframework.test.util.ReflectionTestUtils.setField(store, "id", 1L);
@@ -155,7 +153,7 @@ class AdminStoreSecurityTest {
 
         mockMvc.perform(delete(URL).header(HttpHeaders.AUTHORIZATION, bearer("admin", Role.ADMIN)))
                 .andExpect(status().isOk())
-                // 키가 생략되지 않고 명시적으로 null (클라이언트가 "필드 없음"과 혼동하지 않도록)
+                // 필드가 없는 것과 헷갈리지 않도록 null을 명시한다
                 .andExpect(content().string(containsString("\"feeRate\":null")))
                 .andExpect(content().string(containsString("\"effectiveFeeRate\":0.05")))
                 .andExpect(jsonPath("$.defaultFeeRateApplied").value(true));

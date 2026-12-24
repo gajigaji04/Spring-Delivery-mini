@@ -12,16 +12,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.concurrent.CompletableFuture;
 
-// Outbox → 알림 처리 직접 호출 (outbox.delivery=direct) — Kafka를 띄울 수 없는 무료 배포(prod-free 프로필)용
-// Kafka 경로의 Consumer(NotificationEventListener)가 하던 일(본문 해석 → NotificationService.handle)을 같은 프로세스에서 바로 함
+// Kafka를 띄울 수 없는 무료 배포에서 알림 처리를 직접 호출한다.
 //
-// - 별도 트랜잭션(REQUIRES_NEW): OutboxPublisher의 트랜잭션(행 잠금·발행 결과 기록)에 합류하면 알림 처리 예외가
-//   바깥 트랜잭션을 rollback-only로 만들어 실패 기록까지 함께 롤백됨 → Kafka Consumer처럼 따로 커밋·롤백
-// - 알림 저장이 커밋된 뒤 발행 결과(PUBLISHED) 기록이 실패하면 다음 주기에 다시 전달됨
-//   → Kafka 경로와 같이 최소 한 번 전달, 중복은 NotificationService가 eventId(consumed_events)로 걸러냄
-// - 처리 실패(형식 오류 포함)는 실패한 Future로 돌려줌 → OutboxPublisher가 백오프 재시도, 한도를 넘으면 FAILED
-//   (Kafka 경로의 Consumer 재시도·DLT 대신. FAILED는 관리자 재발행 API로 다시 PENDING)
-// - 사장님 실시간 알림(SSE)은 NotificationService가 이 트랜잭션 커밋 후에 보냄 (Kafka 경로와 같음)
+// - OutboxPublisher의 트랜잭션에 합류하면 알림 처리가 실패할 때 실패 기록까지 롤백되므로 REQUIRES_NEW로 나눈다.
+// - 알림을 저장한 뒤 발행 결과 기록이 실패하면 다시 전달된다. 중복은 Kafka를 쓸 때처럼 eventId로 거른다.
+// - DLT가 없는 대신 재시도 한도를 넘으면 FAILED로 남아 관리자가 재발행한다.
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "outbox.delivery", havingValue = "direct")

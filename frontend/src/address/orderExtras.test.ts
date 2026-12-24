@@ -12,7 +12,7 @@ describe('validateDeliveryRequest', () => {
   it('비어 있거나 100자 이하면 통과', () => {
     expect(validateDeliveryRequest('')).toBeNull();
     expect(validateDeliveryRequest('가'.repeat(100))).toBeNull();
-    expect(validateDeliveryRequest(`  ${'가'.repeat(100)}  `)).toBeNull(); // 앞뒤 공백은 서버도 지움
+    expect(validateDeliveryRequest(`  ${'가'.repeat(100)}  `)).toBeNull(); // 앞뒤 공백은 서버도 지운다
   });
 
   it('100자를 넘거나 제어 문자가 있으면 오류', () => {

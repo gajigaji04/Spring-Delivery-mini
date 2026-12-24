@@ -49,8 +49,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// OrderService가 권한·본인 확인 후 Order의 상태 전이 메서드를 올바르게 호출하는지 검증
-// Repository는 Mock으로 대체 → DB 없이 실행
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
 
@@ -73,10 +71,10 @@ class OrderServiceTest {
     private OutboxEventRecorder outboxEventRecorder;
 
     @Mock
-    private PgCancelService pgCancelService; // 토스 결제 취소 요청 (V20)
+    private PgCancelService pgCancelService;
 
     @Mock
-    private OrderRejectReasonRepository rejectReasonRepository; // 거절 사유 공통코드 (V27)
+    private OrderRejectReasonRepository rejectReasonRepository;
 
     // 배달완료 시각을 고정해 deliveredAt이 Clock 기준으로 기록되는지 확인
     private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 11, 5, 23, 59, 59);
@@ -133,7 +131,7 @@ class OrderServiceTest {
         return new OrderItemRequest(menuId, quantity);
     }
 
-    // ===== 주문 생성 (총액 계산) =====
+    // 주문 생성
 
     private void givenCustomerAndMenus(Menu... menus) {
         given(userRepository.findByUsername("customer1")).willReturn(Optional.of(customer));
@@ -203,7 +201,7 @@ class OrderServiceTest {
 
     @Test
     void 항목_중_하나라도_없거나_삭제된_메뉴면_404() {
-        // 2번 메뉴는 조회 결과에 없음 (없거나 삭제됨)
+        // 2번 메뉴는 조회되지 않는다
         givenCustomerAndMenus(menu(1L, "후라이드 치킨", 18000, store));
 
         assertThatThrownBy(() -> orderService.createOrder(request(item(1L, 1), item(2L, 1)), "customer1"))
@@ -214,7 +212,7 @@ class OrderServiceTest {
 
     @Test
     void int_범위를_넘는_총액도_정확히_계산한다() {
-        // 1,000,000,000원 × 3 = 3,000,000,000원 → int였다면 넘쳐서 400이던 금액
+        // 합계 30억 원은 int 범위를 넘는다
         givenCustomerAndMenus(menu(1L, "단체 주문", 1_000_000_000L, store));
         givenSaveReturnsArgument();
 
@@ -223,9 +221,9 @@ class OrderServiceTest {
         assertThat(response.totalPrice()).isEqualTo(3_000_000_000L);
     }
 
-    // 수량 최대값(Integer.MAX_VALUE = 2^31 - 1)에서 long에 딱 들어가는 가격의 경계
-    //   (2^32 + 2) × (2^31 - 1) = 2^63 - 2          ≤ Long.MAX_VALUE → 성공
-    //   (2^32 + 3) × (2^31 - 1) = 2^63 + 2^31 - 3   > Long.MAX_VALUE → 400
+    // 수량이 Integer.MAX_VALUE일 때 long에 들어가는 가격의 경계.
+    // (2^32 + 2) × (2^31 - 1) = 2^63 - 2는 들어가고
+    // (2^32 + 3) × (2^31 - 1) = 2^63 + 2^31 - 3은 넘친다
     @Test
     void 최대_수량에서_long_최대값_직전까지는_계산된다() {
         givenCustomerAndMenus(menu(1L, "경계 메뉴", 4_294_967_298L, store));
@@ -280,7 +278,7 @@ class OrderServiceTest {
         verify(orderRepository, never()).save(any());
     }
 
-    // ===== 주문 취소 =====
+    // 주문 취소
 
     @Test
     void 본인의_주문요청_주문을_취소한다() {
@@ -291,7 +289,7 @@ class OrderServiceTest {
         orderService.cancelOrder(10L, "customer1");
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.ORDER_CANCELLED);
-        verify(paymentRepository, never()).findByOrderId(any()); // 결제 전 주문은 결제 조회 안 함
+        verify(paymentRepository, never()).findByOrderId(any()); // 결제 전 주문은 결제를 조회하지 않는다
         verify(outboxEventRecorder, never()).orderCancelled(any());
     }
 
@@ -309,7 +307,7 @@ class OrderServiceTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELLED);
         assertThat(payment.getCancelledAt()).isEqualTo(FIXED_NOW); // Clock 기준
         assertThat(payment.getAmount()).isEqualTo(18000); // 금액은 그대로 (전액 취소)
-        verify(outboxEventRecorder).orderCancelled(payment); // 사장님 알림 이벤트 (V31)
+        verify(outboxEventRecorder).orderCancelled(payment);
     }
 
     @Test
@@ -372,7 +370,7 @@ class OrderServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    // ===== 주문 상태 변경 (OWNER) =====
+    // 주문 상태 변경
 
     @Test
     void 결제완료_주문을_수락한다() {
@@ -383,7 +381,7 @@ class OrderServiceTest {
         orderService.statusOrder(10L, "owner1", OrderStatus.ORDER_ACCEPTED);
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.ORDER_ACCEPTED);
-        verify(outboxEventRecorder, never()).deliveryCompleted(any()); // 수락은 이벤트 대상 아님 (#42)
+        verify(outboxEventRecorder, never()).deliveryCompleted(any()); // 수락은 알림을 보내지 않는다
     }
 
     @Test
@@ -411,7 +409,7 @@ class OrderServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERY_COMPLETED);
         assertThat(order.getDeliveredAt()).isEqualTo(FIXED_NOW); // JVM 시간대가 아닌 Clock(Asia/Seoul) 기준
-        verify(outboxEventRecorder).deliveryCompleted(order); // 배달완료 이벤트를 같은 트랜잭션에 저장 (#42)
+        verify(outboxEventRecorder).deliveryCompleted(order);
     }
 
     @Test
@@ -427,7 +425,7 @@ class OrderServiceTest {
 
     @Test
     void OWNER가_요청할_수_없는_상태로는_변경할_수_없다() {
-        // 주문취소·결제완료·주문요청은 OWNER의 상태 변경 API로 요청할 수 없음
+        // 사장님이 요청할 수 없는 상태
         Order order = order(OrderStatus.PAYMENT_COMPLETED);
         given(userRepository.findByUsername("owner1")).willReturn(Optional.of(owner));
         given(orderRepository.findByIdForUpdate(10L)).willReturn(Optional.of(order));
@@ -452,7 +450,7 @@ class OrderServiceTest {
 
     @Test
     void 같은_OWNER의_다른_매장_주문도_처리할_수_있다() {
-        // 소유권은 매장 단위로 판단 — owner가 가진 두 번째 매장의 주문
+        // owner의 두 번째 매장 주문
         Store secondStore = store(21L, "피자집", owner);
         Order order = new Order(customer, secondStore, TestAddresses.seoul(), OrderStatus.PAYMENT_COMPLETED);
         order.addItem(menu(2L, "피자", 20000, secondStore), 1);
@@ -473,7 +471,7 @@ class OrderServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
     }
 
-    // ===== 주문 목록 조회 =====
+    // 주문 목록 조회
 
     // 목록 조회의 기본 페이지 (첫 페이지, 20건)
     private static final PageQuery PAGE = PageQuery.of(0, PageQuery.DEFAULT_SIZE);
@@ -489,7 +487,7 @@ class OrderServiceTest {
 
     @Test
     void 주문_목록은_요청한_페이지를_최신_주문부터_조회한다() {
-        // 주문 시각 내림차순 + 같은 시각이면 id 내림차순 — 정렬이 고유해야 페이지 사이에 같은 주문이 중복·누락되지 않음
+        // 같은 시각이면 id로 정렬해야 페이지 사이에 겹치거나 빠지지 않는다
         given(userRepository.findByUsername("customer1")).willReturn(Optional.of(customer));
         Pageable expected = PageRequest.of(2, 50,
                 Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
@@ -530,7 +528,7 @@ class OrderServiceTest {
 
     @Test
     void keyset_고객은_본인_주문만_ADMIN은_빈_목록() {
-        // afterId = 0은 처음부터 — 커서 조회 없이 첫 페이지
+        // 0이면 처음부터 조회한다
         given(userRepository.findByUsername("customer1")).willReturn(Optional.of(customer));
         given(orderRepository.findAllByUserId(
                 customer.getId(), KeysetQuery.of(0L, 20).toPageable(OrderRepository.NEWEST_FIRST)))
@@ -544,7 +542,7 @@ class OrderServiceTest {
         verify(orderRepository, never()).findCreatedAtById(any());
     }
 
-    // ===== 매장별 주문 조회 =====
+    // 매장별 주문 조회
 
     @Test
     void 본인_매장의_주문을_조회한다() {
@@ -561,7 +559,7 @@ class OrderServiceTest {
 
     @Test
     void 다른_OWNER의_매장_주문은_조회할_수_없다() {
-        // 소유권 검증(403)은 StoreService.getOwnedStore가 담당 → 예외가 그대로 전달되고 주문은 조회하지 않음
+        // 소유권 확인에 실패하면 주문을 조회하지 않는다
         given(userRepository.findByUsername("owner2")).willReturn(Optional.of(otherOwner));
         given(storeService.getOwnedStore(20L, otherOwner))
                 .willThrow(new ApiException(HttpStatus.FORBIDDEN, "본인 매장이 아닙니다."));

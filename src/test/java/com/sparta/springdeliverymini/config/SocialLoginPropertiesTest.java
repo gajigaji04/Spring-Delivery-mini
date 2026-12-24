@@ -7,7 +7,6 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// social.* 설정 검증 (V22) — 잘못된 설정은 기동 시점에 실패
 class SocialLoginPropertiesTest {
 
     private static final String CALLBACK = "http://localhost:5173/oauth/callback";

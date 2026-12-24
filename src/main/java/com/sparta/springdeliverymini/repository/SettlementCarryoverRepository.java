@@ -10,10 +10,9 @@ import java.util.Optional;
 
 public interface SettlementCarryoverRepository extends JpaRepository<SettlementCarryover, Long> {
 
-    // 정산이 이월받은 기록 목록
     List<SettlementCarryover> findAllByToSettlementId(Long toSettlementId);
 
-    // 사장님 일 정산 상세 — 이 정산이 이월받은 기록 (원래 정산을 함께 조회, 원래 정산일 순)
+    // 이 정산이 이월받은 기록
     @Query("""
             SELECT c FROM SettlementCarryover c
             JOIN FETCH c.fromSettlement f
@@ -22,7 +21,7 @@ public interface SettlementCarryoverRepository extends JpaRepository<SettlementC
             """)
     List<SettlementCarryover> findCarriedIn(@Param("settlementId") Long settlementId);
 
-    // 사장님 일 정산 상세 — 이 정산이 넘긴 이월분이 차감된 기록 (아직 차감 전이면 비어 있음)
+    // 이 정산이 넘긴 이월분을 차감한 기록. 아직 차감하지 않았으면 비어 있다
     @Query("""
             SELECT c FROM SettlementCarryover c
             JOIN FETCH c.toSettlement

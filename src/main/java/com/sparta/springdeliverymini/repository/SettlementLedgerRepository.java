@@ -10,10 +10,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 
-// 정산 대사용 조회 (V34) — 결제·환불 원장으로 다시 계산한 금액과 정산 기록을 나란히 가져옴
-// 집계 코드(PaymentRepository.findSettlementTargets·SettlementTotals)를 일부러 쓰지 않음:
-//   같은 조회를 쓰면 그 조회가 결제를 빠뜨렸을 때 대사도 똑같이 빠뜨려 "일치"로 나옴
-//   (실제로 V21 부분 환불 추가 때 집계 조회의 상태 조건이 빠져 판매가 누락된 적이 있음)
+// 정산 대사용 조회. 정산 집계와 같은 조회를 쓰면 집계가 빠뜨린 결제를 대사도 똑같이 빠뜨리므로 일부러 따로 계산한다.
 @Repository
 @RequiredArgsConstructor
 public class SettlementLedgerRepository {
@@ -23,10 +20,8 @@ public class SettlementLedgerRepository {
     public record Sum(long count, long amount, long fee, long settlement) {
     }
 
-    // settled == false면 판매는 있는데 정산 행이 없음
-    //   ledgerSales·recordedSales: 결제 합계 · 정산에 적힌 판매
-    //   ledgerRefunds·recordedRefunds: 이 정산에 연결된 환불 합계 · 정산에 적힌 환불
-    //   ledgerCarriedIn·recordedCarriedIn: 연결된 앞 정산의 이월액 합계 · 정산에 적힌 이월받은 금액
+    // settled가 false면 판매는 있는데 정산이 없다.
+    // ledger로 시작하는 값은 결제와 환불로 다시 계산한 합계, recorded로 시작하는 값은 정산에 적힌 금액이다.
     public record StoreDay(long storeId, boolean settled, Sum ledgerSales, Sum recordedSales, Sum ledgerRefunds,
                            Sum recordedRefunds, long ledgerCarriedIn, long recordedCarriedIn) {
     }
@@ -34,7 +29,7 @@ public class SettlementLedgerRepository {
     public record UndeductedRefund(long storeId, LocalDate refundDate, long count, long settlementAmount) {
     }
 
-    // 쿼리 하나로 읽음 → 읽는 사이 정산이 새로 생겨도 한 시점의 값끼리 비교
+    // 읽는 사이 정산이 새로 생겨도 같은 시점의 값끼리 비교하도록 쿼리 하나로 읽는다
     public List<StoreDay> findStoreDays(LocalDate date) {
         return jdbc.query("""
                 WITH sales AS (
@@ -71,8 +66,7 @@ public class SettlementLedgerRepository {
                         sum(rs, "r"), sum(rs, "sr"), rs.getLong("carried_in"), rs.getLong("s_carried_in")));
     }
 
-    // date보다 앞 날짜에 환불됐는데 아직 어떤 정산에서도 차감되지 않은 환불 (매장·환불일별)
-    // 환불일 정산에서 놓쳤어도 다음 날 정산에서는 차감돼야 하므로, date의 정산까지 끝났다면 하나도 없어야 함
+    // 늦어도 다음 날 정산에서는 차감돼야 하므로, date의 정산까지 끝났다면 없어야 한다
     public List<UndeductedRefund> findRefundsNotDeductedBefore(LocalDate date) {
         return jdbc.query("""
                 SELECT o.store_id, r.refunded_at::date AS refund_date, count(*) AS cnt, sum(r.settlement_amount) AS amount
@@ -88,7 +82,7 @@ public class SettlementLedgerRepository {
                         rs.getLong("cnt"), rs.getLong("amount")));
     }
 
-    // 한쪽에 행이 없으면 NULL → 0
+    // 한쪽에 행이 없으면 NULL이라 0으로 본다
     private static Sum sum(ResultSet rs, String prefix) throws SQLException {
         return new Sum(rs.getLong(prefix + "_cnt"), rs.getLong(prefix + "_amount"), rs.getLong(prefix + "_fee"),
                 rs.getLong(prefix + "_settlement"));

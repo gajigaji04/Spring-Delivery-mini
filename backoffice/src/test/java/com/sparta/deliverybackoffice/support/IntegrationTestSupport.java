@@ -28,11 +28,11 @@ import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 통합 테스트 공통 — PostgreSQL 컨테이너와 Spring 컨텍스트를 테스트 클래스끼리 공유 (컨테이너는 JVM 종료 시 정리)
+// 컨테이너와 Spring 컨텍스트를 테스트 클래스끼리 함께 쓴다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public abstract class IntegrationTestSupport {
 
-    // 테스트 전용 키 — "backoffice-test-only-signing-key-not-a-secret"의 Base64
+    // 테스트 전용 키
     protected static final String TEST_JWT_SECRET = "YmFja29mZmljZS10ZXN0LW9ubHktc2lnbmluZy1rZXktbm90LWEtc2VjcmV0";
 
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18");
@@ -47,7 +47,7 @@ public abstract class IntegrationTestSupport {
                 .locations("filesystem:../src/main/resources/db/migration")
                 .load()
                 .migrate();
-        // 앱은 실제 실행과 같은 권한의 계정으로 접속 → 권한 파일에 빠진 것이 있으면 테스트가 실패함
+        // 권한 파일에 빠진 것이 있으면 테스트가 실패하도록 실제와 같은 권한의 계정으로 접속한다
         try {
             execute("CREATE ROLE delivery_backoffice LOGIN PASSWORD 'test'");
             execute(Files.readString(Path.of("db/grants.sql")));
@@ -64,7 +64,7 @@ public abstract class IntegrationTestSupport {
         registry.add("JWT_SECRET", () -> TEST_JWT_SECRET);
     }
 
-    // 앱의 DB 계정은 권한이 제한돼 있어 테스트 데이터는 스키마 소유자로 넣음
+    // 앱의 DB 계정은 권한이 제한돼 있어 테스트 데이터는 스키마 소유자로 넣는다
     protected static void execute(String sql) throws SQLException {
         try (Connection connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
@@ -73,7 +73,7 @@ public abstract class IntegrationTestSupport {
         }
     }
 
-    // 문자열 주소는 { }·%가 다시 해석되므로, 임의의 검색어는 인코딩을 마친 URI로 보냄
+    // 문자열로 넘기면 {}와 %가 다시 해석되므로 인코딩한 URI로 보낸다
     protected JsonNode call(String username, HttpMethod method, URI uri, Object body, int expectedStatus) {
         return checked(http.exchange(uri, method, new HttpEntity<>(body, bearer(username)), JsonNode.class),
                 method + " " + uri, expectedStatus);

@@ -49,10 +49,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// Refresh Token(V15)을 실제 PostgreSQL + 보안 필터·CORS까지 통과시켜 검증
-// - 로그인: Access는 본문, Refresh는 HttpOnly 쿠키(본문에 없음), DB에는 해시만
-// - 재발급(rotation)·재사용 감지(계열 전체 폐기)·만료·로그아웃(멱등)·동시 재발급 1건만 성공
-// - 다른 출처의 위조 요청(CSRF) 차단, 401 code로 Access 만료·위조 구분
 @SpringBootTest(properties = "cors.allowed-origins=http://localhost:5173")
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
@@ -80,12 +76,12 @@ class AuthTokenIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: refresh_tokens → users
+        // 참조하는 쪽부터 지운다
         refreshTokenRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
     private MvcResult login() throws Exception {
         return mockMvc.perform(post("/api/users/login")
@@ -114,7 +110,7 @@ class AuthTokenIntegrationTest {
         return refreshTokenRepository.findAll().stream().filter(t -> !t.isRevoked()).count();
     }
 
-    // ===== 로그인 =====
+    // 로그인
 
     @Test
     void 로그인하면_Access는_본문으로_Refresh는_HttpOnly_쿠키로_받고_DB에는_해시만_저장된다() throws Exception {
@@ -152,7 +148,7 @@ class AuthTokenIntegrationTest {
         assertThat(saved.get(0).getFamilyId()).isNotEqualTo(saved.get(1).getFamilyId());
     }
 
-    // ===== 재발급 =====
+    // 재발급
 
     @Test
     void 재발급하면_새_Access와_새_Refresh를_받고_이전_Refresh는_ROTATED로_폐기된다() throws Exception {
@@ -204,7 +200,7 @@ class AuthTokenIntegrationTest {
                 // 더 쓸 수 없는 쿠키는 브라우저에서도 삭제
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
 
-        // 재발급으로 받은 최신 토큰까지 폐기됨 → 정상 사용자도 재로그인
+        // 최신 토큰까지 폐기되므로 정상 사용자도 다시 로그인해야 한다
         assertThat(activeTokens()).isZero();
         assertThat(tokens().get(1).getRevokeReason()).isEqualTo(RefreshTokenRevokeReason.REUSE_DETECTED);
         mockMvc.perform(post("/api/users/refresh").cookie(new Cookie(COOKIE, second)))
@@ -218,7 +214,7 @@ class AuthTokenIntegrationTest {
         String deviceB = refreshCookieOf(login());
         refresh(deviceA);
 
-        refresh(deviceA); // 재사용 → A 계열만 폐기
+        refresh(deviceA); // 재사용이라 A 계열만 폐기된다
 
         assertThat(refresh(deviceB).getResponse().getStatus()).isEqualTo(200);
     }
@@ -232,7 +228,7 @@ class AuthTokenIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_EXPIRED"))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
-        // 만료는 폐기와 다름 — 행은 그대로
+        // 만료돼도 폐기된 것은 아니다
         assertThat(tokens().get(0).isRevoked()).isFalse();
     }
 
@@ -278,7 +274,7 @@ class AuthTokenIntegrationTest {
                 results.add(future.get(30, TimeUnit.SECONDS));
             }
 
-            // 두 요청이 모두 새 토큰을 받는 일(중복 발급)은 없음
+            // 두 요청이 모두 새 토큰을 받으면 안 된다
             assertThat(results).filteredOn("OK"::equals).hasSize(1);
             assertThat(results).filteredOn(r -> !"OK".equals(r))
                     .allMatch(r -> r.equals(ErrorCode.REFRESH_TOKEN_REUSED.name())
@@ -286,12 +282,12 @@ class AuthTokenIntegrationTest {
         } finally {
             executor.shutdownNow();
         }
-        // 엄격 정책: 재사용이 감지되었으므로 이긴 요청이 받은 토큰까지 계열 전체 폐기, 새 행은 1개만 생김
+        // 재사용으로 보고 이긴 요청의 토큰까지 폐기한다. 새 행은 하나만 생긴다
         assertThat(tokens()).hasSize(2);
         assertThat(activeTokens()).isZero();
     }
 
-    // ===== 로그아웃 =====
+    // 로그아웃
 
     @Test
     void 로그아웃하면_계열이_폐기되고_쿠키가_삭제되며_이후_재발급은_거부된다() throws Exception {
@@ -307,7 +303,7 @@ class AuthTokenIntegrationTest {
         mockMvc.perform(post("/api/users/refresh").cookie(new Cookie(COOKIE, second)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_REVOKED"));
-        // 이미 ROTATED였던 first의 사유는 유지 (덮어쓰지 않음)
+        // 이미 폐기된 토큰의 사유는 덮어쓰지 않는다
         assertThat(tokens().get(0).getRevokeReason()).isEqualTo(RefreshTokenRevokeReason.ROTATED);
         assertThat(tokens().get(1).getRevokeReason()).isEqualTo(RefreshTokenRevokeReason.LOGOUT);
         // 다른 기기의 로그인은 유지
@@ -325,7 +321,7 @@ class AuthTokenIntegrationTest {
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
     }
 
-    // ===== CSRF =====
+    // CSRF
 
     @Test
     void 허용하지_않은_출처의_재발급_로그아웃_요청은_쿠키가_있어도_403이고_토큰은_그대로다() throws Exception {
@@ -356,7 +352,7 @@ class AuthTokenIntegrationTest {
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
     }
 
-    // ===== 401 code (Access Token) =====
+    // 401 오류 코드
 
     @Test
     void 만료된_Access_Token은_TOKEN_EXPIRED() throws Exception {
@@ -409,7 +405,7 @@ class AuthTokenIntegrationTest {
         assertThat(refresh(raw).getResponse().getStatus()).isEqualTo(200);
     }
 
-    // ===== 계열 절대 만료 (V16) =====
+    // 절대 만료
 
     @Test
     void 계속_재발급해도_로그인_후_30일이_지나면_만료된다() throws Exception {
@@ -420,7 +416,7 @@ class AuthTokenIntegrationTest {
         raw = refreshCookieOf(refresh(raw));
         assertThat(tokens().get(1).getExpiresAt()).isEqualTo(NOW.plusDays(24));
 
-        // 20일째: 재발급 시각 + 14일(34일째)이 아니라 로그인 후 30일째로 잘림
+        // 재발급하고 14일 뒤가 아니라 로그인하고 30일째로 잘린다
         clock.set(NOW.plusDays(20));
         raw = refreshCookieOf(refresh(raw));
         assertThat(tokens().get(2).getExpiresAt()).isEqualTo(NOW.plusDays(30));
@@ -433,7 +429,7 @@ class AuthTokenIntegrationTest {
                 .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_EXPIRED"));
     }
 
-    // ===== 보관 정리 (V16) =====
+    // 보관 정리
 
     @Test
     void 만료된_지_보관_기간이_지난_Refresh_Token만_정리된다() throws Exception {
@@ -451,7 +447,7 @@ class AuthTokenIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_INVALID"));
         assertThat(refresh(recent).getResponse().getStatus()).isEqualTo(200);
-        // 다시 실행해도 더 지우지 않음
+        // 다시 실행해도 더 지우지 않는다
         assertThat(retentionCleaner.cleanUp().refreshTokens()).isZero();
     }
 }

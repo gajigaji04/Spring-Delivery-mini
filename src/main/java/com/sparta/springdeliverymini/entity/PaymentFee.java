@@ -3,15 +3,10 @@ package com.sparta.springdeliverymini.entity;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
-// 결제 1건의 플랫폼 수수료 계산 결과 (값 객체)
+// 결제 1건의 플랫폼 수수료. 자세한 규칙은 docs/money-policy.md.
 //
-// 금액 정책
-// - 원 단위 금액(가격·총액·결제액·수수료·정산액)은 모두 long으로 저장 → 소수점 없는 정수 금액
-// - 소수점이 생기는 계산(금액 × 수수료율)만 BigDecimal로 계산한 뒤 원 단위로 반올림
-//   (double은 0.1 같은 값을 정확히 표현하지 못해 오차가 생기므로 사용하지 않음)
-// - 반올림: 수수료를 원 단위 HALF_UP(0.5원 이상 올림)으로 한 번만 반올림
-// - 정산액은 따로 반올림하지 않고 "결제액 - 수수료"로 계산 → 수수료 + 정산액 = 결제액이 항상 성립
-// - 수수료율은 소수점 4자리(0.01%)까지, 0 이상 1 이하 (DB: numeric(5,4))
+// - 금액은 long, 수수료율 계산은 BigDecimal로 한다.
+// - 수수료만 원 단위로 반올림(HALF_UP)하고 정산액은 결제액에서 수수료를 뺀다. 그래야 둘을 더하면 항상 결제액이 된다.
 public record PaymentFee(BigDecimal rate, long feeAmount, long settlementAmount) {
 
     public static final RoundingMode ROUNDING_MODE = RoundingMode.HALF_UP;
@@ -23,20 +18,18 @@ public record PaymentFee(BigDecimal rate, long feeAmount, long settlementAmount)
         }
         validateRate(rate);
 
-        // 수수료율이 1 이하이므로 수수료는 결제액을 넘지 않음 → long 범위 안 (longValueExact로 한 번 더 보장)
+        // 수수료율이 1 이하라 결제액을 넘지 않는다
         long feeAmount = BigDecimal.valueOf(amount)
                 .multiply(rate)
                 .setScale(0, ROUNDING_MODE)
                 .longValueExact();
 
-        // DB(numeric(5,4))에 저장되는 값과 같도록 자릿수를 4자리로 맞춤 (0.05 → 0.0500)
+        // DB에 저장되는 값(소수점 4자리)과 같게 맞춘다
         return new PaymentFee(rate.setScale(RATE_SCALE), feeAmount, amount - feeAmount);
     }
 
-    // 부분 환불 1건의 수수료·정산액 (V21, docs/money-policy.md 부분 환불)
-    // 이번 환불 수수료 = 누적 환불액(이번 포함)의 수수료 − 이전 누적 환불액의 수수료 (각각 calculate로 반올림)
-    // → 환불마다 따로 반올림하면 생기는 1원 오차가 쌓이지 않음. 결제액 전부를 환불하면 수수료 합계 = 결제 수수료와 정확히 같음
-    // → 수수료율이 1 이하이고 반올림이 단조 증가라 0 ≤ 이번 수수료 ≤ 이번 환불액 (정산액도 0 이상)
+    // 부분 환불 1건의 수수료. 누적 환불액의 수수료에서 이전 누적 환불액의 수수료를 뺀다.
+    // 환불마다 따로 반올림하면 1원 오차가 쌓여, 전부 환불했을 때 결제 수수료와 맞지 않는다.
     public static PaymentFee refundPortion(long paymentAmount, BigDecimal rate, long refundedBefore, long refundAmount) {
         if (refundAmount <= 0) {
             throw new IllegalArgumentException("환불 금액은 0보다 커야 합니다: " + refundAmount);
@@ -51,7 +44,7 @@ public record PaymentFee(BigDecimal rate, long feeAmount, long settlementAmount)
         return new PaymentFee(rate.setScale(RATE_SCALE), feeAmount, refundAmount - feeAmount);
     }
 
-    // 수수료율 검증 — 설정값(PaymentFeeProperties) 바인딩 시에도 호출해 잘못된 설정이면 기동 실패
+    // 설정값을 읽을 때도 확인해 잘못된 수수료율이면 기동하지 않는다
     public static void validateRate(BigDecimal rate) {
         if (rate == null) {
             throw new IllegalArgumentException("수수료율을 지정해야 합니다.");

@@ -30,7 +30,7 @@
         VALUES (#{groupCode}, #{name}, #{description,jdbcType=VARCHAR}, #{now}, #{now}, #{admin})
     </insert>
 
-    <!-- version 조건: 조회한 뒤 다른 관리자가 먼저 고쳤으면 0행 → 나중 저장이 앞의 수정을 덮지 않음 -->
+    <!-- 조회한 뒤 다른 관리자가 먼저 고쳤으면 0행이 되어 앞의 수정을 덮지 않는다 -->
     <update id="updateGroup">
         UPDATE common_code_groups
            SET name = #{name},

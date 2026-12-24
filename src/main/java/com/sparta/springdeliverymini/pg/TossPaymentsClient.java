@@ -6,13 +6,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 토스페이먼츠 코어 API (승인·조회·취소) — 구현은 설정 toss.payments.mode로 하나만 빈 등록
-//   real(기본): TossPaymentsHttpClient — 토스 테스트 서버(api.tosspayments.com)를 테스트 키로 호출
-//   fake      : FakeTossPaymentsClient — 토스에 접속하지 않고 메모리에서 흉내 (오프라인 데모·장애 재현)
-//
-// 예외 약속 (구현 모두 같음)
-//   TossApiException          : 토스가 처리하고 명확히 거절 → 결과 확정
-//   TossUnknownResultException: 처리됐는지 모름 → 조회로 확인하거나 재시도 (실패로 단정하지 않음)
+// 토스 코어 API. toss.payments.mode가 real이면 토스 테스트 서버, fake면 메모리에서 흉내 내는 구현을 쓴다.
+// TossApiException은 거절이 확정된 것이고, TossUnknownResultException은 처리됐는지 모르는 것이라 조회로 확인해야 한다.
 public interface TossPaymentsClient {
 
     boolean enabled();
@@ -26,10 +21,10 @@ public interface TossPaymentsClient {
 
     TossPayment getPayment(String paymentKey);
 
-    // cancelAmount: null이면 전액 취소, 값이 있으면 그 금액만 부분 취소
+    // cancelAmount가 null이면 전액 취소
     TossPayment cancel(String paymentKey, String cancelReason, Long cancelAmount, String idempotencyKey);
 
-    // 거래 조회 (V33 대사) — 기간 안의 승인·취소 거래. startingAfter: 앞 페이지 마지막 거래의 transactionKey (처음은 null)
+    // startingAfter는 앞 페이지 마지막 거래의 transactionKey, 첫 페이지는 null
     List<TossTransaction> getTransactions(LocalDateTime start, LocalDateTime end, String startingAfter, int limit,
                                           Duration timeout);
 }

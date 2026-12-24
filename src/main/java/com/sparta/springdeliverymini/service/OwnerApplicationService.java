@@ -24,19 +24,15 @@ import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.Set;
 
-// 사장님 전환 신청·승인 (V17 승인제) — docs/api.md 사장님 전환 신청
-//
-// - 가입은 모두 CUSTOMER. 사장님은 신청 → 관리자 승인으로만 OWNER가 됨 (가입 요청의 role로 OWNER가 되던 구멍을 막음)
-// - 역할은 토큰이 아니라 DB 기준으로 확인 (토큰 발급 뒤 역할이 바뀌었을 수 있음)
-// - 진행 중 주문이 있으면 신청·승인 모두 409: 전환 뒤에는 고객 API가 403이 되어 그 주문을 취소·조회할 수 없게 되므로
+// 사장님은 신청한 뒤 관리자가 승인해야 OWNER가 된다.
+// 전환하면 고객 API를 쓸 수 없어 주문을 취소할 수 없으므로, 진행 중인 주문이 있으면 신청도 승인도 409
 @Slf4j
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class OwnerApplicationService {
 
-    // 배달완료·취소가 아닌 주문 = 고객이 아직 다뤄야 하는 주문
-    // 끝난 상태를 빼는 방식 → 중간 단계가 늘어도 빠뜨리지 않음
+    // 끝난 상태를 빼는 방식이라 중간 단계가 늘어도 빠뜨리지 않는다
     static final Set<OrderStatus> IN_PROGRESS_ORDER_STATUSES =
             EnumSet.complementOf(EnumSet.of(OrderStatus.DELIVERY_COMPLETED, OrderStatus.ORDER_CANCELLED));
 
@@ -44,7 +40,7 @@ public class OwnerApplicationService {
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
     private final Clock clock;
-    private final DemoAdminScope demoAdminScope; // 데모 관리자는 데모 회원의 신청만
+    private final DemoAdminScope demoAdminScope;
 
     @Transactional
     public OwnerApplicationResponse apply(String username, String businessName) {
@@ -60,7 +56,7 @@ public class OwnerApplicationService {
         requireNoInProgressOrders(user);
 
         OwnerApplication application = new OwnerApplication(user, businessName, LocalDateTime.now(clock));
-        // 동시에 두 번 신청하면 사전 검사를 둘 다 통과할 수 있음 → 부분 유니크 인덱스 위반을 즉시 확인해 409로 변환
+        // 동시에 신청하면 위 검사를 둘 다 통과할 수 있어, 바로 INSERT해서 UNIQUE 위반을 409로 바꾼다
         try {
             ownerApplicationRepository.saveAndFlush(application);
         } catch (DataIntegrityViolationException e) {
@@ -70,7 +66,7 @@ public class OwnerApplicationService {
         return OwnerApplicationResponse.from(application);
     }
 
-    // 내 최근 신청 — 역할과 무관하게 본인 것만 (승인 후 OWNER가 돼도 결과 확인 가능)
+    // 승인돼 OWNER가 된 뒤에도 결과를 볼 수 있도록 역할은 확인하지 않는다
     public OwnerApplicationResponse getMyLatest(String username) {
         User user = findUser(username);
         return ownerApplicationRepository.findFirstByUserIdOrderByIdDesc(user.getId())
@@ -93,8 +89,7 @@ public class OwnerApplicationService {
         User admin = validateAdmin(adminUsername);
         OwnerApplication application = findForUpdate(applicationId);
         demoAdminScope.requireUser(admin, application.getUser());
-        // 신청 뒤 새로 주문했을 수 있으므로 승인 시점에 다시 확인
-        // (상태 검사보다 뒤에 두면 이미 처리된 신청에 주문 오류가 나오므로 대기 중일 때만)
+        // 신청한 뒤 새로 주문했을 수 있다. 이미 처리된 신청에는 주문 오류가 나가지 않도록 대기 중일 때만 본다
         if (application.getStatus() == OwnerApplicationStatus.REQUESTED) {
             requireNoInProgressOrders(application.getUser());
         }
@@ -127,13 +122,12 @@ public class OwnerApplicationService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "사장님 전환 신청이 없습니다."));
     }
 
-    // 토큰은 유효하지만 그 사이 회원이 삭제된 경우 → 401 (다른 API와 같은 기준)
     private User findUser(String username) {
         return userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
     }
 
-    // SecurityConfig에서도 ADMIN만 허용하지만, 토큰 발급 후 역할이 바뀐 경우에 대비해 DB 기준으로 한 번 더 확인
+    // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
     private User validateAdmin(String username) {
         User user = findUser(username);
         if (user.getRole() != Role.ADMIN) {

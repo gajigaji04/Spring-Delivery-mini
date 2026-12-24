@@ -30,11 +30,7 @@ import { usePageMeta } from '../landing/motion';
 import { Reveal } from '../landing/Reveal';
 import '../styles/landing.css';
 
-/**
- * 공식 랜딩 (`/`) — 비로그인 방문자에게 서비스 소개, 로그인한 사용자는 역할별 첫 화면으로 바로 이동.
- * 소개하는 기능은 모두 실제 구현된 것만 (docs/api.md·frontend/README.md 기준). 통계·후기·회사 정보는 넣지 않음.
- * 목업의 금액·매장명은 예시 값.
- */
+/** 로그인한 사용자는 역할의 첫 화면으로 보낸다. 실제로 구현한 기능만 소개하고 목업의 금액은 예시다 */
 export default function LandingPage() {
   const { status, me } = useAuth();
   usePageMeta(
@@ -43,7 +39,7 @@ export default function LandingPage() {
     SERVICE_NAME,
   );
 
-  // 새로고침 직후 로그인 복구 중 — 랜딩이 잠깐 보였다가 이동하는 깜빡임 방지
+  // 로그인을 복구하는 동안 랜딩이 깜빡이지 않게 한다
   if (status === 'loading') return <BootScreen />;
   if (status === 'authenticated' && me) return <Navigate to={ROLE_HOME[me.role]} replace />;
 
@@ -67,7 +63,7 @@ export default function LandingPage() {
 }
 
 /* ---------------- Hero ---------------- */
-// 첫 화면 순차 진입 — 순서(n)마다 지연이 늘어남 (landing.css .lenter)
+// 순서대로 나타나도록 지연을 늘린다
 const enter = (n: number) => ({ '--enter': n }) as CSSProperties;
 
 function Hero() {
@@ -125,7 +121,7 @@ function Hero() {
   );
 }
 
-/* ---------------- 서비스 소개 (문제 → 해결) ---------------- */
+/* 서비스 소개 */
 const PROBLEMS: { icon: ReactNode; before: string; after: string; detail: string }[] = [
   {
     icon: <IconBell />,
@@ -238,7 +234,7 @@ function Features() {
   const [tab, setTab] = useState<Audience>('customer');
   const tabRefs = useRef<Record<Audience, HTMLButtonElement | null>>({ customer: null, owner: null });
 
-  // 탭 키보드 조작 (WAI-ARIA Tabs): 좌우 화살표·Home·End로 이동하면서 바로 선택
+  // 좌우 화살표, Home, End로 이동하면서 바로 선택한다 (WAI-ARIA Tabs)
   const onKeyDown = (e: KeyboardEvent) => {
     const order = TABS.map((t) => t.id);
     const i = order.indexOf(tab);
@@ -321,7 +317,7 @@ function Features() {
   );
 }
 
-/* ---------------- 주문·결제·정산 흐름 ---------------- */
+/* 주문, 결제, 정산 흐름 */
 const FLOW: { label: string; who: string; desc: string }[] = [
   { label: '주문 요청', who: '고객', desc: '메뉴와 배달 주소를 담아 주문' },
   { label: '결제 완료', who: '고객', desc: '카드 결제 · 사장님께 즉시 알림' },

@@ -10,10 +10,8 @@ import { CartProvider } from '../cart/CartContext';
 import { ToastProvider } from '../components/Toast';
 import { OwnerProvider } from '../owner/OwnerContext';
 
-/*
- * 화면 테스트 도구 (React Testing Library) — 테스트 파일 첫 줄에 `// @vitest-environment jsdom` 필요
- * 가짜로 바꾸는 것은 fetch뿐 → 로그인 복구·API 클라이언트·OwnerContext·토스트는 실제 코드가 함께 돈다
- */
+/* 화면 테스트 도구. 테스트 파일 첫 줄에 `// @vitest-environment jsdom`이 필요하다.
+   가짜로 바꾸는 것은 fetch뿐이고 나머지는 실제 코드가 돈다 */
 
 export interface Reply {
   status?: number;
@@ -28,10 +26,10 @@ export type FakeRoutes = Record<string, Handler>;
 let unexpected: string[] = [];
 
 afterEach(() => {
-  // vitest의 globals를 켜지 않아 자동 정리가 돌지 않음 → 직접
+  // vitest의 globals를 켜지 않아 자동으로 정리되지 않는다
   cleanup();
   vi.unstubAllGlobals();
-  // 화면이 닫힌 뒤 늦게 나가는 요청이 진짜 fetch로 가면 연결 실패 → 서버 깨우기 요청이 다음 테스트에 섞여 가끔 실패함
+  // 화면이 닫힌 뒤 늦게 나간 요청이 실패하면 서버 깨우기가 다음 테스트에 섞여 가끔 실패한다
   vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
   vi.useRealTimers();
   tokenStore.clear();
@@ -60,10 +58,7 @@ export interface SentRequest {
   body: unknown;
 }
 
-/**
- * 로그인된 회원으로 화면을 그림. path는 라우트 모양, url은 실제 주소.
- * sent에는 화면이 보낸 요청 중 조회(GET)를 뺀 것만 순서대로 쌓임
- */
+/** path는 라우트 모양, url은 실제 주소. sent에는 화면이 보낸 요청 중 GET을 뺀 것이 쌓인다 */
 export function renderApp(
   element: ReactElement,
   { role, storeIds = [], path = '/', url = path, routes }: { role: Role; storeIds?: number[]; path?: string; url?: string; routes: FakeRoutes },
@@ -130,7 +125,7 @@ export function renderApp(
       </ToastProvider>
     </MemoryRouter>,
   );
-  /** 서버가 사장님 화면으로 실시간 주문 알림을 보냄 */
+  /** 서버가 보내는 실시간 주문 알림을 흉내 낸다 */
   const emit = (event: OwnerOrderEvent) => {
     if (!stream) throw new Error('실시간 알림이 연결되지 않았습니다');
     stream.enqueue(new TextEncoder().encode(`event:order\ndata:${JSON.stringify(event)}\n\n`));

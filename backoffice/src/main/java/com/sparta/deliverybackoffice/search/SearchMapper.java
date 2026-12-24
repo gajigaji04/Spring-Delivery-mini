@@ -16,7 +16,7 @@ public interface SearchMapper {
     List<SearchResult.StoreItem> findStores(@Param("pattern") String pattern,
                                             @Param("owner") String owner, @Param("limit") int limit);
 
-    // 주문번호·주문한 회원 아이디·매장 이름이 정확히 일치하는 주문, 최신순. orderId는 숫자 검색어가 아니면 null
+    // 주문번호, 회원 아이디, 매장 이름이 정확히 일치하는 주문. 숫자 검색어가 아니면 orderId는 null
     List<SearchResult.OrderItem> findOrders(@Param("keyword") String keyword, @Param("orderId") Long orderId,
                                             @Param("owner") String owner, @Param("usernames") List<String> usernames,
                                             @Param("limit") int limit);

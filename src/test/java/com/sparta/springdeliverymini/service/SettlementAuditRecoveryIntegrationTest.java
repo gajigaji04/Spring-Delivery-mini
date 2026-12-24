@@ -27,11 +27,8 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 정산 감사 이력·집계 실패 기록·관리자 재집계(#39)를 실제 PostgreSQL로 검증
-// - 누락·실패분만 재집계되고, 이미 있는 정산은 상태와 관계없이 바뀌지 않는지
-// - 중복 요청, 스케줄러와의 동시 실행에도 정산·이력이 매장·날짜당 1건인지
-// - 확정·지급의 처리자·시각이 인증된 관리자 기준으로 기록되는지
-// SettlementIntegrationTest와 같은 설정(@Import)을 써서 Spring 컨텍스트·DB 컨테이너를 함께 사용
+// 빠지거나 실패한 정산만 재집계하고 이미 있는 정산은 바뀌지 않는지 확인한다.
+// SettlementIntegrationTest와 설정을 맞춰 컨텍스트와 컨테이너를 함께 쓴다
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
 class SettlementAuditRecoveryIntegrationTest {
@@ -41,7 +38,7 @@ class SettlementAuditRecoveryIntegrationTest {
     private static final LocalDateTime CONFIRMED_AT = LocalDateTime.of(2026, 11, 6, 9, 0);
     private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 11, 7, 10, 0);
 
-    // 집계를 일부러 실패시키는 임시 제약 — 11/5 정산 INSERT를 DB가 거부
+    // 집계를 일부러 실패시키는 제약
     private static final String BLOCK_CONSTRAINT = "test_block_aggregation";
 
     @Autowired private MutableClock clock;
@@ -83,11 +80,11 @@ class SettlementAuditRecoveryIntegrationTest {
     @AfterEach
     void tearDown() {
         unblockAggregation();
-        // FK 순서대로 삭제: 이력·실패 기록 → settlements → payments → orders(order_items는 CASCADE) → menus → stores → users
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -95,7 +92,7 @@ class SettlementAuditRecoveryIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // 주문 → 결제(수수료 5%) → 수락 → deliveredAt 시각에 배달완료
+    // 주문부터 배달완료까지 한 번에 처리한다
     private void deliveredOrder(StoreResponse store, long price, LocalDateTime deliveredAt) {
         clock.set(deliveredAt.minusHours(1));
         MenuResponse menu = menuService.createMenu(new MenuCreateRequest(store.id(), "메뉴", price, null), "owner1");
@@ -109,7 +106,7 @@ class SettlementAuditRecoveryIntegrationTest {
         orderService.statusOrder(order.id(), "owner1", OrderStatus.DELIVERY_COMPLETED);
     }
 
-    // 11/5 정산 INSERT가 CHECK 위반으로 실패하게 만듦 (NOT VALID: 기존 행은 검사하지 않음)
+    // 기존 행은 검사하지 않도록 NOT VALID로 추가한다
     private void blockAggregation() {
         jdbc.execute("ALTER TABLE settlements ADD CONSTRAINT " + BLOCK_CONSTRAINT
                 + " CHECK (settlement_date <> DATE '2026-11-05') NOT VALID");
@@ -119,7 +116,7 @@ class SettlementAuditRecoveryIntegrationTest {
         jdbc.execute("ALTER TABLE settlements DROP CONSTRAINT IF EXISTS " + BLOCK_CONSTRAINT);
     }
 
-    // 11/5 배달완료 1건 → 11/6 01:10 스케줄러 집계 → PENDING 정산 id
+    // 11/5 주문 1건을 스케줄러가 집계한 PENDING 정산
     private Long scheduledSettlementId() {
         deliveredOrder(chickenStore, 10000, LocalDateTime.of(2026, 11, 5, 12, 0));
         clock.set(AGGREGATED_AT);
@@ -133,13 +130,13 @@ class SettlementAuditRecoveryIntegrationTest {
         return failures.get(0);
     }
 
-    // ---- 재집계 ----
+    // 재집계
 
     @Test
     void 스케줄러가_놓친_날짜를_관리자가_재집계하면_정산이_만들어지고_집계_이력의_처리자는_그_관리자다() {
         deliveredOrder(chickenStore, 10000, LocalDateTime.of(2026, 11, 5, 12, 0));
 
-        // 11/20 실행 → catch-up 7일(11/13~11/19) 밖이라 스케줄러는 11/5를 집계하지 않음
+        // 11/13부터 11/19까지만 집계하므로 11/5는 빠진다
         LocalDateTime now = LocalDateTime.of(2026, 11, 20, 10, 0);
         clock.set(now);
         settlementScheduler.aggregateDailySettlements();
@@ -184,7 +181,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(settlementRepository.count()).isEqualTo(1);
         assertThat(settlementStatusHistoryRepository.count()).isEqualTo(1);
         Settlement reloaded = settlementRepository.findById(first.getId()).orElseThrow();
-        assertThat(reloaded.getUpdatedAt()).isEqualTo(first.getUpdatedAt()); // 기존 정산 행은 UPDATE되지 않음
+        assertThat(reloaded.getUpdatedAt()).isEqualTo(first.getUpdatedAt()); // 기존 정산 행은 바뀌지 않는다
     }
 
     @Test
@@ -192,7 +189,7 @@ class SettlementAuditRecoveryIntegrationTest {
         deliveredOrder(chickenStore, 10000, LocalDateTime.of(2026, 11, 5, 12, 0));
         blockAggregation();
 
-        // 1. 스케줄러 집계 실패 → 정산은 없고 실패 기록만 남음 (처리자 없음)
+        // 스케줄러가 실패하면 실패 기록만 남고 처리자는 없다
         clock.set(AGGREGATED_AT);
         settlementScheduler.aggregateDailySettlements();
 
@@ -209,7 +206,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(failed.lastFailedBy()).isNull();
         assertThat(failed.settlementId()).isNull();
 
-        // 2. 원인이 그대로인 채 관리자가 재집계 → 다시 실패, 같은 기록의 횟수·처리자만 갱신
+        // 원인이 그대로면 같은 기록의 횟수와 처리자만 바뀐다
         LocalDateTime retryAt = AGGREGATED_AT.plusHours(8);
         clock.set(retryAt);
         SettlementReaggregationResponse retry = adminSettlementService.reaggregate(NOV_5, chickenStore.id(), "admin");
@@ -226,7 +223,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(failedAgain.lastFailedAt()).isEqualTo(retryAt);
         assertThat(failedAgain.lastFailedBy()).isEqualTo(new SettlementActorResponse(adminId, "admin"));
 
-        // 3. 원인 해결 후 재집계 → 정산 생성, 실패 기록은 해결 처리 (처리자 = 재집계한 관리자)
+        // 원인을 해결하고 재집계하면 정산이 생기고 실패 기록이 해결된다
         unblockAggregation();
         LocalDateTime recoveredAt = AGGREGATED_AT.plusHours(9);
         clock.set(recoveredAt);
@@ -280,7 +277,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(singleFailure().storeId()).isEqualTo(snackStore.id());
     }
 
-    // ---- 동시 실행 ----
+    // 동시 실행
 
     @Test
     void 같은_재집계를_동시에_여러_번_요청해도_정산과_이력은_매장당_1건이다() throws Exception {
@@ -319,7 +316,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertSingleSettlementPerStore(2);
     }
 
-    // 모든 작업을 동시에 시작해 결과를 모음 — 예외가 나면 테스트 실패
+    // 모두 동시에 시작해 결과를 모은다. 예외가 나면 테스트가 실패한다
     private <T> List<T> runConcurrently(List<Callable<T>> tasks) throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(tasks.size());
         CountDownLatch start = new CountDownLatch(1);
@@ -346,12 +343,12 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(settlementRepository.count()).isEqualTo(stores);
         assertThat(settlementRepository.findByStoreIdAndSettlementDate(chickenStore.id(), NOV_5)).isPresent();
         assertThat(settlementRepository.findByStoreIdAndSettlementDate(snackStore.id(), NOV_5)).isPresent();
-        // 집계 이력(→ PENDING)도 정산마다 정확히 1건, 실패 기록은 없음
+        // 집계 이력도 정산마다 1건이고 실패 기록은 없다
         assertThat(settlementStatusHistoryRepository.count()).isEqualTo(stores);
         assertThat(settlementAggregationFailureRepository.count()).isZero();
     }
 
-    // ---- 재집계 대상 제한 ----
+    // 재집계 대상 제한
 
     @Test
     void 이미_정산이_있는_매장은_PENDING_CONFIRMED_PAID_모두_재집계가_막히고_정산은_바뀌지_않는다() {
@@ -370,10 +367,10 @@ class SettlementAuditRecoveryIntegrationTest {
         clock.set(PAID_AT.plusDays(1));
         assertReaggregationRejected("PAID");
 
-        // 날짜 전체 재집계는 건너뛰기만 함
+        // 날짜 전체를 재집계하면 건너뛰기만 한다
         assertThat(adminSettlementService.reaggregate(NOV_5, null, "admin").created()).isZero();
 
-        // 지급완료 정산은 그대로 — 금액·지급 시각·이력 모두 변화 없음 (중복 지급 없음)
+        // 지급된 정산은 금액도 이력도 바뀌지 않는다
         Settlement reloaded = settlementRepository.findById(id).orElseThrow();
         assertThat(settlementRepository.count()).isEqualTo(1);
         assertThat(reloaded.getStatus()).isEqualTo(SettlementStatus.PAID);
@@ -394,7 +391,7 @@ class SettlementAuditRecoveryIntegrationTest {
     void 아직_집계할_수_없는_날짜와_없는_매장은_재집계할_수_없다() {
         deliveredOrder(chickenStore, 10000, LocalDateTime.of(2026, 11, 5, 12, 0));
 
-        // 11/6 00:30 → 11/5는 01:00부터 집계 가능
+        // 11/5는 01:00부터 집계할 수 있다
         clock.set(LocalDateTime.of(2026, 11, 6, 0, 30));
         assertThatThrownBy(() -> adminSettlementService.reaggregate(NOV_5, null, "admin"))
                 .isInstanceOf(ApiException.class).extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
@@ -435,7 +432,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(settlementRepository.findByStoreIdAndSettlementDate(snackStore.id(), NOV_5)).isEmpty();
     }
 
-    // ---- 감사 이력 ----
+    // 감사 이력
 
     @Test
     void 확정과_지급의_처리자와_시각이_이력에_기록되고_인증된_관리자와_일치한다() {
@@ -452,7 +449,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(paid.confirmedBy()).isEqualTo(new SettlementActorResponse(adminId, "admin"));
         assertThat(paid.paidBy()).isEqualTo(new SettlementActorResponse(admin2Id, "admin2"));
 
-        // 이력 조회 — 집계(스케줄러) → 확정(admin) → 지급(admin2), 시각은 정산의 확정·지급 시각과 같음
+        // 차례로 스케줄러의 집계, admin의 확정, admin2의 지급
         List<SettlementStatusHistoryResponse> histories = adminSettlementService.getHistories(id, "admin");
         assertThat(histories).extracting(SettlementStatusHistoryResponse::fromStatus)
                 .containsExactly(null, SettlementStatus.PENDING, SettlementStatus.CONFIRMED);
@@ -464,7 +461,7 @@ class SettlementAuditRecoveryIntegrationTest {
         assertThat(histories).extracting(SettlementStatusHistoryResponse::changedAt)
                 .containsExactly(AGGREGATED_AT, CONFIRMED_AT, PAID_AT);
 
-        // DB에 저장된 처리자 id가 인증된 관리자의 id와 같음
+        // 처리자는 인증된 관리자다
         assertThat(jdbc.queryForObject("SELECT actor_user_id FROM settlement_status_histories "
                 + "WHERE settlement_id = ? AND to_status = 'CONFIRMED'", Long.class, id)).isEqualTo(adminId);
         assertThat(jdbc.queryForObject("SELECT actor_user_id FROM settlement_status_histories "
@@ -483,7 +480,7 @@ class SettlementAuditRecoveryIntegrationTest {
     void 거부된_전이와_중복_지급은_이력을_남기지_않고_처음_처리자가_유지된다() {
         Long id = scheduledSettlementId();
 
-        // 확정 전 지급 → 409, 이력은 집계 1건뿐
+        // 확정하기 전에 지급하면 409이고 이력은 집계 1건뿐이다
         clock.set(CONFIRMED_AT);
         assertThatThrownBy(() -> adminSettlementService.pay(id, "admin"))
                 .isInstanceOf(InvalidSettlementStatusException.class);
@@ -493,7 +490,7 @@ class SettlementAuditRecoveryIntegrationTest {
         clock.set(PAID_AT);
         adminSettlementService.pay(id, "admin");
 
-        // 다른 관리자의 중복 확정·지급 → 409, 이력·처리자 그대로
+        // 다른 관리자가 다시 확정하거나 지급해도 이력은 그대로다
         clock.set(PAID_AT.plusDays(1));
         assertThatThrownBy(() -> adminSettlementService.confirm(id, "admin2"))
                 .isInstanceOf(InvalidSettlementStatusException.class);
@@ -520,7 +517,7 @@ class SettlementAuditRecoveryIntegrationTest {
                 try {
                     return adminSettlementService.pay(id, admin).paidBy().username();
                 } catch (InvalidSettlementStatusException e) {
-                    return null; // 행 잠금으로 기다린 뒤 PAID를 읽고 거부됨
+                    return null; // 기다린 뒤 PAID를 읽고 거부된다
                 }
             });
         }

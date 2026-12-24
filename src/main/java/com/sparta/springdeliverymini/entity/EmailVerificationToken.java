@@ -8,10 +8,8 @@ import lombok.NoArgsConstructor;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-// 이메일 인증 토큰 (V24) — 인증 메일 링크 1개 = 행 1개, 원문은 저장하지 않고 SHA-256 해시만 (service.EmailVerificationService)
-// - 인증할 주소(email)를 함께 저장: 인증이 끝나야 users.email이 됨 (그 전에는 기존 주소가 그대로 비밀번호 찾기에 쓰임)
-// - 한 번만 쓸 수 있음: 인증·새 링크 발급·변경 취소 중 하나가 일어나면 usedAt이 채워지고 다시 살아나지 않음
-// - 주소·해시·만료 시각은 생성 후 바뀌지 않음 (PasswordResetToken과 같은 방식)
+// 이메일 인증 링크 1개. 원문은 저장하지 않고 해시만 저장한다.
+// 인증할 주소를 함께 저장해, 인증이 끝나야 users.email이 바뀐다
 @Entity
 @Table(name = "email_verification_tokens")
 @Getter
@@ -48,7 +46,7 @@ public class EmailVerificationToken {
         this.expiresAt = expiresAt;
     }
 
-    // email은 User.normalizeEmail로 정규화한 값 (DB CHECK email = lower(email))
+    // email은 User.normalizeEmail을 거친 값이어야 한다
     public static EmailVerificationToken issue(Long userId, String email, String tokenHash,
                                                LocalDateTime now, Duration ttl) {
         if (userId == null || email == null || email.isBlank() || tokenHash == null || tokenHash.isBlank()
@@ -58,12 +56,12 @@ public class EmailVerificationToken {
         return new EmailVerificationToken(userId, email, tokenHash, now, now.plus(ttl));
     }
 
-    // 아직 쓰지 않았고 만료 전 (만료 시각과 같은 순간부터는 쓸 수 없음)
+    // 만료 시각과 같으면 쓸 수 없다
     public boolean isUsable(LocalDateTime now) {
         return usedAt == null && now.isBefore(expiresAt);
     }
 
-    // 인증에 사용 — 쓸 수 없는 토큰이면 예외 (호출하는 쪽이 isUsable로 먼저 판단해 400으로 응답)
+    // 부르는 쪽에서 isUsable을 먼저 확인한다
     public void use(LocalDateTime now) {
         if (!isUsable(now)) {
             throw new IllegalStateException("이미 사용했거나 만료된 이메일 인증 토큰입니다.");

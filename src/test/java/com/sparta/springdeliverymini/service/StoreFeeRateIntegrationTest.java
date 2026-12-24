@@ -23,15 +23,12 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 매장별 수수료율을 실제 PostgreSQL로 검증 (docs/money-policy.md)
-// - 결제 시점의 매장 수수료율(없으면 공통 5%)이 결제에 스냅샷으로 저장됨
-// - 수수료율을 바꿔도 이미 저장된 결제·정산(확정·지급 포함)은 바뀌지 않음
-// - 결제 후 배달완료 전에 바뀌어도, 환불 차감도 결제 시점 수수료율 기준
+// 수수료율을 바꿔도 이미 저장된 결제와 정산은 바뀌지 않고, 환불도 결제할 때의 수수료율로 차감해야 한다
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
 class StoreFeeRateIntegrationTest {
 
-    private static final long PRICE = 10000; // 5% → 수수료 500 / 3% → 300 / 10% → 1000
+    private static final long PRICE = 10000; // 수수료가 5%면 500, 3%면 300, 10%면 1000
 
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
@@ -73,23 +70,22 @@ class StoreFeeRateIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: 차감 기록 → settlements → payments → orders → menus → stores → users
-        // 정산을 참조하는 감사 이력·실패 기록(V11)을 먼저 삭제
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementCarryoverRepository.deleteAllInBatch();
         settlementRefundRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
-        storeFeeRateHistoryRepository.deleteAllInBatch(); // 변경 이력(V29)이 stores·users를 참조
+        storeFeeRateHistoryRepository.deleteAllInBatch(); // stores와 users를 참조한다
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
     private PaymentResponse paidOrder(LocalDateTime paidAt) {
         clock.set(paidAt);
@@ -147,8 +143,6 @@ class StoreFeeRateIntegrationTest {
     private static LocalDateTime nov(int day, int hour) {
         return LocalDateTime.of(2026, 11, day, hour, 0);
     }
-
-    // ===== 테스트 =====
 
     @Test
     void 매장_수수료율이_없으면_공통_수수료율로_결제된다() {
@@ -285,7 +279,7 @@ class StoreFeeRateIntegrationTest {
     @Test
     void 수수료율을_바꿀_때마다_처리자와_이전_값이_남고_값이_그대로면_남지_않는다() {
         clock.set(nov(5, 12));
-        adminStoreService.clearFeeRate(store.id(), "admin"); // 원래 없음 → 변경 아님
+        adminStoreService.clearFeeRate(store.id(), "admin"); // 원래 없었으므로 변경이 아니다
         changeFeeRate("0.03");
         changeFeeRate("0.0300");                             // 같은 값
         changeFeeRate("0");

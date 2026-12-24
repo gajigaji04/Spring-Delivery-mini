@@ -30,10 +30,9 @@ import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 토스 일 대사를 실제 PostgreSQL + 가짜 PG로 검증 (V33) — 불일치 발견 → 원인 해결 → 자동 해결까지
-// 가짜 PG의 거래는 지금 시각에 생기므로 오늘 날짜를 대사 (관리자 API는 어제까지만 허용)
+// 가짜 PG의 거래는 지금 시각에 생기므로 오늘 날짜로 대사한다
 @SpringBootTest(properties = "toss.payments.mode=fake")
-@AutoConfigureMockMvc // FakeTossPaymentIntegrationTest와 같은 설정 → 컨텍스트 재사용
+@AutoConfigureMockMvc // FakeTossPaymentIntegrationTest와 설정을 맞춰 컨텍스트를 함께 쓴다
 @Import(TestcontainersConfiguration.class)
 class ReconciliationIntegrationTest {
 
@@ -77,7 +76,7 @@ class ReconciliationIntegrationTest {
         before = reconcile();
     }
 
-    // 커밋 직후 취소는 전용 스레드에서 함(PgCancelDispatcher) → 결과를 확인하기 전에 끝나기를 기다림
+    // 커밋 직후의 취소는 다른 스레드에서 하므로 끝나기를 기다린다
     private void awaitPgCancel() {
         await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
     }
@@ -131,7 +130,7 @@ class ReconciliationIntegrationTest {
             assertThat(m.getInternalAmount()).isNull();
             assertThat(m.getComparedAmount()).isEqualTo(TOTAL);
         });
-        assertThat(paymentRepository.count()).isZero(); // 찾기만 하고 고치지 않음
+        assertThat(paymentRepository.count()).isZero(); // 찾기만 하고 고치지 않는다
 
         tossPaymentService.confirm(lost, CUSTOMER, null, null);
         reconcile();
@@ -167,7 +166,7 @@ class ReconciliationIntegrationTest {
             assertThat(m.getComparedAmount()).isEqualTo(30000);
         });
 
-        // 다른 날짜를 대사해도 열린 불일치는 함께 다시 확인 → 달라진 금액이 반영됨
+        // 다른 날짜를 대사해도 열린 불일치는 다시 확인한다
         fakeToss.cancel(key, "토스 관리자 화면에서 취소", 5000L, "manual-2");
         reconciliationService.reconcile(LocalDate.now(clock).minusDays(5)).orElseThrow();
         assertThat(mismatches(key)).singleElement().satisfies(m -> assertThat(m.getComparedAmount()).isEqualTo(25000));
@@ -194,7 +193,7 @@ class ReconciliationIntegrationTest {
         assertThat(waiting).extracting(PaymentAttemptResponse::paymentKey)
                 .containsExactly(second.paymentKey(), first.paymentKey());
 
-        // 다시 확인 → 복구 작업이 결제로 기록
+        // 다시 확인하면 복구 작업이 결제로 기록한다
         Long firstId = waiting.get(1).id();
         assertThat(adminPaymentAttemptService.recheck(firstId, "admin1").handledBy()).isEqualTo("admin1");
         assertThatThrownBy(() -> adminPaymentAttemptService.recheck(firstId, "admin1"))
@@ -204,7 +203,7 @@ class ReconciliationIntegrationTest {
         assertThat(paymentAttemptRepository.findByPaymentKey(first.paymentKey()).orElseThrow().getStatus())
                 .isEqualTo(PaymentAttemptStatus.RECORDED);
 
-        // 닫기 → 토스에 돈이 남아 있으면 PG_ONLY로 드러남
+        // 닫아도 토스에 돈이 남아 있으면 PG_ONLY로 드러난다
         assertThat(adminPaymentAttemptService.close(waiting.getFirst().id(), "토스에서 취소함", "admin1").status())
                 .isEqualTo(PaymentAttemptStatus.CLOSED);
         reconcile();

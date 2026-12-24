@@ -4,13 +4,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
 
-// application.yml의 owner-stream.* — 사장님 실시간 주문 알림(SSE, #76) 설정 (event.OwnerOrderStreamRegistry)
-// - timeout: 연결 하나의 최대 유지 시간. Access Token 만료(15분)보다 짧게 두어, 끊긴 뒤 다시 연결할 때
-//   새 토큰과 DB 기준 역할·매장 소유권을 다시 확인하게 함 (오래 열린 연결이 권한 변경을 계속 무시하지 않도록)
-// - heartbeat: 주석 한 줄(:ping)을 보내는 간격. 프록시·로드밸런서의 유휴 연결 끊김을 막고, 이미 끊긴 연결을 찾아 정리
-// - max-connections-per-user: 한 사용자의 동시 연결 상한(탭 여러 개). 넘으면 가장 오래된 연결을 닫음
-//   (새로고침 직후 이전 탭 연결이 아직 정리되지 않은 경우가 흔해, 새 연결을 거절하지 않고 오래된 쪽을 정리)
-// - send-queue-capacity: 전송 대기열 크기. 가득 차면 그 알림은 버림 → 화면은 재연결·주기 조회로 따라잡음
+// owner-stream.*
+//
+// timeout: 다시 연결할 때 역할과 매장 소유권을 확인하도록 Access Token 만료(15분)보다 짧게 둔다.
+// heartbeat: 프록시가 유휴 연결을 끊지 않게 하고, 이미 끊긴 연결을 찾는다.
+// max-connections-per-user: 넘으면 새 연결을 거절하지 않고 가장 오래된 연결을 닫는다. 새로고침 직후에는 이전 연결이 남아 있을 수 있다.
+// send-queue-capacity: 가득 차면 알림을 버린다. 화면은 다시 조회해 따라잡는다.
 @ConfigurationProperties(prefix = "owner-stream")
 public record OwnerStreamProperties(Duration timeout, Duration heartbeat, int maxConnectionsPerUser,
                                     int sendQueueCapacity) {

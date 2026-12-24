@@ -34,7 +34,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-// 회원가입 — 고객만 가입(V17, OWNER·ADMIN 400) / 내 정보 조회(#62) — DB 기준 역할·OWNER 매장 id (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
 
@@ -43,7 +42,7 @@ class UserServiceTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuthTokenService authTokenService;
     @Mock private PasswordResetTokenRepository passwordResetTokenRepository;
-    @Mock private DemoDataProperties demoDataProperties; // 기본 false → 공개 데모 계정 아님
+    @Mock private DemoDataProperties demoDataProperties; // 기본값이 false라 공개 데모 계정이 아니다
     @Mock private EmailVerificationService emailVerificationService; // 대기 중인 주소 없음(null)
 
     @InjectMocks
@@ -59,7 +58,7 @@ class UserServiceTest {
         verifyNoInteractions(userRepository, passwordEncoder);
     }
 
-    // V17 승인제 — 사장님은 가입 후 전환 신청 + 관리자 승인으로만
+    // 사장님은 가입한 뒤 전환을 신청하고 승인받아야 한다
     @Test
     void OWNER로는_가입할_수_없다() {
         SignupRequest request = new SignupRequest("owner1", "password123", Role.OWNER);
@@ -121,7 +120,7 @@ class UserServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
-    // ===== 비밀번호·이메일 변경 (V23) =====
+    // 비밀번호·이메일 변경
 
     @Test
     void 공개_데모_계정은_비밀번호를_바꿀_수_없다() {
@@ -159,7 +158,7 @@ class UserServiceTest {
                 .extracting("code").isEqualTo(ErrorCode.INVALID_CURRENT_PASSWORD);
     }
 
-    // ===== 이메일 인증 (V24) — 주소는 인증 링크를 열어야 확정 (EmailVerificationService) =====
+    // 이메일 인증
 
     @Test
     void 가입할_때_입력한_이메일은_바로_저장하지_않고_인증_메일을_요청한다() {

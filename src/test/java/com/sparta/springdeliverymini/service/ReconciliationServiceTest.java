@@ -45,9 +45,9 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// 대사 판정 규칙과 실패 경로 (V33) — 토스 응답이 이상할 때 정상 결제를 불일치로 만들지 않는지
+// 토스 응답이 이상할 때 정상 결제를 불일치로 만들면 안 된다
 @ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT) // 공통 기본 응답을 @BeforeEach에 모아 둠
+@MockitoSettings(strictness = Strictness.LENIENT) // 공통 응답을 @BeforeEach에 모아 둬 쓰지 않는 테스트도 있다
 class ReconciliationServiceTest {
 
     private static final LocalDate DATE = LocalDate.of(2026, 12, 23);

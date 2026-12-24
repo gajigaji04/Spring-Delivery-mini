@@ -30,8 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 부분 환불(V21)을 실제 PostgreSQL로 검증 — 환불 1건 단위의 정산 차감, 남은 금액 한도, 동시 요청
-// (토스 결제의 부분 취소 호출은 TossPaymentIntegrationTest)
+// 토스 부분 취소 호출은 TossPaymentIntegrationTest에서 확인한다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
@@ -78,7 +77,7 @@ class PartialRefundIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서: 정산 연결 기록 → 환불 기록 → 정산 → 결제 → 주문 → 메뉴 → 매장 → 회원
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementCarryoverRepository.deleteAllInBatch();
@@ -118,7 +117,7 @@ class PartialRefundIntegrationTest {
     @Test
     void 부분_환불은_환불한_날_이후_정산에서_환불_1건씩_차감된다() {
         Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
-        aggregate(LocalDate.of(2026, 11, 5)); // 판매 10,000 → 지급 9,500
+        aggregate(LocalDate.of(2026, 11, 5)); // 판매 10,000, 지급 9,500
 
         clock.set(LocalDateTime.of(2026, 11, 6, 10, 0));
         adminPaymentService.partialRefund(paymentId, 3000, "음료 누락", "admin");
@@ -127,15 +126,15 @@ class PartialRefundIntegrationTest {
         aggregate(LocalDate.of(2026, 11, 6));
         aggregate(LocalDate.of(2026, 11, 7));
 
-        // 11/5 정산은 그대로 (이미 만들어진 정산은 바뀌지 않음)
+        // 이미 만든 정산은 바뀌지 않는다
         assertThat(settlement(LocalDate.of(2026, 11, 5)).getSettlementAmount()).isEqualTo(9500);
-        // 11/6: 3,000원 환불(수수료 150) → 정산액 2,850 차감, 판매 없음 → 이월 2,850
+        // 환불 3,000에서 수수료 150을 뺀 2,850을 차감한다. 판매가 없어 모두 이월한다
         Settlement nov6 = settlement(LocalDate.of(2026, 11, 6));
         assertThat(nov6.getRefundCount()).isEqualTo(1);
         assertThat(nov6.getRefundAmount()).isEqualTo(3000);
         assertThat(nov6.getRefundFee()).isEqualTo(150);
         assertThat(nov6.getCarriedOutAmount()).isEqualTo(2850);
-        // 11/7: 2,000원 환불(수수료 100) + 11/6 이월 2,850 → 이월 4,750
+        // 환불 2,000에서 수수료 100을 뺀 1,900에 이월 2,850을 더한다
         Settlement nov7 = settlement(LocalDate.of(2026, 11, 7));
         assertThat(nov7.getRefundAmount()).isEqualTo(2000);
         assertThat(nov7.getCarriedInAmount()).isEqualTo(2850);
@@ -144,12 +143,12 @@ class PartialRefundIntegrationTest {
         Payment payment = paymentRepository.findById(paymentId).orElseThrow();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
         assertThat(payment.getRefundedAmount()).isEqualTo(5000);
-        // 원 결제 기록은 바뀌지 않음
+        // 원래 결제 기록은 바뀌지 않는다
         assertThat(payment.getAmount()).isEqualTo(PRICE);
         assertThat(payment.getSettlementAmount()).isEqualTo(9500);
     }
 
-    // 부분 환불된 결제를 판매에서 빼면 판매는 사라지고 환불만 차감됨 → 매장이 받을 돈이 줄어듦
+    // 부분 환불된 결제를 판매에서 빼면 환불만 차감돼 매장이 받을 돈이 줄어든다
     @Test
     void 배달완료_당일에_부분_환불해도_판매는_그대로_정산되고_환불만_차감된다() {
         Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
@@ -174,7 +173,7 @@ class PartialRefundIntegrationTest {
         adminPaymentService.refund(paymentId, "admin"); // 남은 3,334원
         aggregate(LocalDate.of(2026, 11, 6));
 
-        // 부분·전액 환불 모두 처리한 관리자가 남음 (V29)
+        // 처리한 관리자가 남는다
         Long adminId = userRepository.findByUsername("admin").orElseThrow().getId();
         assertThat(paymentRefundRepository.findAll()).hasSize(3)
                 .allSatisfy(refund -> assertThat(refund.getRefundedBy().getId()).isEqualTo(adminId));
@@ -192,7 +191,7 @@ class PartialRefundIntegrationTest {
     void 같은_결제에_부분_환불이_동시에_들어와도_남은_금액을_넘지_않는다() throws Exception {
         Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
         clock.set(LocalDateTime.of(2026, 11, 6, 10, 0));
-        int threads = 8; // 3,000원씩 8건 → 3건(9,000원)만 성공, 나머지는 남은 금액 초과 400
+        int threads = 8; // 3,000원씩 8건 중 3건만 성공하고 나머지는 남은 금액을 넘어 400
 
         ExecutorService executor = Executors.newFixedThreadPool(threads);
         CountDownLatch start = new CountDownLatch(1);

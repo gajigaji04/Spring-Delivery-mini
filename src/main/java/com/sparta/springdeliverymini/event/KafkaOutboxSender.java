@@ -11,7 +11,6 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 
-// Outbox → Kafka 발행 (#42) — 기본 전달 방법 (outbox.delivery=kafka 또는 지정 없음)
 @Component
 @RequiredArgsConstructor
 @ConditionalOnProperty(name = "outbox.delivery", havingValue = "kafka", matchIfMissing = true)
@@ -20,8 +19,7 @@ public class KafkaOutboxSender implements OutboxSender {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final OutboxProperties properties;
 
-    // 메시지 키 = 주문 id → 같은 주문의 이벤트는 같은 파티션
-    // 메타데이터를 못 받는 등 send 자체가 예외를 던져도 실패 결과로 바꿔 다른 이벤트 발행은 계속
+    // send가 바로 예외를 던져도 실패한 결과로 바꿔 다른 이벤트를 계속 처리하게 한다
     @Override
     public CompletableFuture<?> send(OutboxEvent event) {
         ProducerRecord<String, String> record = new ProducerRecord<>(

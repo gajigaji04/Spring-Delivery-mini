@@ -34,10 +34,9 @@ import type {
   SearchResult,
 } from './types';
 
-// 화면에서 쓰는 API 모음 — URL·파라미터 기준은 docs/api.md "API 목록"
+// 기준은 docs/api.md
 export const authApi = {
-  // 가입은 항상 고객 — 사장님은 가입 후 전환 신청 + 관리자 승인 (V17)
-  // 이메일은 선택 (V23) — 비우면 보내지 않음, 나중에 내 정보에서 등록
+  // 가입은 항상 고객이다. 이메일은 비우면 보내지 않는다
   signup: (username: string, password: string, email?: string) =>
     request('/api/users/signup', {
       method: 'POST',
@@ -53,7 +52,7 @@ export const authApi = {
         withCredentials: true,
       })
     ).data,
-  // 배포 데모 체험 — 데모가 꺼진 배포는 빈 배열. 관리자는 비밀번호 없이 체험 로그인 (응답은 일반 로그인과 같음)
+  // 데모가 꺼진 배포에서는 빈 배열이다
   demoAccounts: () => get<DemoAccount[]>('/api/users/demo-accounts', undefined, false),
   demoAdminLogin: async () =>
     (
@@ -65,7 +64,7 @@ export const authApi = {
     ).data,
   logout: () => request('/api/users/logout', { method: 'POST', auth: false, withCredentials: true }),
   me: () => get<MyInfo>('/api/users/me'),
-  // 비밀번호 변경·설정 (V23) — Refresh 쿠키를 함께 보내 지금 기기의 로그인만 남김 (다른 기기 로그인은 서버가 폐기)
+  // Refresh 쿠키를 함께 보내야 서버가 지금 기기의 로그인만 남긴다
   changePassword: (newPassword: string, currentPassword?: string) =>
     request('/api/users/me/password', {
       method: 'PATCH',
@@ -79,10 +78,10 @@ export const authApi = {
         body: { email, ...(currentPassword ? { currentPassword } : {}) },
       })
     ).data,
-  // 이메일 인증 (V24) — 메일 링크의 토큰, 로그인 없이 호출
+  // 메일 링크의 토큰으로 인증한다. 로그인하지 않아도 된다
   confirmEmailVerification: (token: string) =>
     request('/api/users/email-verification/confirm', { method: 'POST', body: { token }, auth: false }),
-  // 비밀번호 찾기 (V23) — 가입 여부와 관계없이 202
+  // 가입 여부와 관계없이 202
   requestPasswordReset: (email: string) =>
     request('/api/users/password-reset', { method: 'POST', body: { email }, auth: false }),
   confirmPasswordReset: (token: string, newPassword: string) =>
@@ -93,16 +92,16 @@ export const storeApi = {
   list: (page: number, size = 20) => getPage<Store>('/api/stores', { page, size }, false),
   get: (id: number) => get<Store>(`/api/stores/${id}`, undefined, false),
   create: async (name: string) => (await request<Store>('/api/stores', { method: 'POST', body: { name } })).data,
-  // 통째로 바꿈 — 소개를 비우면 지워짐 (V30)
+  // 모두 바꾸므로 소개를 비우면 지워진다
   update: async (id: number, body: { name: string; description: string }) =>
     (await request<Store>(`/api/stores/${id}`, { method: 'PUT', body })).data,
   orders: (id: number, page: number, size = 20) => getPage<Order>(`/api/stores/${id}/orders`, { page, size }),
 };
 
 export const menuApi = {
-  // 서버에 매장 필터가 없음 → 매장 화면은 받은 페이지에서 storeId로 거른다 (docs/api.md 메뉴 목록)
+  // 서버에 매장 필터가 없어 화면에서 storeId로 거른다
   list: (page: number, size = 100) => getPage<Menu>('/api/menus', { page, size }, false),
-  // 없거나 삭제된 메뉴는 404 MENU_NOT_FOUND — 장바구니 판매 종료 확인에 씀 (cart/cartValidation)
+  // 없거나 삭제된 메뉴는 404
   get: (id: number) => get<Menu>(`/api/menus/${id}`, undefined, false),
   create: async (body: { storeId: number; name: string; price: number; description?: string }) =>
     (await request<Menu>('/api/menus', { method: 'POST', body })).data,
@@ -115,9 +114,8 @@ export const orderApi = {
   // keyset: 첫 페이지는 afterId 없이, 다음은 X-Next-After-Id 값 (뒤 페이지도 응답 시간 일정)
   list: (afterId: number | null, size = 20) => getPage<Order>('/api/orders', { afterId: afterId ?? undefined, size }),
   get: (id: number) => get<OrderDetail>(`/api/orders/${id}`),
-  // 주소는 우편번호·도로명·상세로 나눠 보냄 (#77) — 상세 주소가 비면 보내지 않음(서버는 null로 저장)
-  // 배달 요청사항은 비면 보내지 않음(서버는 null로 저장)
-  // idempotencyKey: 같은 키로 다시 보내면 서버가 새로 만들지 않고 이미 만든 주문을 돌려줌 (V28, cart/orderKey)
+  // 상세 주소와 요청사항은 비면 보내지 않는다.
+  // 같은 idempotencyKey로 다시 보내면 서버가 이미 만든 주문을 돌려준다
   create: async (
     items: { menuId: number; quantity: number }[],
     address: AddressInput,
@@ -138,7 +136,7 @@ export const orderApi = {
       })
     ).data,
   cancel: (id: number) => request(`/api/orders/${id}/cancel`, { method: 'PATCH' }),
-  /** 사장님 주문 거절 (V27) — 수락 대기 주문만, 결제는 서버가 전액 취소 */
+  /** 수락 대기 주문만 거절할 수 있고 결제는 서버가 취소한다 */
   rejectReasons: () => get<RejectReason[]>('/api/order-reject-reasons'),
   reject: (id: number, reasonCode: string, detail: string) =>
     request(`/api/orders/${id}/reject`, { method: 'PATCH', body: { reasonCode, detail: detail || undefined } }),
@@ -159,15 +157,12 @@ export const paymentApi = {
   get: (id: number) => get<Payment>(`/api/payments/${id}`),
 };
 
-/** 토스페이먼츠 테스트 모드 결제 (V20, docs/api.md 토스페이먼츠 결제 장) */
+/** 토스페이먼츠 결제 */
 export const tossApi = {
   config: () => get<TossConfig>('/api/payments/toss/config'),
   checkout: async (orderId: number) =>
     (await request<TossCheckout>('/api/payments/toss/checkout', { method: 'POST', body: { orderId } })).data,
-  /**
-   * 결제창 성공 후 서버 승인. Idempotency-Key는 토스 주문번호 — 새로 고침·재시도가 같은 키로 가서
-   * 서버가 처음 응답을 돌려줌 (승인은 한 번)
-   */
+  /** 새로 고치거나 재시도해도 승인이 한 번만 되도록 토스 주문번호를 Idempotency-Key로 쓴다 */
   confirm: async (params: { orderId: number; paymentKey: string; tossOrderId: string; amount: number }) =>
     (
       await request<Payment>('/api/payments/toss/confirm', {
@@ -178,7 +173,7 @@ export const tossApi = {
     ).data,
 };
 
-/** 가짜 결제창의 인증 단계 — 서버가 toss.payments.mode=fake일 때만 있음 (V21) */
+/** 서버가 가짜 PG 모드일 때만 있다 */
 export type FakeTossScenario = 'SUCCESS' | 'CARD_REJECTED' | 'RESPONSE_LOST' | 'PG_DELAYED';
 export const fakeTossApi = {
   authorize: async (tossOrderId: string, amount: number, scenario: FakeTossScenario) =>
@@ -216,7 +211,7 @@ export const ownerApplicationApi = {
 };
 
 export const adminApi = {
-  // 배포 데모 데이터 초기화 — 데모 매장 정산·주문·승인 대기 신청을 처음 상태로 (데모가 꺼진 배포는 404, 1분 간격 429)
+  // 데모가 꺼진 배포에서는 404, 1분 안에 다시 부르면 429
   resetDemoData: async () =>
     (await request<{ resetAt: string }>('/api/admin/demo-data/reset', { method: 'POST' })).data,
   ownerApplications: (status: OwnerApplicationStatus, page: number, size = 20) =>
@@ -228,7 +223,7 @@ export const adminApi = {
       .data,
   settlements: (date: string, status?: SettlementStatus) =>
     get<AdminSettlement[]>('/api/admin/settlements', { date, status }),
-  /** 정산이 있는 가장 최근 날짜(yyyy-MM-dd) — 없으면 null. 데모 관리자는 데모 매장 기준 */
+  /** 정산이 없으면 null */
   latestSettlementDate: async () => (await get<{ date: string | null }>('/api/admin/settlements/latest-date')).date,
   confirm: async (id: number) =>
     (await request<AdminSettlement>(`/api/admin/settlements/${id}/confirm`, { method: 'PATCH' })).data,
@@ -238,14 +233,14 @@ export const adminApi = {
     getPage<OutboxEvent>('/api/admin/outbox-events', { status, page, size }),
   republish: async (id: number) =>
     (await request<OutboxEvent>(`/api/admin/outbox-events/${id}/republish`, { method: 'POST' })).data,
-  // 대사 (V33 토스, V34 정산)
+  // 대사
   mismatches: (status: MismatchStatus, page: number, size = 20) =>
     getPage<ReconciliationMismatch>('/api/admin/reconciliations/mismatches', { status, page, size }),
   closeMismatch: (id: number, note: string) =>
     request<void>(`/api/admin/reconciliations/mismatches/${id}/close`, { method: 'PATCH', body: { note } }),
   reconciliationRuns: (page: number, size = 20) =>
     getPage<ReconciliationRun>('/api/admin/reconciliations', { page, size }),
-  /** 토스 조회 실패는 오류가 아니라 status가 FAILED인 기록으로 옴 */
+  /** 토스 조회에 실패하면 오류가 아니라 status가 FAILED인 기록이 온다 */
   runReconciliation: async (kind: ReconciliationKind, date: string) =>
     (await request<ReconciliationRun>(`/api/admin/reconciliations?kind=${kind}&date=${date}`, { method: 'POST' })).data,
   reviewAttempts: (page: number, size = 20) =>
@@ -255,7 +250,7 @@ export const adminApi = {
     request<PaymentAttempt>(`/api/admin/payment-attempts/${id}/close`, { method: 'PATCH', body: { note } }),
 };
 
-// 운영 관리 모듈(backoffice, 별도 앱) — 토큰은 기존 앱이 발급한 것을 그대로 씀
+// backoffice는 다른 앱이지만 토큰은 기존 앱이 발급한 것을 쓴다
 const CODE_GROUPS = '/api/backoffice/code-groups';
 const backoffice = async <T>(path: string, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown): Promise<T> =>
   (await request<T>(path, { method, body, baseUrl: '' })).data;

@@ -9,7 +9,7 @@ import { Money, orderStatusLabel, orderStatusTone, StatusBadge, won } from '../.
 import { useAsync } from '../../hooks/useAsync';
 import { seoulDate, shortDate } from '../../owner/derive';
 
-/** 주문·매출 통계 (운영 관리 모듈 backoffice) — 매출은 결제일, 환불은 환불일 기준이라 배달완료일 기준인 정산과 다를 수 있음 */
+/** 매출은 결제일 기준이라 배달완료일 기준인 정산과 다를 수 있다 */
 export default function AdminStatisticsPage() {
   const { me } = useAuth();
   const [days, setDays] = useState<(typeof STAT_PERIODS)[number]>(30);
@@ -42,7 +42,7 @@ export default function AdminStatisticsPage() {
       </div>
       <ErrorMessage error={error} />
       {loading && !data && <DelayedSpinner />}
-      {/* 조회에 실패하면 이전 기간의 숫자를 남기지 않음 — 고른 기간의 값으로 오해하지 않도록 */}
+      {/* 조회에 실패하면 고른 기간의 값으로 오해하지 않도록 이전 숫자를 지운다 */}
       {data && !error && (
         <div className={`stats${loading ? ' stats--loading' : ''}`} aria-busy={loading}>
           <div className="stat-tiles">
@@ -61,7 +61,7 @@ export default function AdminStatisticsPage() {
             />
           </div>
 
-          {/* key: 기간이 바뀌면 고른 날짜를 버림 */}
+          {/* 기간이 바뀌면 고른 날짜를 버린다 */}
           <SalesChart key={data.from} daily={data.daily} />
 
           <div className="stat-cols">

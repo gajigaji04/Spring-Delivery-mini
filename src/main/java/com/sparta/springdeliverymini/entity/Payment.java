@@ -10,82 +10,60 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-// BaseEntity 상속 → created_at(기록 생성 시각), updated_at(기록 수정 시각) 자동 기록
 @Entity
 @Table(name = "payments")
 @Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED) // JPA용 기본 생성자, 외부에서 new 금지
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Payment extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // 결제한 주문
-    // 주문 1건당 결제는 1건만 가능 → order_id에 unique 제약
-    // 동시에 같은 주문을 결제하는 요청이 들어와도 DB에서 중복 저장을 막음
-    // 취소·환불은 전액만 지원 → 같은 결제 행의 상태만 바뀌므로 주문당 결제 1건(@OneToOne)을 유지 (V9)
-    // TODO(@ManyToOne 전환): 결제 실패 후 재결제·부분 취소 등 한 주문에 결제 기록이 여러 건 필요해지면
-    //  @ManyToOne으로 바꾸고 unique 제거
-    //  (unique 제약은 새 Flyway 마이그레이션에서 DROP CONSTRAINT uk8vo36cen604as7etdfwmyjsxt로 삭제, docs/database.md 참고)
+    // 주문 1건에 결제 1건. order_id UNIQUE가 동시 결제를 막는다
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "order_id", nullable = false, unique = true)
     private Order order;
 
-    // 결제 금액
-    // 요청값이 아닌 주문 총액(Order.totalPrice)을 그대로 저장
     @Column(nullable = false)
     private long amount;
 
-    // 플랫폼 수수료 (계산·반올림 정책은 PaymentFee 참고)
-    // 결제 시점의 수수료율을 함께 저장 → 설정값이 나중에 바뀌어도 이 결제의 계산 근거가 남음
+    // 결제 시점의 수수료율을 남겨 설정이 바뀌어도 계산 근거를 알 수 있게 한다
     @Column(nullable = false, precision = 5, scale = 4)
     private BigDecimal feeRate;
 
-    // 수수료 = 결제 금액 × 수수료율 (원 단위 HALF_UP 반올림)
     @Column(nullable = false)
     private long feeAmount;
 
-    // 사장님 정산액 = 결제 금액 - 수수료 (수수료 + 정산액 = 결제 금액)
+    // 결제 금액에서 수수료를 뺀 값
     @Column(nullable = false)
     private long settlementAmount;
 
-    // 결제 수단 (현재는 CARD만 허용)
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PaymentMethod paymentMethod;
 
-    // 결제 시각
-    // createdAt과 지금은 거의 같은 값이지만 의미가 다름
-    // createdAt: DB에 기록된 시각(기술적 기록) / paidAt: 결제가 승인된 시각(업무 데이터)
-    // 이후 PG 연동 시 승인 시각을 PG 응답값으로 받으면 두 값이 달라질 수 있어 별도 필드로 유지
+    // 결제가 승인된 시각. 저장된 시각인 createdAt과 의미가 다르다
     @Column(nullable = false)
     private LocalDateTime paidAt;
 
-    // 결제 상태 — COMPLETED로 시작, 취소(CANCELLED)·환불(REFUNDED)은 최종 상태 (PaymentStatus 참고)
-    // 금액 필드는 취소·환불 후에도 바뀌지 않음 → 환불 차감액은 이 결제의 금액 그대로
+    // 취소나 환불로 상태가 바뀌어도 금액 필드는 바꾸지 않는다
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
-    // 취소 시각 — CANCELLED일 때만 있음 (DB CHECK 제약, V9)
+    // CANCELLED일 때만 있다
     private LocalDateTime cancelledAt;
 
-    // 전액 환불이 끝난 시각 — REFUNDED일 때만 있음 (DB CHECK 제약, V9)
-    // 정산 차감 기준 시각은 환불 1건마다의 PaymentRefund.refundedAt (V21부터, 부분 환불 포함)
+    // 전액 환불이 끝난 시각. 정산 차감은 환불 1건마다의 PaymentRefund.refundedAt을 기준으로 한다
     private LocalDateTime refundedAt;
 
-    // 누적 환불액 (V21) — 원 결제 금액(amount)은 그대로 두고 환불 진행 상태만 기록
-    // 0 = 환불 없음, 0 < x < amount = PARTIALLY_REFUNDED, amount = REFUNDED (DB CHECK 제약)
-    // 환불 1건의 금액·수수료는 payment_refunds에 따로 남음 (정산 차감 단위)
+    // 누적 환불액. 0보다 크고 결제 금액보다 작으면 PARTIALLY_REFUNDED
     @Column(nullable = false)
     private long refundedAmount;
 
-    // PG 승인 정보 (V20) — 토스페이먼츠를 거친 결제만 있음, 모의 결제(POST /api/payments)는 모두 null
-    // 네 값은 함께 있거나 함께 없음 (DB CHECK 제약). 승인 후 바뀌지 않음 → updatable = false
-    // pgPaymentKey: 토스 결제 키 — UNIQUE라 같은 키의 승인 요청이 다시 와도 결제가 두 번 저장되지 않음
-    // pgApprovedAt: 토스 승인 시각. paidAt(서버 기록 시각, 정산 기준)과 따로 둠
-    //   → 승인 결과를 늦게 확인해 기록한 경우(타임아웃 후 재시도) 정산 기준 시각이 이미 집계된 날로 들어가지 않음
+    // 토스를 거친 결제만 있고 모의 결제는 모두 null.
+    // pgApprovedAt은 토스 승인 시각이다. 승인을 늦게 확인하면 이미 집계한 날짜로 들어갈 수 있어 정산에는 paidAt을 쓴다
     @Enumerated(EnumType.STRING)
     @Column(length = 20, updatable = false)
     private PgProvider pgProvider;
@@ -99,9 +77,7 @@ public class Payment extends BaseEntity {
     @Column(updatable = false)
     private LocalDateTime pgApprovedAt;
 
-    // paidAt은 호출하는 쪽(PaymentService)이 Clock 기준 현재 시각을 넘김
-    // 엔티티 안에서 LocalDateTime.now()를 부르면 JVM 시간대에 의존하고 테스트에서 시각을 고정할 수 없음
-    // 수수료·정산액은 밖에서 받지 않고 결제 금액과 수수료율로 여기서 계산 → 세 금액이 항상 서로 맞음
+    // 수수료와 정산액을 여기서 계산해 세 금액이 항상 맞게 한다
     public Payment(Order order, long amount, BigDecimal feeRate, PaymentMethod paymentMethod, LocalDateTime paidAt) {
         PaymentFee fee = PaymentFee.calculate(amount, feeRate);
         this.order = order;
@@ -114,8 +90,7 @@ public class Payment extends BaseEntity {
         this.status = PaymentStatus.COMPLETED;
     }
 
-    // PG(토스페이먼츠) 승인 결과로 만드는 결제 — 금액·수수료 계산은 모의 결제와 같음
-    // amount는 호출하는 쪽(PaymentService)이 주문 총액과 토스 승인 금액이 같은지 확인한 뒤 넘김
+    // 주문 총액과 토스 승인 금액이 같은지는 PaymentService가 먼저 확인한다
     public static Payment approvedByGateway(Order order, long amount, BigDecimal feeRate, PaymentMethod paymentMethod,
                                             LocalDateTime paidAt, PgProvider provider, String paymentKey,
                                             String pgOrderId, LocalDateTime approvedAt) {
@@ -131,14 +106,11 @@ public class Payment extends BaseEntity {
         return payment;
     }
 
-    // PG를 거친 결제인지 — 취소·환불 때 PG 결제 취소 API도 호출해야 하는지 판단
     public boolean isGatewayPayment() {
         return pgProvider != null;
     }
 
-    // 결제 취소 (배달 전) — COMPLETED에서만 가능
-    // 주문 상태(주문수락 전인지)는 Order.cancel()이 판단, 이 메서드는 결제 상태만 확인
-    // cancelledAt은 호출하는 쪽(OrderService)이 Clock 기준 현재 시각을 넘김
+    // 배달 전 취소. 주문이 취소할 수 있는 상태인지는 Order.cancel()이 판단한다
     public void cancel(LocalDateTime cancelledAt) {
         if (cancelledAt == null) {
             throw new IllegalArgumentException("취소 시각이 필요합니다.");
@@ -151,18 +123,15 @@ public class Payment extends BaseEntity {
         this.cancelledAt = cancelledAt;
     }
 
-    // 남은 금액 전부 환불 (배달완료 후) — 기존 전액 환불 API(PATCH .../refund)
-    // 부분 환불이 없던 결제면 결제 금액 전부 = 기존 전액 환불과 같은 금액·수수료
+    // 남은 금액을 모두 환불한다
     public PaymentRefund refund(LocalDateTime refundedAt, User refundedBy) {
         return refund(refundableAmount(), "전액 환불", refundedAt, refundedBy);
     }
 
-    // 환불 1건 (배달완료 후, V21 부분 환불) — COMPLETED·PARTIALLY_REFUNDED이고 주문이 배달완료일 때만
-    // 누적 환불액이 결제 금액에 닿으면 REFUNDED(최종, refundedAt 기록), 아니면 PARTIALLY_REFUNDED
-    // 결제 금액·수수료·정산액(원 결제 기록)은 바꾸지 않음 → 환불분은 반환하는 PaymentRefund에 따로 남음
-    // 호출하는 쪽(AdminPaymentService)이 결제 행을 잠근 뒤 부름 → 동시 환불이 남은 금액을 넘지 않음
+    // 원래 결제 금액은 바꾸지 않고 환불 1건을 PaymentRefund로 남긴다.
+    // 동시 환불이 남은 금액을 넘지 않도록 결제 행을 잠그고 불러야 한다
     public PaymentRefund refund(long refundAmount, String reason, LocalDateTime refundedAt, User refundedBy) {
-        // 상태를 바꾸기 전에 확인 (누가 환불했는지 모르는 환불은 만들지 않음, V29)
+        // 누가 환불했는지 모르는 환불은 만들지 않는다
         if (refundedBy == null) {
             throw new IllegalArgumentException("환불을 처리한 관리자가 필요합니다.");
         }
@@ -180,7 +149,7 @@ public class Payment extends BaseEntity {
         if (refundedAt.isBefore(order.getDeliveredAt())) {
             throw new IllegalArgumentException("환불 시각은 배달완료 시각보다 앞설 수 없습니다.");
         }
-        // 금액 범위(0 < 환불액 ≤ 남은 금액)는 PaymentFee.refundPortion이 확인 — 서비스가 먼저 400으로 거르고 여기는 최종 방어
+        // 서비스가 먼저 400으로 거르고, 여기서는 마지막으로 확인한다
         PaymentFee portion = PaymentFee.refundPortion(amount, feeRate, refundedAmount, refundAmount);
         this.refundedAmount += refundAmount;
         if (this.refundedAmount == amount) {
@@ -193,12 +162,11 @@ public class Payment extends BaseEntity {
                 refundedAt, refundedBy);
     }
 
-    // 아직 환불하지 않은 금액
     public long refundableAmount() {
         return amount - refundedAmount;
     }
 
-    // 이미 끝난 결제(취소·환불)에 다시 취소·환불을 요청한 경우의 구분 값 — 중복 요청으로 안내하기 위함
+    // 중복 요청으로 안내할 수 있게 구분한다
     private ErrorCode alreadyClosedCode() {
         return status == PaymentStatus.REFUNDED ? ErrorCode.PAYMENT_ALREADY_REFUNDED : ErrorCode.PAYMENT_ALREADY_CANCELLED;
     }

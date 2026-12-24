@@ -8,15 +8,15 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 정산 기간 규칙 검증 (docs/settlement-policy.md 3·4장)
+// 규칙은 docs/settlement-policy.md 3장과 4장
 class SettlementPeriodTest {
 
     private static final LocalDate NOV_1 = LocalDate.of(2026, 11, 1);
     private static final LocalDate NOV_5 = LocalDate.of(2026, 11, 5);
-    // 11/6 01:00 이후 → 11/5까지 확정
+    // 11/5까지 확정된 시각
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 6, 9, 0);
 
-    // ===== 반열림 구간 =====
+    // 반열림 구간
 
     @Test
     void 날짜_범위는_시작일_0시_포함_종료일_다음날_0시_미포함_구간으로_변환된다() {
@@ -34,7 +34,7 @@ class SettlementPeriodTest {
         assertThat(period.end()).isEqualTo(LocalDateTime.of(2026, 11, 6, 0, 0));
     }
 
-    // ===== 확정 시각 (D+1 01:00) =====
+    // 확정 시각 (D+1 01:00)
 
     @Test
     void 다음날_01시부터_전날이_확정된다() {
@@ -63,7 +63,7 @@ class SettlementPeriodTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ===== 기간 검증 =====
+    // 기간 검증
 
     @Test
     void 시작일이_종료일보다_늦으면_거부한다() {
@@ -84,7 +84,7 @@ class SettlementPeriodTest {
 
     @Test
     void range는_확정_여부를_보지_않고_기간_규칙만_검사한다() {
-        // 오늘·미래 날짜도 허용 (일 정산 기록 조회용)
+        // 일 정산 기록 조회는 오늘과 미래 날짜도 허용한다
         LocalDate today = LocalDate.of(2026, 11, 6);
         SettlementPeriod period = SettlementPeriod.range(today, today.plusDays(30));
         assertThat(period.from()).isEqualTo(today);

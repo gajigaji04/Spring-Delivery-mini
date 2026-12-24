@@ -18,10 +18,8 @@ import java.net.http.HttpResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// prod 프로필(application-prod.yml)을 실제로 적용해 띄운 뒤 HTTP로 노출 정책 확인 (#54)
-// test 프로필 뒤에 prod를 적용 → 겹치는 설정은 prod가 우선. DB는 Testcontainers가 연결하고,
-// 필수 환경변수는 ProdProfileGuard 통과용 값만 지정 (Redis·Kafka는 기동 중 접속하지 않음)
-// 관리 포트도 임의 포트(0)로 열어 서비스 포트와 분리된 상태를 그대로 검증
+// prod 프로필로 띄워 무엇이 노출되는지 HTTP로 확인한다. 필수 환경변수는 기동 점검을 통과할 값만 넣는다.
+// 관리 포트를 나눈 상태로 확인하려고 둘 다 임의 포트를 쓴다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "DB_URL=jdbc:postgresql://overridden-by-testcontainers/delivery",
         "DB_USERNAME=guard-check-only",
@@ -94,21 +92,21 @@ class ProdProfileIntegrationTest {
         for (String path : new String[]{"/actuator/env", "/actuator/info", "/actuator/metrics",
                 "/actuator/heapdump", "/actuator/loggers", "/actuator/beans", "/actuator/configprops"}) {
             assertThat(get(managementPort, path, admin).statusCode()).as(path).isEqualTo(404);
-            // 관리 포트에도 SecurityConfig가 적용됨 — health·prometheus 외 Actuator는 토큰 없으면 401
+            // 관리 포트에서도 health와 prometheus 말고는 토큰이 필요하다
             assertThat(get(managementPort, path, null).statusCode()).as(path).isEqualTo(401);
         }
     }
 
-    // prod에서는 환경변수(CORS_ALLOWED_ORIGINS)로 지정한 출처만 허용 (#61)
+    // CORS_ALLOWED_ORIGINS로 지정한 출처만 허용한다
     @Test
     void CORS는_환경변수로_지정한_출처만_허용한다() throws Exception {
         HttpResponse<String> allowed = preflight("https://app.example.com");
         assertThat(allowed.statusCode()).isEqualTo(200);
         assertThat(allowed.headers().firstValue("Access-Control-Allow-Origin")).hasValue("https://app.example.com");
-        // Refresh Token 쿠키(HttpOnly) 때문에 자격 증명 허용 — 허용 출처에만 (V15)
+        // Refresh Token 쿠키 때문에 허용 출처에는 자격 증명을 허용한다
         assertThat(allowed.headers().firstValue("Access-Control-Allow-Credentials")).hasValue("true");
 
-        // local 기본값(localhost:5173)은 prod에 적용되지 않음
+        // local 기본값은 prod에 적용되지 않는다
         HttpResponse<String> denied = preflight("http://localhost:5173");
         assertThat(denied.statusCode()).isEqualTo(403);
         assertThat(denied.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();

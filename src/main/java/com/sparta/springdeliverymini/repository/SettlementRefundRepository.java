@@ -9,10 +9,9 @@ import java.util.List;
 
 public interface SettlementRefundRepository extends JpaRepository<SettlementRefund, Long> {
 
-    // 정산에서 차감한 환불 목록
     List<SettlementRefund> findAllBySettlementId(Long settlementId);
 
-    // 사장님 일 정산 상세용 — 환불 1건·결제·주문을 함께 조회(N+1 방지), 환불 시각 순
+    // 응답에 결제와 주문 정보가 들어가므로 함께 조회한다
     @Query("""
             SELECT r FROM SettlementRefund r
             JOIN FETCH r.paymentRefund pr

@@ -12,7 +12,7 @@ export default function OwnerStoresPage() {
   const { me, reloadMe } = useAuth();
   const owner = useOwner();
   const storeIds = me?.storeIds ?? [];
-  // 내 매장 id는 /me(DB 기준)에서 받음 → 매장 수만큼 단건 조회
+  // 매장 id는 /me에서 받아 하나씩 조회한다
   const { data: stores, error, loading, reload } = useAsync(
     () => Promise.all(storeIds.map((id) => storeApi.get(id))),
     [storeIds.join(',')],
@@ -32,7 +32,7 @@ export default function OwnerStoresPage() {
     }
   };
 
-  // 매장 전환 버튼의 이름(OwnerContext)도 함께 새로 받음
+  // 매장 전환 버튼의 이름도 새로 받는다
   const onSaved = () => {
     reload();
     void owner.reload();

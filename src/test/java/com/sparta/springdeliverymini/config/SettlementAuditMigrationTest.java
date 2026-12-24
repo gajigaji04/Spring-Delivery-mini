@@ -16,8 +16,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V11(정산 상태 변경 이력, 집계 실패 기록)이 V10 데이터가 있는 DB에서도 안전하게 적용되는지,
-// 기존 정산을 건드리지 않는지, 새 제약이 잘못된 이력·실패 기록을 거부하는지 검증
+// 기존 정산이 있는 DB에 V11을 적용하고 새 제약이 잘못된 기록을 거부하는지 확인한다
 class SettlementAuditMigrationTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 6, 9, 0);
@@ -33,10 +32,9 @@ class SettlementAuditMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V10까지만 적용
         flyway(dataSource, "10").migrate();
 
-        // 2. 기존 데이터 — 관리자, 매장 2개, 상태별 정산 3건 (1: PAID, 2: PENDING, 3: CONFIRMED)
+        // 정산 1은 PAID, 2는 PENDING, 3은 CONFIRMED
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'ADMIN', 'admin')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1), (2, '피자집', 1)");
@@ -47,7 +45,6 @@ class SettlementAuditMigrationTest {
                         + "(3, 2, '2026-11-05', 1, 10000, 500, 9500, 9500, 'CONFIRMED', ?, NULL)",
                 AT.minusDays(1), AT, AT);
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 
@@ -77,7 +74,7 @@ class SettlementAuditMigrationTest {
         assertThat(paid.get("paid_at")).isNotNull();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlements", Integer.class)).isEqualTo(3);
 
-        // 처리자를 알 수 없는 과거 전이는 채워 넣지 않음
+        // 처리자를 알 수 없는 과거 기록은 채우지 않는다
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_status_histories WHERE settlement_id = 1",
                 Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_aggregation_failures WHERE store_id = 2",
@@ -119,7 +116,7 @@ class SettlementAuditMigrationTest {
 
     @Test
     void 같은_정산의_같은_전이_이력은_한_번만_저장된다() {
-        // 정산 1은 "과거 이력 없음" 검증에 쓰므로 정산 3 사용 (테스트끼리 DB를 함께 씀)
+        // 정산 1은 과거 이력이 없는지 확인하는 데 쓰므로 정산 3을 쓴다
         insertHistory(3, "PENDING", "CONFIRMED", 2L);
 
         assertThatThrownBy(() -> insertHistory(3, "PENDING", "CONFIRMED", 2L))
@@ -156,14 +153,14 @@ class SettlementAuditMigrationTest {
         assertThatThrownBy(() -> jdbc.update(insert, "2026-11-08", "FAILED", 0, AT, AT, null, null, null))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("settlement_aggregation_failures_count_check");
-        // FAILED인데 해결 시각이 있음 / RESOLVED인데 해결 시각이 없음
+        // 상태와 해결 시각이 맞지 않는 경우
         assertThatThrownBy(() -> jdbc.update(insert, "2026-11-08", "FAILED", 1, AT, AT, AT, null, null))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("settlement_aggregation_failures_resolved_at_check");
         assertThatThrownBy(() -> jdbc.update(insert, "2026-11-08", "RESOLVED", 1, AT, AT, null, null, null))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("settlement_aggregation_failures_resolved_at_check");
-        // FAILED인데 연결된 정산이 있음
+        // FAILED인데 연결된 정산이 있는 경우
         assertThatThrownBy(() -> jdbc.update(insert, "2026-11-08", "FAILED", 1, AT, AT, null, null, 1L))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("settlement_aggregation_failures_resolved_info_check");

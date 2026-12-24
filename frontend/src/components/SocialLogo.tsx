@@ -1,7 +1,4 @@
-/**
- * 소셜 공급자 로고 (인라인 SVG — 외부 이미지 요청 없이, Icons와 같은 방식)
- * 모양·색은 각 공급자 로그인 버튼 가이드의 심볼을 따름. 모르는 공급자는 아무것도 그리지 않음
- */
+/** 외부 이미지를 요청하지 않도록 SVG를 직접 넣는다. 모르는 공급자는 그리지 않는다 */
 export function SocialLogo({ provider, size = 18 }: { provider: string; size?: number }) {
   if (provider === 'kakao') {
     return (

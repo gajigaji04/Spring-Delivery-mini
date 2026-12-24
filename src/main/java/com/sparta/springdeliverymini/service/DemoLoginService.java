@@ -15,12 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-// 배포 데모 "체험하기" (docs/operations.md 9-6, docs/api.md 데모 체험 장)
-//
-// - 고객·사장님: 공개 데모 비밀번호를 내려 주고 로그인 화면이 아이디·비밀번호를 채움 → 일반 로그인 API 그대로
-// - 관리자: 비밀번호를 프론트(빌드 결과·응답)에 두지 않음 → 이 서비스가 비밀번호 없이 데모 관리자로 토큰을 발급
-//   대신 데모 관리자는 데모 회원·매장 데이터만 다룸 (DemoAdminScope), 비밀번호·이메일 변경 불가 (UserService)
-// - demo-data.enabled=false(운영 기본값)면 목록은 빈 배열, 관리자 체험 로그인은 404 → 데모가 아닌 배포에서는 열리지 않음
+// 배포 데모의 체험하기 로그인. 고객과 사장님은 공개 비밀번호로 일반 로그인을 하고, 관리자는 비밀번호를 공개하지 않으려고 여기서 바로 토큰을 발급한다.
+// 데모가 꺼져 있으면 목록은 비어 있고 관리자 체험은 404다
 @Slf4j
 @Service
 @Transactional(readOnly = true)
@@ -31,7 +27,6 @@ public class DemoLoginService {
     private final UserRepository userRepository;
     private final AuthTokenService authTokenService;
 
-    // 로그인 화면 체험 버튼 목록 — 고객·사장님은 공개 비밀번호 포함, 관리자는 비밀번호 없음(체험 로그인 API 사용)
     public List<DemoAccountResponse> getAccounts() {
         if (!properties.enabled()) {
             return List.of();
@@ -42,14 +37,13 @@ public class DemoLoginService {
                 new DemoAccountResponse(Role.ADMIN, properties.adminUsername(), null));
     }
 
-    // 관리자 체험 로그인 — 일반 로그인과 같은 토큰(Access + Refresh 계열)
-    // 쓰기 트랜잭션: Refresh Token 행을 저장함
+    // Refresh Token을 저장하므로 쓰기 트랜잭션이다
     @Transactional
     public IssuedTokens loginAsDemoAdmin() {
         if (!properties.enabled()) {
             throw unavailable();
         }
-        // 시드 전(첫 기동 중)이거나 같은 아이디가 관리자가 아니면 체험 불가 — 다른 역할 회원에게 관리자 토큰을 주지 않도록
+        // 같은 아이디의 회원이 관리자가 아니면 토큰을 주지 않는다
         User admin = userRepository.findByUsername(properties.adminUsername())
                 .filter(user -> user.getRole() == Role.ADMIN)
                 .orElseThrow(this::unavailable);

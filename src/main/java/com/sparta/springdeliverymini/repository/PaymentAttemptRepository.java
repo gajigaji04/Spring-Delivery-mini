@@ -18,8 +18,8 @@ import java.util.Optional;
 
 public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, Long> {
 
-    // 승인 시도 생성 — 같은 결제 키의 동시 요청에도 1행 (예외 없이 0을 돌려주므로 트랜잭션이 깨지지 않음)
-    // 네이티브 INSERT라 Auditing이 동작하지 않아 created_at·updated_at도 직접 채움
+    // 같은 결제 키가 동시에 와도 한 행만 만든다. 이미 있으면 예외 없이 0을 돌려줘 트랜잭션이 이어진다.
+    // 네이티브 INSERT라 Auditing이 동작하지 않아 시각도 직접 넣는다
     @Modifying
     @Query(value = """
             INSERT INTO payment_attempts (order_id, pg_provider, payment_key, pg_order_id, amount, status,
@@ -31,12 +31,12 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
                        @Param("pgOrderId") String pgOrderId, @Param("amount") long amount,
                        @Param("nextCheckAt") LocalDateTime nextCheckAt, @Param("now") LocalDateTime now);
 
-    // 상태를 바꾸기 전 행 잠금 — 결제 기록·보상 취소·복구 작업이 한 번에 하나씩 판단
+    // 결제 기록, 보상 취소, 복구 작업이 한 번에 하나씩 판단하도록 행을 잠근다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM PaymentAttempt a WHERE a.paymentKey = :paymentKey")
     Optional<PaymentAttempt> findByPaymentKeyForUpdate(@Param("paymentKey") String paymentKey);
 
-    // 확인할 때가 된 행 — 다른 작업자가 잡은 행은 건너뜀 (idx_payment_attempts_open)
+    // 다른 작업자가 잡은 행은 건너뛴다
     @Query(value = """
             SELECT * FROM payment_attempts
             WHERE status IN ('REQUESTED', 'UNKNOWN') AND next_check_at <= :now
@@ -48,7 +48,7 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
 
     Optional<PaymentAttempt> findByPaymentKey(String paymentKey);
 
-    // 관리자 목록 (V34) — 처리자 아이디를 함께 조회 (N+1 방지)
+    // 응답에 처리자 아이디가 들어가므로 함께 조회한다
     @EntityGraph(attributePaths = "handledBy")
     Slice<PaymentAttempt> findAllByStatus(PaymentAttemptStatus status, Pageable pageable);
 
@@ -58,7 +58,7 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
 
     long countByStatus(PaymentAttemptStatus status);
 
-    // 네이티브인 이유: 부분 인덱스 조건과 같은 식으로 조회 (끝난 행이 쌓여도 비용이 일정)
+    // 부분 인덱스를 쓰도록 조건을 인덱스와 같게 적는다
     @Query(value = "SELECT min(requested_at) FROM payment_attempts WHERE status IN ('REQUESTED', 'UNKNOWN')",
             nativeQuery = true)
     LocalDateTime findOldestOpenRequestedAt();

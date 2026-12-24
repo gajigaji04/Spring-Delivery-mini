@@ -13,7 +13,7 @@ describe('API 클라이언트 인증 처리', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubGlobal('navigator', {}); // Web Locks 없는 환경 → 탭 내부 single-flight만
+    vi.stubGlobal('navigator', {}); // Web Locks가 없는 환경
     tokenStore.set('old-token');
   });
 
@@ -71,7 +71,7 @@ describe('API 클라이언트 인증 처리', () => {
     );
 
     await expect(request('/api/a')).rejects.toMatchObject({ code: 'TOKEN_EXPIRED' });
-    expect(fetchMock).toHaveBeenCalledTimes(3); // 원 요청 → 재발급 → 재시도 1번
+    expect(fetchMock).toHaveBeenCalledTimes(3); // 원래 요청, 재발급, 재시도
   });
 
   it('재발급이 끝나면 다음 만료 때 다시 재발급할 수 있다', async () => {

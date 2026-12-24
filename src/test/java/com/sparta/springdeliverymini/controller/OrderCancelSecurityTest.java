@@ -20,8 +20,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 주문 취소 API의 URL 단위 권한 규칙(SecurityConfig) 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest(OrderController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class OrderCancelSecurityTest {
@@ -55,7 +53,6 @@ class OrderCancelSecurityTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("권한이 없습니다."));
 
-        // Service까지 도달하지 않아야 함
         verify(orderService, never()).cancelOrder(anyLong(), any());
     }
 

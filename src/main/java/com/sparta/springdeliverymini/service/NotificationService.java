@@ -25,11 +25,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
-// 업무 이벤트 → 알림 기록 (#42) — 여기서는 기록만 저장하고, 발송은 event.NotificationDispatcher가 따로 함 (V14)
-//
-// eventId 기준 멱등성: 처리 기록(consumed_events)과 알림을 한 트랜잭션에 저장
-// - 처리 기록이 이미 있으면 아무것도 저장하지 않음 → 재발행·재전달된 같은 이벤트로 알림이 두 번 생기지 않음
-// - 알림 저장이 실패하면 처리 기록도 롤백 → 재시도 때 다시 처리됨 (처리 기록만 남고 알림이 빠지는 일 없음)
+// 이벤트를 받아 알림을 저장한다. 발송은 NotificationDispatcher가 따로 한다.
+// 처리 기록과 알림을 한 트랜잭션에 저장해, 같은 이벤트가 다시 와도 알림이 두 번 생기지 않고 실패하면 다시 처리된다
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
@@ -43,18 +40,15 @@ public class NotificationService {
     private final Clock clock;
     private final ApplicationEventPublisher eventPublisher;
 
-    // 내 알림 목록 — 받는 사람이 로그인한 사용자인 기록만 (id 오름차순 페이징, idx_notifications_recipient)
     @Transactional(readOnly = true)
     public Slice<NotificationResponse> getMyNotifications(String username, PageQuery pageQuery) {
-        // 토큰은 유효하지만 그 사이 회원이 삭제된 경우 → 401
         User currentUser = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
         return notificationRepository.findAllByRecipientUserId(currentUser.getId(), pageQuery.toPageable())
                 .map(NotificationResponse::from);
     }
 
-    // 읽음 처리 (V15) — 본인 알림만, 이미 읽었으면 아무것도 바꾸지 않고 성공 (멱등, 처음 읽은 시각 유지)
-    // 없는 알림 404, 다른 사람의 알림 403 (결제·주문 단건 조회와 같은 기준)
+    // 이미 읽은 알림이어도 성공으로 응답한다
     @Transactional
     public void markAsRead(String username, Long notificationId) {
         User currentUser = userRepository.findByUsername(username)
@@ -64,11 +58,10 @@ public class NotificationService {
         if (!notification.isRecipient(currentUser.getId())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "본인의 알림만 읽음 처리할 수 있습니다.");
         }
-        // read_at만 바꾸는 조건부 UPDATE — 동시에 여러 번 와도 처음 한 번만 기록됨 (Notification.readAt 주석)
+        // 동시에 여러 번 와도 처음 읽은 시각만 남는다
         notificationRepository.markReadIfUnread(notificationId, LocalDateTime.now(clock));
     }
 
-    // 안 읽은 알림 개수 (V15) — 본인 알림만
     @Transactional(readOnly = true)
     public long countMyUnread(String username) {
         User currentUser = userRepository.findByUsername(username)
@@ -76,7 +69,7 @@ public class NotificationService {
         return notificationRepository.countByRecipientUserIdAndReadAtIsNull(currentUser.getId());
     }
 
-    // 처음 처리한 이벤트면 알림을 저장하고 true, 이미 처리한 이벤트면 false
+    // 이미 처리한 이벤트면 false
     @Transactional
     public boolean handle(DeliveryEventMessage event) {
         LocalDateTime now = LocalDateTime.now(clock);
@@ -88,9 +81,8 @@ public class NotificationService {
         return true;
     }
 
-    // 사장님 실시간 주문 알림(#76) — 새 주문(결제 완료)·고객 취소·환불 알림을 저장했으면 SSE 전송 대상으로 알림
-    // 실제 전송은 OwnerOrderStreamRegistry가 이 트랜잭션 커밋 후에 함 → 롤백된 알림(재시도 대상)은 화면에 가지 않음
-    // 배달 완료·거절은 사장님이 직접 바꾼 상태라 실시간으로 알릴 필요가 없음
+    // 롤백된 알림이 화면에 뜨지 않도록 실제 전송은 커밋된 뒤에 한다.
+    // 배달 완료와 거절은 사장님이 직접 한 일이라 실시간으로 알리지 않는다
     private void publishOwnerOrderNotified(DeliveryEventMessage e, List<Notification> saved) {
         if (!OWNER_LIVE_EVENTS.contains(e.eventType())) {
             return;
@@ -103,7 +95,6 @@ public class NotificationService {
                                 n.getMessage(), e.occurredAt()))));
     }
 
-    // 이벤트 종류별 받는 사람·문구
     private static List<Notification> notificationsOf(DeliveryEventMessage e, LocalDateTime now) {
         String amount = String.format("%,d원", e.amount());
         return switch (e.eventType()) {
@@ -115,11 +106,11 @@ public class NotificationService {
                     notification(e, e.ownerId(), "주문 #" + e.orderId() + " 결제 " + amount + "이 환불되어 다음 정산에서 차감됩니다.", now));
             case DELIVERY_COMPLETED -> List.of(
                     notification(e, e.customerId(), "주문 #" + e.orderId() + " 배달이 완료되었습니다.", now));
-            // 거절은 사장님이 직접 한 일이라 고객에게만 알림
+            // 거절은 사장님이 한 일이라 고객에게만 알린다
             case ORDER_REJECTED -> List.of(
                     notification(e, e.customerId(), "매장 사정으로 주문 #" + e.orderId() + " 접수가 거절되어 결제 " + amount
                             + "이 전액 취소되었습니다. 사유: " + e.reason(), now));
-            // 취소는 고객이 직접 한 일이라 사장님에게만 알림
+            // 취소는 고객이 한 일이라 사장님에게만 알린다
             case ORDER_CANCELLED -> List.of(
                     notification(e, e.ownerId(), "고객이 주문을 취소해 #" + e.orderId() + " 결제 " + amount
                             + "이 전액 취소되었습니다.", now));

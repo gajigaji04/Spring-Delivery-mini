@@ -55,7 +55,7 @@ class StoreServiceTest {
         return store;
     }
 
-    // ===== 가게 정보 수정 (V30) =====
+    // 가게 정보 수정
 
     @Test
     void 점주는_이름과_소개를_바꾸고_앞뒤_공백은_지우고_빈_소개는_없음으로_저장한다() {
@@ -91,7 +91,7 @@ class StoreServiceTest {
         assertThat(store.getName()).isEqualTo("치킨집");
     }
 
-    // ===== 매장 생성 =====
+    // 매장 생성
 
     @Test
     void OWNER는_본인_소유의_매장을_생성한다() {
@@ -123,7 +123,7 @@ class StoreServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
-    // ===== 조회 =====
+    // 조회
 
     @Test
     void 없는_매장은_404() {
@@ -134,7 +134,7 @@ class StoreServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    // ===== 소유권 검증 =====
+    // 소유권 검증
 
     @Test
     void 본인_매장이면_매장을_반환한다() {

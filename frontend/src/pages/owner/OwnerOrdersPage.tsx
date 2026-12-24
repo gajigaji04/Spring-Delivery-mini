@@ -14,7 +14,7 @@ import { RejectOrderForm } from './RejectOrderForm';
 
 type Filter = 'ALL' | Exclude<OrderStatus, 'ORDER_REQUEST'>;
 
-// 결제 전 주문은 수락할 수 없어 '전체'에만 보임
+// 결제 전 주문은 수락할 수 없어 전체에만 보인다
 const FILTERS: { key: Filter; label: string; dot: string }[] = [
   { key: 'ALL', label: '전체', dot: 'var(--ink)' },
   { key: 'PAYMENT_COMPLETED', label: ownerStatusLabel.PAYMENT_COMPLETED, dot: 'var(--tomato-600)' },
@@ -35,7 +35,7 @@ const CHIP_TONE: Record<OrderStatus, string> = {
   ORDER_CANCELLED: 'c-mute',
 };
 
-// 목록은 이미 전부 받아 둔 상태 → 화면에는 20건씩 늘려 보여 줌 (긴 목록 한 번에 그리지 않기)
+// 긴 목록을 한 번에 그리지 않도록 20건씩 늘린다
 const STEP = 20;
 
 export default function OwnerOrdersPage() {
@@ -62,7 +62,7 @@ export default function OwnerOrdersPage() {
     if (await reload()) notify('최신 주문을 불러왔어요');
   };
 
-  // 입력하는 사이 고객이 취소해 목록이 바뀌면 폼도 사라짐
+  // 입력하는 사이 고객이 취소하면 폼도 사라진다
   const rejectForm = (o: Order) =>
     rejectingId === o.id &&
     o.status === 'PAYMENT_COMPLETED' && (

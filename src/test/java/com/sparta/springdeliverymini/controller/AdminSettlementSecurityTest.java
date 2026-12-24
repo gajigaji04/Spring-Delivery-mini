@@ -29,8 +29,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 관리자 정산 API의 URL 단위 권한 규칙(SecurityConfig)과 요청 변환 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest(AdminSettlementController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class AdminSettlementSecurityTest {
@@ -114,7 +112,7 @@ class AdminSettlementSecurityTest {
                 .andExpect(jsonPath("$.message").value("확정(CONFIRMED) 상태의 정산만 지급할 수 있습니다. 현재 상태: PAID"));
     }
 
-    // ---- 재집계·감사 기록 (#39) ----
+    // 재집계와 감사 기록
 
     @Test
     void 재집계와_감사_기록_조회도_토큰이_없으면_401이고_ADMIN이_아니면_403() throws Exception {
@@ -140,7 +138,7 @@ class AdminSettlementSecurityTest {
 
     @Test
     void ADMIN은_날짜와_매장으로_재집계할_수_있고_처리자는_토큰에서_가져온다() throws Exception {
-        // 요청에 다른 처리자를 넣어 보내도 무시됨 — Service에는 토큰의 username만 전달
+        // 요청에 다른 처리자를 넣어도 토큰의 회원을 쓴다
         mockMvc.perform(post("/api/admin/settlements/reaggregate")
                         .param("date", "2026-11-05").param("storeId", "7")
                         .param("username", "someone-else").param("actorId", "999")

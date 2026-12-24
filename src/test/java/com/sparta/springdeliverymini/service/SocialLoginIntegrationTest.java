@@ -56,9 +56,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 소셜 로그인(V22)을 실제 PostgreSQL + Spring Security OAuth2 필터까지 통과시켜 검증
-// 공급자와 통신하는 두 곳(코드 → 토큰 교환, 사용자 정보 조회)만 가짜 빈으로 바꿈 → 시작·state 쿠키·콜백·회원 처리·쿠키 발급은 실제 코드
-// 카카오는 가짜 키로 켬, 구글도 켜서 공급자 목록·시작 리다이렉트만 확인 (구글 ID 토큰 검증은 네트워크가 필요해 여기서 다루지 않음)
+// 공급자와 통신하는 두 곳만 가짜로 바꾸고 나머지는 실제 코드를 쓴다.
+// 구글 ID 토큰 검증은 네트워크가 필요해 여기서 다루지 않는다
 @SpringBootTest(properties = {
         "social.providers.kakao.client-id=test-kakao-id",
         "social.providers.kakao.client-secret=test-kakao-secret",
@@ -90,15 +89,15 @@ class SocialLoginIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: social_accounts·refresh_tokens → users
+        // 참조하는 쪽부터 지운다
         socialAccountRepository.deleteAllInBatch();
         refreshTokenRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
-    // 로그인 시작 → 카카오 동의 화면으로 가는 리다이렉트와 시작 기록 쿠키
+    // 카카오로 가는 리다이렉트와 시작 기록 쿠키를 돌려준다
     private MvcResult start(String path, Cookie... cookies) throws Exception {
         var request = get(path);
         if (cookies.length > 0) {
@@ -149,7 +148,7 @@ class SocialLoginIntegrationTest {
         return JsonPath.read(login.getResponse().getContentAsString(), "$.accessToken");
     }
 
-    // 연결 시작 API → 연결 요청 쿠키
+    // 연결 요청 쿠키를 받는다
     private Cookie linkCookie(String accessToken) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/users/me/social-accounts/kakao/link")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
@@ -161,7 +160,7 @@ class SocialLoginIntegrationTest {
         return new Cookie(LINK_COOKIE, cookie.getValue());
     }
 
-    // ===== 시작 =====
+    // 시작
 
     @Test
     void 로그인을_시작하면_카카오_동의_화면으로_보내고_시작_기록은_세션이_아니라_서명된_쿠키에_둔다() throws Exception {
@@ -175,7 +174,7 @@ class SocialLoginIntegrationTest {
         assertThat(cookie.getPath()).isEqualTo("/login/oauth2/code");
         assertThat(started.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
                 .anyMatch(h -> h.startsWith(STATE_COOKIE) && h.contains("SameSite=Lax"));
-        // STATELESS 유지 — 세션(JSESSIONID)을 만들지 않음
+        // 세션을 만들지 않는다
         assertThat(started.getRequest().getSession(false)).isNull();
     }
 
@@ -198,14 +197,14 @@ class SocialLoginIntegrationTest {
         mockMvc.perform(get("/oauth2/authorization/naver")).andExpect(status().isNotFound());
     }
 
-    // ===== 로그인·가입 =====
+    // 로그인과 가입
 
     @Test
     void 처음_소셜_로그인하면_CUSTOMER로_가입되고_Refresh_쿠키만_받아_프론트로_돌아간다() throws Exception {
         MvcResult result = socialLogin();
 
         assertThat(redirectOf(result)).isEqualTo(CALLBACK + "?result=login");
-        // 토큰은 URL에 없음
+        // 토큰은 URL에 없다
         assertThat(redirectOf(result)).doesNotContain("token");
         Cookie refresh = result.getResponse().getCookie("refresh_token");
         assertThat(refresh).isNotNull();
@@ -282,7 +281,7 @@ class SocialLoginIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    // ===== 실패·취소 =====
+    // 실패와 취소
 
     @Test
     void 동의_화면에서_취소하면_회원을_만들지_않고_OAUTH2_CANCELLED로_돌아간다() throws Exception {
@@ -342,7 +341,7 @@ class SocialLoginIntegrationTest {
         assertThat(userRepository.count()).isZero();
     }
 
-    // ===== 기존 회원 연결 =====
+    // 기존 회원 연결
 
     @Test
     void 로그인한_회원이_연결을_시작하면_카카오_계정이_그_회원에_연결되고_이후_소셜_로그인은_그_회원이다() throws Exception {
@@ -350,13 +349,13 @@ class SocialLoginIntegrationTest {
         Cookie link = linkCookie(accessTokenOf("member1"));
 
         MvcResult started = start("/oauth2/authorization/kakao?mode=link", link);
-        // 연결 요청 쿠키는 한 번만 — 시작하면서 지움
+        // 연결 요청 쿠키는 한 번만 쓰고 지운다
         assertThat(started.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
                 .anyMatch(h -> h.startsWith(LINK_COOKIE + "=") && h.contains("Max-Age=0"));
         MvcResult linked = callback(started);
 
         assertThat(redirectOf(linked)).isEqualTo(CALLBACK + "?result=linked&provider=kakao");
-        // 연결은 로그인이 아님 — 새 Refresh 쿠키를 주지 않음
+        // 연결은 로그인이 아니므로 Refresh 쿠키를 새로 주지 않는다
         assertThat(linked.getResponse().getCookie("refresh_token")).isNull();
         assertThat(socialAccountRepository.findAll()).singleElement()
                 .satisfies(a -> assertThat(a.getUserId()).isEqualTo(member.getId()));
@@ -437,7 +436,7 @@ class SocialLoginIntegrationTest {
         mockMvc.perform(post("/api/users/me/social-accounts/kakao/link")).andExpect(status().isUnauthorized());
     }
 
-    // ===== 연결 해제 =====
+    // 연결 해제
 
     @Test
     void 비밀번호가_있는_회원은_소셜_계정을_해제할_수_있다() throws Exception {
@@ -470,7 +469,7 @@ class SocialLoginIntegrationTest {
         assertThat(socialAccountRepository.count()).isEqualTo(1);
     }
 
-    // 공급자와 통신하는 두 곳만 가짜 — 코드 → 토큰 교환, 사용자 정보 조회 (카카오 /v2/user/me 응답 모양)
+    // 토큰 교환과 사용자 정보 조회만 가짜로 바꾼다. 응답은 카카오 /v2/user/me의 모양이다
     @TestConfiguration
     static class FakeKakaoConfig {
 

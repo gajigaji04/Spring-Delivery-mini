@@ -7,11 +7,7 @@ import { ErrorMessage } from '../components/ErrorMessage';
 import { PrefetchLink } from '../components/PrefetchLink';
 import { useToast } from '../components/Toast';
 
-/**
- * 비밀번호 찾기 (V23)
- * - 링크 없이 들어오면: 이메일 입력 → 재설정 링크 메일 요청 (가입 여부와 관계없이 같은 안내)
- * - 메일 링크(#token=)로 들어오면: 새 비밀번호 입력 → 재설정 → 로그인 화면
- */
+/** 링크 없이 들어오면 재설정 메일을 요청하고, 메일 링크로 들어오면 새 비밀번호를 입력받는다 */
 export default function PasswordResetPage() {
   // 조각 토큰은 화면 상태로 옮긴 뒤 주소창에서 지움 (읽기·지우기 분리 이유는 useFragmentToken)
   const { token, invalid } = useFragmentToken();
@@ -55,14 +51,14 @@ function RequestLinkForm({ brokenLink }: { brokenLink: boolean }) {
         <h2>비밀번호 찾기</h2>
         <p>인증을 마친 이메일로 재설정 링크를 보내 드려요. 인증하지 않은 주소로는 메일이 가지 않아요.</p>
       </div>
-      {/* 메일 앱이 링크를 자르거나 바꾼 경우 — 조용히 이메일 입력으로 보내지 않고 이유를 알려 줌 */}
+      {/* 메일 앱이 링크를 자른 경우 이유를 알려 준다 */}
       {brokenLink && !sent && (
         <div className="card" role="alert">
           <p>재설정 링크가 올바르지 않아요. 메일의 링크를 그대로 열었는지 확인하거나 아래에서 다시 요청해 주세요.</p>
         </div>
       )}
       {sent ? (
-        // 가입되지 않은 주소에도 같은 안내 — 화면으로 가입 여부를 알 수 없게 (서버도 항상 202)
+        // 가입 여부를 알 수 없도록 항상 같은 안내를 보여 준다
         <div className="card" role="status">
           <p>
             <b>{email.trim()}</b> 으로 인증된 계정이 있다면 재설정 링크를 보냈어요.
@@ -117,7 +113,7 @@ function NewPasswordForm({ token }: { token: string }) {
     setError(null);
     try {
       await authApi.confirmPasswordReset(token, password);
-      // 서버가 이 계정의 모든 로그인을 끊음 → 새 비밀번호로 다시 로그인
+      // 서버가 모든 로그인을 끊었으므로 다시 로그인해야 한다
       notify('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요');
       navigate('/login', { replace: true });
     } catch (err) {

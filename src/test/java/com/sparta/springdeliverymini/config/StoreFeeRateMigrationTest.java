@@ -17,8 +17,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V10(매장별 수수료율)이 V9 데이터가 있는 DB에서도 안전하게 적용되는지,
-// 기존 결제 스냅샷·정산을 건드리지 않는지, 새 CHECK 제약이 잘못된 값을 거부하는지 검증
+// 기존 결제와 정산이 있는 DB에 V10을 적용하고 새 제약이 잘못된 값을 거부하는지 확인한다
 class StoreFeeRateMigrationTest {
 
     private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 11, 5, 11, 0);
@@ -35,10 +34,9 @@ class StoreFeeRateMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V9까지만 적용
         flyway(dataSource, "9").migrate();
 
-        // 2. 기존 데이터 — 매장 2개, 5%로 결제된 결제 1건, PAID 정산 1건
+        // 5%로 결제된 결제 1건과 PAID 정산 1건
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1), (2, '피자집', 1)");
@@ -51,7 +49,6 @@ class StoreFeeRateMigrationTest {
                         + "(1, 1, '2026-11-05', 1, 10000, 500, 9500, 9500, 'PAID', ?, ?)",
                 DELIVERED_AT.plusDays(1), DELIVERED_AT.plusDays(2));
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 

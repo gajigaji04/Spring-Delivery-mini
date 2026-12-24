@@ -17,13 +17,9 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicReference;
 
-// 데모 데이터 초기화 (관리자 API) — 방문자가 확정·지급·승인·주문한 결과를 지우고 처음 상태로 (docs/operations.md 9-6)
-//
-// - 데모 관리자(체험 로그인)도 호출 가능: 면접관이 직접 처음 상태로 되돌리고 시연할 수 있도록. 지우는 범위는 데모 매장·신청자뿐
-// - 데모가 꺼진 배포(운영 기본값)는 시더 빈이 없어 404 → 운영 데이터는 이 API로 지울 수 없음
-// - 1분 간격 제한(429): 초기화는 여러 표를 지우고 다시 만드는 무거운 작업 — 버튼 연타·반복 호출로 DB를 바쁘게 하지 않도록
-//   간격은 인스턴스 메모리 기준 (무료 배포는 인스턴스 1개, 재시작하면 처음부터)
-// 트랜잭션은 시더가 단계별로 엶 (정산 집계는 매장마다 따로 커밋해야 하므로 여기서 묶지 않음)
+// 방문자가 바꾼 데모 데이터를 처음 상태로 되돌린다. 데모가 꺼져 있으면 시더가 없어 404다.
+// 무거운 작업이라 1분에 한 번만 받는다. 간격은 서버 메모리에 두므로 재시작하면 초기화된다.
+// 정산 집계가 매장마다 따로 커밋해야 해서 트랜잭션은 여기서 열지 않는다
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -31,7 +27,7 @@ public class DemoDataResetService {
 
     static final Duration MIN_INTERVAL = Duration.ofMinutes(1);
 
-    private final ObjectProvider<DemoDataSeeder> seeder; // demo-data.enabled=true일 때만 빈이 있음
+    private final ObjectProvider<DemoDataSeeder> seeder; // 데모가 켜져 있을 때만 있다
     private final UserRepository userRepository;
     private final Clock clock;
     private final AtomicReference<LocalDateTime> lastResetAt = new AtomicReference<>();
@@ -47,7 +43,7 @@ public class DemoDataResetService {
             throw new ApiException(HttpStatus.NOT_FOUND, ErrorCode.DEMO_DATA_DISABLED, "데모 데이터가 꺼진 배포입니다.");
         }
 
-        // 간격 확인과 기록을 한 번에 (동시에 두 요청이 와도 하나만 통과)
+        // 두 요청이 동시에 와도 하나만 통과하게 한다
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime previous = lastResetAt.get();
         if ((previous != null && previous.plus(MIN_INTERVAL).isAfter(now)) || !lastResetAt.compareAndSet(previous, now)) {

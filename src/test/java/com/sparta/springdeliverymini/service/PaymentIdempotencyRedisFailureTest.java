@@ -33,9 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 
-// Redis 장애·타임아웃에서 결제 멱등성 처리가 안전하게 실패하는지 검증 (#41)
-// - 결제 서비스는 Mock (DB 없이), Redis는 실제 클라이언트로 연결 실패·명령 타임아웃을 재현
-// - 정책: 결제 전 Redis를 쓸 수 없으면 결제하지 않고 503 / 결제 후 Redis 실패는 결제 결과를 그대로 응답
+// 결제 전에 Redis를 쓸 수 없으면 503이고, 결제한 뒤에 실패하면 결제 결과를 그대로 응답해야 한다
 @ExtendWith(MockitoExtension.class)
 class PaymentIdempotencyRedisFailureTest {
 
@@ -100,7 +98,7 @@ class PaymentIdempotencyRedisFailureTest {
 
     @Test
     void 결제_후_완료_기록이_타임아웃돼도_결제_응답은_그대로_돌려준다() {
-        // 결제(DB 커밋)는 끝났는데 그 직후 Redis가 멈춤 → 완료 기록 실패
+        // 결제는 커밋됐는데 그 직후 Redis가 멈춘다
         given(paymentService.pay(REQUEST, "customer1", "key-1", FINGERPRINT)).willAnswer(inv -> {
             RedisTestSupport.pause(Duration.ofSeconds(1));
             return RESPONSE;
@@ -121,7 +119,7 @@ class PaymentIdempotencyRedisFailureTest {
 
         assertThatThrownBy(() -> serviceWithRunningRedis().pay(REQUEST, "customer1", "key-1"))
                 .isInstanceOfSatisfying(ApiException.class,
-                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND)); // 503으로 바뀌지 않음
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND)); // 503으로 바뀌지 않는다
         verify(paymentService).pay(REQUEST, "customer1", "key-1", FINGERPRINT);
     }
 
@@ -135,8 +133,7 @@ class PaymentIdempotencyRedisFailureTest {
         service.pay(REQUEST, "customer1", "key-1");
         awaitRedis();
 
-        // 타임아웃된 완료 기록은 Redis가 회복된 뒤 늦게 반영될 수 있고(→ 재전송), 끝내 반영되지 않으면
-        // 처리 중 기록이 남아 409 → 어느 쪽이든 결제는 다시 실행되지 않음
+        // 완료 기록이 늦게 반영되면 재전송되고, 반영되지 않으면 처리 중 409다. 어느 쪽이든 다시 결제하지 않는다
         try {
             PaymentResult retry = service.pay(REQUEST, "customer1", "key-1");
             assertThat(retry.replayed()).isTrue();
@@ -147,7 +144,7 @@ class PaymentIdempotencyRedisFailureTest {
         verify(paymentService).pay(REQUEST, "customer1", "key-1", FINGERPRINT); // 한 번만
     }
 
-    // ===== DB 멱등성 기록 (V14) — Redis를 쓸 수 없어도 커밋된 결제의 처음 응답을 재전송 =====
+    // Redis를 쓸 수 없을 때 DB 기록으로 재전송
 
     @Test
     void Redis에_연결할_수_없어도_DB에_기록된_결제면_처음_응답을_재전송한다() {
@@ -176,7 +173,7 @@ class PaymentIdempotencyRedisFailureTest {
 
     @Test
     void Redis_기록이_없어도_DB에_기록된_결제면_다시_결제하지_않고_재전송한다() {
-        // 완료 기록 TTL 만료·유실 뒤의 재시도: 처리 중 기록은 새로 잡히지만 DB 기록을 먼저 확인
+        // 처리 중 기록을 새로 잡더라도 DB 기록을 먼저 확인한다
         given(paymentService.findIdempotentPayment("customer1", "key-1"))
                 .willReturn(Optional.of(new IdempotentPayment(FINGERPRINT, RESPONSE)));
 
@@ -187,7 +184,7 @@ class PaymentIdempotencyRedisFailureTest {
         verify(paymentService, never()).pay(any(), anyString(), anyString(), anyString());
     }
 
-    // 멈춤이 풀릴 때까지 대기 (키는 지우지 않음)
+    // 키는 지우지 않고 멈춤이 풀리기만 기다린다
     private static void awaitRedis() {
         RedisTestSupport.template(Duration.ofSeconds(30)).execute(connection -> connection.ping(), true);
     }

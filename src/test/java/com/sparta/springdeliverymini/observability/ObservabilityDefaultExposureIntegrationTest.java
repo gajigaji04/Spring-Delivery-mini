@@ -16,8 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 기본 설정(application.yml, 운영 기준)의 노출 정책 검증 — test 프로필은 Actuator·springdoc 설정을 덮어쓰지 않음
-// 헬스체크만 공개, 메트릭·API 문서는 노출되지 않아야 함
+// 기본 설정에서는 헬스체크만 공개하고 메트릭과 API 문서는 노출하지 않아야 한다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -34,7 +33,7 @@ class ObservabilityDefaultExposureIntegrationTest {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.components").doesNotExist()); // DB 등 내부 구성 노출 안 함
+                .andExpect(jsonPath("$.components").doesNotExist()); // 내부 구성은 보이지 않는다
     }
 
     @Test

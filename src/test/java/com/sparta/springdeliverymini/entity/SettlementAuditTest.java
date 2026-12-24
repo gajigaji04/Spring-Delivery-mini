@@ -24,7 +24,7 @@ class SettlementAuditTest {
         return Settlement.aggregate(store, NOV_5, new SettlementTotals(1, 10000, 500, 9500), AGGREGATED_AT);
     }
 
-    // ===== 상태 변경 이력 =====
+    // 상태 변경 이력
 
     @Test
     void 집계_이력은_이전_상태가_없고_처리자가_없어도_된다() {
@@ -67,7 +67,7 @@ class SettlementAuditTest {
 
     @Test
     void 정산의_현재_상태와_다른_이력은_만들_수_없다() {
-        // 아직 PENDING인 정산에 확정·지급 이력 → 상태 전이 없이 이력만 남는 것을 막음
+        // 상태는 바뀌지 않았는데 이력만 남는 것을 막는다
         assertThatThrownBy(() -> SettlementStatusHistory.confirmed(pending(), admin))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> SettlementStatusHistory.paid(pending(), admin))
@@ -79,7 +79,7 @@ class SettlementAuditTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ===== 집계 실패 기록 =====
+    // 집계 실패 기록
 
     @Test
     void 실패_기록은_FAILED_1회로_시작한다() {

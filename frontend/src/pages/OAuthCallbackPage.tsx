@@ -9,11 +9,8 @@ import { ROLE_HOME } from '../components/Layout';
 import { PrefetchLink } from '../components/PrefetchLink';
 
 /**
- * 소셜 로그인·연결 결과 화면 (/oauth/callback, V22)
- * 서버 콜백에서 페이지 전체 이동으로 들어오므로 AuthContext가 시작 시 refresh를 먼저 함
- * - result=login: 서버가 심은 Refresh 쿠키로 refresh 성공 → 역할 첫 화면. 실패하면 쿠키가 막힌 경우(브라우저 설정)
- * - result=linked: 내 정보로 이동 (연결 결과가 목록에 보임)
- * - error=CODE: 안내 문구 + 돌아갈 곳
+ * 소셜 로그인과 연결의 결과 화면. 페이지가 새로 열리므로 AuthContext가 먼저 로그인을 복구한다.
+ * result=login인데 복구에 실패했다면 브라우저가 쿠키를 막은 것이다
  */
 export default function OAuthCallbackPage() {
   const { status, me } = useAuth();

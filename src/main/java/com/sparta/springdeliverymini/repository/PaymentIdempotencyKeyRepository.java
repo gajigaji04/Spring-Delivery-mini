@@ -12,7 +12,7 @@ import java.util.Optional;
 
 public interface PaymentIdempotencyKeyRepository extends JpaRepository<PaymentIdempotencyKey, Long> {
 
-    // 같은 사용자·같은 키의 기록 — 결제를 함께 조회해 처음 응답을 다시 만들 때 추가 쿼리가 나가지 않게 함
+    // 처음 응답을 다시 만들 때 필요한 결제를 함께 조회한다
     @Query("""
             SELECT k FROM PaymentIdempotencyKey k
             JOIN FETCH k.payment
@@ -21,8 +21,7 @@ public interface PaymentIdempotencyKeyRepository extends JpaRepository<PaymentId
     Optional<PaymentIdempotencyKey> findByUserIdAndKey(@Param("userId") Long userId,
                                                        @Param("idempotencyKey") String idempotencyKey);
 
-    // 보관 기간이 지난 기록 삭제 (maintenance.RetentionCleaner) — 한 번에 limit건, 삭제한 건수 반환
-    // 지워진 뒤의 같은 키 재시도는 새 요청으로 처리 → 이미 결제된 주문이라 DB 검사로 409 (재결제 없음)
+    // 지운 뒤 같은 키로 다시 와도 이미 결제된 주문이라 409로 끝난다
     @Transactional
     @Modifying
     @Query(value = """

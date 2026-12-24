@@ -16,16 +16,12 @@ import java.util.UUID;
 
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
 
-    // 재발급·로그아웃 — 행 잠금(SELECT ... FOR UPDATE)으로 조회 (uk_refresh_tokens_token_hash)
-    // 같은 토큰으로 동시에 재발급하면 뒤 요청은 앞 요청이 커밋할 때까지 기다린 뒤 폐기된 상태(ROTATED)를 읽음
-    // → 두 요청이 모두 새 토큰을 받는 일 없이 뒤 요청은 재사용으로 처리됨
+    // 동시에 재발급하면 뒤 요청은 폐기된 상태를 읽어 재사용으로 처리되도록 행을 잠근다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM RefreshToken t WHERE t.tokenHash = :tokenHash")
     Optional<RefreshToken> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
-    // 계열 전체 폐기 — 아직 폐기되지 않은 행만 (idx_refresh_tokens_family_active)
-    // 이미 폐기된 행의 사유·시각은 유지 (재사용 판단 근거)
-    // 영속성 컨텍스트에 있는 엔티티는 갱신되지 않으므로 호출 뒤 같은 트랜잭션에서 그 엔티티의 상태를 다시 판단하지 않음
+    // 이미 폐기된 행의 사유는 바꾸지 않는다. 영속성 컨텍스트의 엔티티는 갱신되지 않으므로 호출한 뒤 상태를 다시 판단하지 않는다
     @Modifying(flushAutomatically = true)
     @Query("""
             UPDATE RefreshToken t SET t.revokedAt = :now, t.revokeReason = :reason
@@ -34,7 +30,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     int revokeFamily(@Param("familyId") UUID familyId, @Param("now") LocalDateTime now,
                      @Param("reason") RefreshTokenRevokeReason reason);
 
-    // 회원의 유효한 Refresh Token 전체 폐기 (V23 비밀번호 재설정 — 링크로 바꿨으므로 모든 로그인을 끊음)
+    // 비밀번호를 재설정하면 모든 로그인을 끊는다
     @Modifying(flushAutomatically = true)
     @Query("""
             UPDATE RefreshToken t SET t.revokedAt = :now, t.revokeReason = :reason
@@ -43,9 +39,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     int revokeAllOfUser(@Param("userId") Long userId, @Param("now") LocalDateTime now,
                         @Param("reason") RefreshTokenRevokeReason reason);
 
-    // 회원의 유효한 Refresh Token 중 keepFamilyId 계열만 남기고 폐기 (V23 로그인 상태의 비밀번호 변경)
-    // 비밀번호를 바꾼 지금 기기의 로그인은 유지하고, 다른 기기·브라우저의 로그인은 끊음 (idx_refresh_tokens_user_active)
-    // null 비교 분기를 쿼리에 넣지 않고 메서드를 나눔 — UUID 파라미터가 null이면 PostgreSQL이 타입을 추론하지 못함
+    // 지금 기기만 남긴다. UUID 파라미터가 null이면 PostgreSQL이 타입을 추론하지 못해 위 메서드와 나눴다
     @Modifying(flushAutomatically = true)
     @Query("""
             UPDATE RefreshToken t SET t.revokedAt = :now, t.revokeReason = :reason
@@ -54,9 +48,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     int revokeAllOfUserExceptFamily(@Param("userId") Long userId, @Param("keepFamilyId") UUID keepFamilyId,
                                     @Param("now") LocalDateTime now, @Param("reason") RefreshTokenRevokeReason reason);
 
-    // 보관 기간 정리 (V16, maintenance.RetentionCleaner) — 만료 시각이 before보다 이전인 행을 limit건씩 삭제
-    // 만료된 토큰은 재발급에 쓸 수 없으므로 지워도 동작이 바뀌지 않음 (지운 값이 다시 오면 모르는 값으로 거부)
-    // 재발급 중인 행(FOR UPDATE)은 SKIP LOCKED로 건너뜀 — 다른 테이블 정리와 같은 방식
+    // 만료된 토큰을 limit건씩 지운다. 재발급 중인 행은 건너뛴다
     @Transactional
     @Modifying
     @Query(value = """

@@ -1,10 +1,7 @@
 import type { Order, OrderStatus, Settlement } from '../api/types';
 import { isInProgress } from '../orders/orderFlow';
 
-/*
- * 사장님 화면 계산 — 화면 컴포넌트와 분리한 순수 함수 (테스트 대상: derive.test.ts)
- * 날짜는 서버와 같은 Asia/Seoul 기준 'yyyy-MM-dd' 문자열로만 비교 → 브라우저 시간대가 섞이지 않음
- */
+/* 테스트하기 쉽도록 화면에서 나눈 계산. 브라우저 시간대가 섞이지 않도록 날짜는 문자열로 비교한다 */
 
 const SEOUL_DATE = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Seoul',
@@ -31,7 +28,7 @@ export function seoulHour(now: Date): number {
   return Number(seoulTime(now).slice(0, 2));
 }
 
-/** 'yyyy-MM-dd'에 일수 더하기 (UTC 자정으로 계산해 시간대·서머타임 영향 없음) */
+/** 서머타임의 영향을 받지 않도록 UTC 자정으로 계산한다 */
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -45,13 +42,13 @@ export function daysBetween(a: string, b: string): number {
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 2026-11-21 → 2026.11.21 토요일 */
+/** 예: 2026.11.21 토요일 */
 export function dateLabel(date: string): string {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   return `${date.replaceAll('-', '.')} ${WEEKDAY[day]}요일`;
 }
 
-/** 2026-11-21 → 11.21 */
+/** 예: 11.21 */
 export function shortDate(date: string): string {
   return `${date.slice(5, 7)}.${date.slice(8, 10)}`;
 }
@@ -93,7 +90,7 @@ export interface TodayStats {
   sales: number;
   avgTicket: number | null;
   wait: number;
-  /** 수락한 뒤 배달이 끝나기 전 (조리 대기·조리 중·배달 중) */
+  /** 수락한 뒤 배달이 끝나기 전 */
   inProgress: number;
   done: number;
   cancelled: number;
@@ -122,7 +119,7 @@ export interface DayBar {
   yesterday: boolean;
 }
 
-/** 최근 n일(오늘 포함) 일별 매출 — 주문 생성일 기준, 결제됐고 취소되지 않은 주문만 */
+/** 주문한 날 기준. 결제했고 취소되지 않은 주문만 센다 */
 export function dailySales(orders: Order[], today: string, days = 14): DayBar[] {
   const byDate = new Map<string, number>();
   for (const o of orders) {
@@ -136,7 +133,7 @@ export function dailySales(orders: Order[], today: string, days = 14): DayBar[] 
   });
 }
 
-/** 어제 매출이 오늘 제외 평균 대비 몇 % — 평균이 0이면 판단 불가(null) */
+/** 오늘을 뺀 평균과 비교한다. 평균이 0이면 null */
 export function trendVsAverage(bars: DayBar[]): { avg: number; diffPct: number | null } {
   const past = bars.filter((b) => !b.today);
   const avg = past.length ? past.reduce((s, b) => s + b.sales, 0) / past.length : 0;
@@ -164,13 +161,13 @@ export function sumSettlements(rows: Settlement[]): SettlementSums {
   return { sales, fee, net, count, adjust: net - (sales - fee) };
 }
 
-/** 실효 수수료율 — 매장별 요율은 조회 API에 없어 기간 합계로 계산 (예: 3.3%) */
+/** 매장별 수수료율은 조회 API에 없어 기간 합계로 계산한다 */
 export function feeRateLabel(sales: number, fee: number): string {
   if (!sales) return '';
   return `${(Math.round((fee / sales) * 1000) / 10).toFixed(1)}%`;
 }
 
-/** 정산일 최신순 — 재집계로 id 순과 날짜 순이 다를 수 있음 (docs/api.md 가맹점 정산 내역) */
+/** 재집계하면 id 순서와 날짜 순서가 다를 수 있다 */
 export function byDateDesc(rows: Settlement[]): Settlement[] {
   return [...rows].sort((a, b) => b.settlementDate.localeCompare(a.settlementDate) || b.id - a.id);
 }
@@ -184,7 +181,7 @@ export interface WeekGroup {
   tone: 'hold' | 'done' | 'prog';
 }
 
-/** 기준일(어제)부터 7일씩 끊어 묶음 — 정산이 없는 날은 빈칸이라 행 수와 일수가 다를 수 있음 */
+/** 정산이 없는 날도 있어 행 수와 일수가 다를 수 있다 */
 export function groupByWeek(rows: Settlement[], lastDate: string, periodDays: number): WeekGroup[] {
   const groups: WeekGroup[] = [];
   for (let start = 0; start < periodDays; start += 7) {
@@ -234,31 +231,27 @@ export function settlementsCsv(rows: Settlement[]): string {
   return `﻿${[CSV_HEADER.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
-/** 서버 시각 → 2026.11.06 */
+/** 예: 2026.11.06 */
 export function formatPaidDate(serverTime: string): string {
   return serverTime.slice(0, 10).replaceAll('-', '.');
 }
 
-/**
- * 조회할 매장 — 저장된 선택이 내 매장이면 그것, 아니면 첫 매장 (매장이 없으면 null)
- * 데모 초기화 등으로 저장된 매장 id가 사라져도 남의 매장 id로 조회하지 않음
- */
+/** 데모 초기화로 저장된 매장이 사라졌으면 첫 매장을 고른다. 매장이 없으면 null */
 export function effectiveStoreId(myStoreIds: number[], selectedId: number | null): number | null {
   if (selectedId != null && myStoreIds.includes(selectedId)) return selectedId;
   return myStoreIds[0] ?? null;
 }
 
 /**
- * 주문 최신순 비교 — 주문 시각 내림차순, 같으면 id 내림차순 (서버 OrderRepository.NEWEST_FIRST와 같은 기준, #98)
- * id로만 정렬하면 데모 시더처럼 지난 주문을 나중에 넣고 시각만 과거로 기록한 주문이 맨 위로 옴
- * createdAt은 서버의 오프셋 없는 서울 시각 문자열(같은 형식) → 문자열 비교로 시각 순서가 됨
+ * 서버의 OrderRepository.NEWEST_FIRST와 같은 기준이어야 한다.
+ * 데모 데이터는 지난 주문을 나중에 넣어 id 순서와 주문 시각 순서가 다르다. 시각은 형식이 같아 문자열로 비교한다
  */
 export function compareNewestFirst(a: Pick<Order, 'id' | 'createdAt'>, b: Pick<Order, 'id' | 'createdAt'>): number {
   if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
   return b.id - a.id;
 }
 
-/** 선택 매장의 주문만, 최신순 — 서버도 매장별 API로 거르지만 매장 전환 직후 이전 매장 응답이 섞여 보이지 않도록 한 번 더 */
+/** 매장을 바꾼 직후 이전 매장의 응답이 섞여 보이지 않도록 한 번 더 거른다 */
 export function ordersOfStore(orders: Order[], storeId: number | null): Order[] {
   if (storeId == null) return [];
   return orders.filter((o) => o.storeId === storeId).sort(compareNewestFirst);

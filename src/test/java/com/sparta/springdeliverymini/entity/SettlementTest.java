@@ -11,7 +11,6 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 정산 집계·상태 전이(Settlement)와 합계(SettlementTotals) 규칙 검증 (DB 없이)
 class SettlementTest {
 
     private static final LocalDate NOV_5 = LocalDate.of(2026, 11, 5);
@@ -42,11 +41,11 @@ class SettlementTest {
         return settlement;
     }
 
-    // ---- SettlementTotals ----
+    // 합계
 
     @Test
     void 합계는_결제마다_저장된_금액을_더하기만_한다() {
-        // 18,009 × 5% = 900.45 → 900, 20,000 × 5% = 1,000, 수수료 0% 결제(V3 이전)도 그대로 합산
+        // 수수료가 900, 1,000, 0인 결제를 더한다
         SettlementTotals totals = SettlementTotals.of(List.of(
                 payment(18009, RATE_5), payment(20000, RATE_5), payment(5000, BigDecimal.ZERO)));
 
@@ -69,7 +68,7 @@ class SettlementTest {
         assertThatThrownBy(() -> SettlementTotals.of(payments)).isInstanceOf(ArithmeticException.class);
     }
 
-    // ---- 집계 (생성) ----
+    // 집계
 
     @Test
     void 집계하면_합계가_고정되고_PENDING_상태로_생성된다() {
@@ -96,7 +95,7 @@ class SettlementTest {
 
     @Test
     void 집계_가능_시각_전에는_집계할_수_없다() {
-        // 11/5는 11/6 01:00부터 집계 → 00:59:59에는 아직 그날 배달완료가 커밋될 수 있음
+        // 11/5는 11/6 01:00부터 집계한다. 그 전에는 아직 배달완료가 커밋될 수 있다
         assertThatThrownBy(() -> Settlement.aggregate(store, NOV_5, new SettlementTotals(0, 0, 0, 0),
                 LocalDateTime.of(2026, 11, 6, 0, 59, 59)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -113,7 +112,7 @@ class SettlementTest {
         assertThatThrownBy(() -> Settlement.aggregate(store, NOV_5, totals, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ---- PENDING → CONFIRMED ----
+    // 확정
 
     @Test
     void 확정_대기_정산을_확정하면_CONFIRMED가_되고_확정_시각이_기록된다() {
@@ -152,7 +151,7 @@ class SettlementTest {
         assertThat(settlement.getStatus()).isEqualTo(SettlementStatus.PENDING);
     }
 
-    // ---- CONFIRMED → PAID ----
+    // 지급
 
     @Test
     void 확정된_정산을_지급하면_PAID가_되고_지급_시각이_기록된다() {

@@ -24,7 +24,7 @@ class HistoryIntegrationTest extends IntegrationTestSupport {
         execute("INSERT INTO stores (id, owner_id, name) VALUES (901, 903, '데모 치킨'), (902, 904, '바삭 치킨')");
         settlement(901, 901, "2026-03-01");
         settlement(902, 902, "2026-03-01");
-        // 스케줄러 집계(처리자 없음)는 이력에 나오지 않음
+        // 스케줄러가 집계한 기록은 나오지 않아야 한다
         execute("INSERT INTO settlement_status_histories (settlement_id, from_status, to_status, actor_user_id, changed_at) VALUES "
                 + "(901, NULL, 'PENDING', NULL, '2026-03-02 01:10:00'), "
                 + "(901, 'PENDING', 'CONFIRMED', 902, '2026-03-02 09:00:00'), "
@@ -128,7 +128,7 @@ class HistoryIntegrationTest extends IntegrationTestSupport {
 
         assertThat(first.get("items")).hasSize(20);
         assertThat(first.get("hasNext").asBoolean()).isTrue();
-        // 처리 시각이 같아도 순서가 고정돼 페이지 사이에 빠지거나 겹치지 않음
+        // 처리 시각이 같아도 페이지 사이에 빠지거나 겹치지 않는다
         assertThat(second.get("items").findValuesAsText("detail")).containsExactly("환불1");
         assertThat(second.get("hasNext").asBoolean()).isFalse();
     }

@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// local·dev 프로필처럼 메트릭·API 문서를 켰을 때의 동작 검증 (설정값만 프로필 파일과 같게 지정)
+// local과 dev 프로필처럼 메트릭과 API 문서를 켠 경우
 @SpringBootTest(properties = {
         "management.endpoints.web.exposure.include=health,metrics,prometheus",
         "springdoc.api-docs.enabled=true",

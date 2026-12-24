@@ -36,11 +36,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 무료 배포 프로필(prod,prod-free)을 실제로 적용해 띄운 뒤 확인 — Kafka 없이 기동·이벤트 직접 전달·Actuator 노출
-// KAFKA_BOOTSTRAP_SERVERS를 지정하지 않음 → ProdProfileGuard가 direct 모드에서 막지 않는지도 함께 확인
-// 포트: 실제 배포처럼 PORT 환경변수 하나로 서비스·관리 포트를 정함 (RANDOM_PORT는 서비스 포트만 0으로 바꿔 관리 포트와 달라짐)
-//   → 빈 포트를 골라 PORT로 넘기고 DEFINED_PORT로 그 값 그대로 띄움
-// 발행은 스케줄러(1초 주기)와 겹치지 않도록 테스트에서 끄고 publishPending()을 직접 호출
+// 무료 배포 프로필로 띄워 Kafka 없이 이벤트가 처리되는지 확인한다.
+// 실제 배포처럼 PORT 하나로 서비스와 관리 포트를 정한다. RANDOM_PORT는 서비스 포트만 바꾸므로 빈 포트를 골라 직접 넘긴다.
+// KAFKA_BOOTSTRAP_SERVERS는 일부러 지정하지 않았다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, properties = {
         "DB_URL=jdbc:postgresql://overridden-by-testcontainers/delivery",
         "DB_USERNAME=guard-check-only",
@@ -100,7 +98,7 @@ class ProdFreeProfileIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // 이벤트·알림 테이블은 FK가 없어 순서 무관 → 그 뒤 FK 순서대로 (OutboxIntegrationTest와 같음)
+        // 참조하는 쪽부터 지운다
         notificationRepository.deleteAllInBatch();
         consumedEventRepository.deleteAllInBatch();
         outboxEventRepository.deleteAllInBatch();
@@ -137,11 +135,11 @@ class ProdFreeProfileIntegrationTest {
         assertThat(first).isEqualTo(new PublishResult(1, 0, 0));
         assertThat(outboxEventRepository.findAll()).singleElement()
                 .extracting(OutboxEvent::getStatus).isEqualTo(OutboxEventStatus.PUBLISHED);
-        // 결제 완료 알림: 고객·사장님 각 1건 (Kafka 경로의 Consumer와 같은 결과)
+        // Kafka를 쓸 때와 같이 고객과 사장님에게 하나씩 간다
         assertThat(notificationRepository.findAll()).extracting(Notification::getRecipientUserId)
                 .containsExactlyInAnyOrder(customer.getId(), owner.getId());
 
-        // 발행 결과 기록 전에 실패해 같은 이벤트가 다시 전달되는 상황 → eventId로 걸러져 알림은 그대로
+        // 발행 결과를 기록하지 못해 같은 이벤트가 다시 와도 알림은 늘지 않는다
         OutboxEvent published = outboxEventRepository.findAll().getFirst();
         assertThat(senders.getFirst().send(published).join()).isEqualTo(false);
         assertThat(notificationRepository.count()).isEqualTo(2);

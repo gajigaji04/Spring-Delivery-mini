@@ -28,8 +28,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
-// 스케줄러가 집계 가능한 날짜를 골라 최근 N일을 오래된 순으로 집계하는지 검증 (DB·Redis 없이)
-// 분산 락 자체(Redis)는 lock.RedisDistributedLockTest, 여러 인스턴스 동시 실행은 SettlementSchedulerLockTest
+// 락 자체는 RedisDistributedLockTest, 여러 인스턴스는 SettlementSchedulerLockTest에서 확인한다
 @ExtendWith(MockitoExtension.class)
 class SettlementSchedulerTest {
 
@@ -75,7 +74,7 @@ class SettlementSchedulerTest {
     void 새벽_1시_전에_실행되면_그저께까지만_집계한다() {
         given(aggregationService.aggregateDaily(any())).willAnswer(inv -> empty(inv.getArgument(0)));
 
-        // 11/6 00:30 → 11/5는 아직 집계 전
+        // 11/5는 01:00부터 집계한다
         scheduler(LocalDateTime.of(2026, 11, 6, 0, 30), 1).aggregateDailySettlements();
 
         verify(aggregationService).aggregateDaily(LocalDate.of(2026, 11, 4));
@@ -109,7 +108,7 @@ class SettlementSchedulerTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ---- 분산 락 (#41) ----
+    // 분산 락
 
     @Test
     void 설정한_락_이름과_유지_시간으로_락을_요청한다() {
@@ -149,14 +148,14 @@ class SettlementSchedulerTest {
 
         new SettlementScheduler(aggregationService, clock, ALWAYS_ACQUIRED, registry, 7, AT_MOST, AT_LEAST);
 
-        // 알림 규칙(increase)이 첫 증가부터 잡으려면 증가 전에 시계열이 있어야 함
+        // 알림 규칙이 첫 증가를 잡으려면 0인 값이 먼저 있어야 한다
         assertThat(registry.get(DistributedLock.OVERRUN_METRIC).tag("lock", SettlementScheduler.LOCK_NAME).counter().count())
                 .isZero();
         assertThat(registry.get("settlement.scheduler.runs").tag("result", "skipped_redis_unavailable").counter().count())
                 .isZero();
     }
 
-    // ---- traceId(MDC) ----
+    // traceId
 
     @Test
     void 실행_중에는_모든_날짜_집계가_같은_traceId를_쓰고_실행마다_새_traceId가_만들어진다() {

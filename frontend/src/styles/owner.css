@@ -1,6 +1,6 @@
-/* 사장님 콘솔(홈·주문·정산)과 로그인 화면 — 점주 콘솔 V3 디자인 */
+/* 사장님 화면과 로그인 화면 */
 
-/* ---- 홈: 매출(거대 숫자) · 대기(브랜드 면) · 흐름(비율 막대)을 서로 다른 형태로 ---- */
+/* 홈 */
 .mega {
   font-size: var(--fs-mega);
   font-weight: 800;
@@ -352,7 +352,7 @@
   background: var(--tomato);
 }
 
-/* 오늘은 진행 중 — 빗금 */
+/* 오늘은 아직 끝나지 않아 빗금으로 표시한다 */
 .chart .bar--today i {
   background: repeating-linear-gradient(135deg, var(--tomato-line) 0 4px, var(--tomato-soft) 4px 8px);
 }
@@ -442,7 +442,7 @@
   white-space: nowrap;
 }
 
-/* 배달 요청사항 — 품목 아래 한 줄 (길면 말줄임) */
+/* 배달 요청사항. 길면 말줄임한다 */
 .o-req {
   display: block;
   margin: 2px 0 0;
@@ -480,7 +480,7 @@
   white-space: nowrap;
 }
 
-/* 휴대폰 카드 — 수락을 넓게, 거절은 옆에 작게 */
+/* 수락은 넓게, 거절은 작게 놓는다 */
 .ocard .o-btns .btn--block {
   flex: 1;
 }

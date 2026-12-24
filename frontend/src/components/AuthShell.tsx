@@ -5,7 +5,7 @@ import { useAsync } from '../hooks/useAsync';
 import { IconReceipt, IconBag, IconStore, Logo } from './Icons';
 import { SERVICE_NAME } from './Layout';
 
-/** 로그인·가입 공통 화면: 왼쪽은 제품 조각(주문 티켓·입금 예정), 오른쪽은 폼 패널 */
+/** 로그인과 가입 화면의 공통 틀 */
 export function AuthShell({ topRight, children }: { topRight: ReactNode; children: ReactNode }) {
   const { data: demoAccounts } = useAsync(loadDemoAccounts, []);
   const demo = (demoAccounts?.length ?? 0) > 0;
@@ -34,7 +34,7 @@ export function AuthShell({ topRight, children }: { topRight: ReactNode; childre
             </h1>
             <p>들어온 주문을 바로 수락하고, 매출이 언제 얼마나 입금되는지 한 화면에서 확인하세요.</p>
           </div>
-          {/* 실제 화면 형태를 보여 주는 예시 카드 — 수치는 예시 */}
+          {/* 예시 카드라 수치는 실제 값이 아니다 */}
           <div className="pv hide-sm" role="img" aria-label="주문 티켓과 입금 예정 금액 화면 예시">
             <div className="pv-t">
               <div className="ocard__head">

@@ -14,20 +14,19 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Order의 상태 전이 규칙 검증 (DB·Spring 없이 순수 단위 테스트)
 class OrderTest {
 
     private final Store store = new Store("치킨집", null);
     private static final LocalDateTime DELIVERED_AT = LocalDateTime.of(2026, 11, 5, 23, 59, 59);
 
     private Order orderWith(OrderStatus status) {
-        // 상태 전이만 검증하므로 회원·점주는 필요 없음
+        // 상태 전이만 보므로 회원과 점주는 넣지 않는다
         Order order = new Order(null, store, TestAddresses.seoul(), status);
         order.addItem(new Menu("후라이드 치킨", 10000, "바삭한 치킨", store), 1);
         return order;
     }
 
-    // ===== 주문 항목 =====
+    // 주문 항목
 
     @Test
     void 총액은_항목별_단가_곱하기_수량의_합이다() {
@@ -94,7 +93,7 @@ class OrderTest {
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 
-    // ===== 정상 흐름 =====
+    // 정상 흐름
 
     @Test
     void 주문요청_결제_수락_조리_배달_배달완료_순서로_진행된다() {
@@ -136,7 +135,7 @@ class OrderTest {
         assertThat(order.getDeliveredAt()).isNull();
     }
 
-    // 주문수락 전(주문요청·결제완료)이면 취소 가능 — 결제완료 주문의 결제 취소는 OrderService가 함께 처리
+    // 주문을 수락하기 전이면 취소할 수 있다
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"ORDER_REQUEST", "PAYMENT_COMPLETED"})
     void 주문수락_전에는_취소할_수_있다(OrderStatus status) {
@@ -147,7 +146,7 @@ class OrderTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.ORDER_CANCELLED);
     }
 
-    // ===== 허용되지 않는 전이 =====
+    // 허용되지 않는 전이
 
     // 주문수락 이후(ORDER_ACCEPTED ~ DELIVERY_COMPLETED)는 취소 불가
     @ParameterizedTest
@@ -162,7 +161,7 @@ class OrderTest {
         assertThat(order.getStatus()).isEqualTo(status); // 상태는 그대로
     }
 
-    // 중복 취소 요청은 "취소 불가"가 아니라 "이미 취소됨"으로 구분 (#77)
+    // 취소할 수 없는 주문과 이미 취소된 주문을 구분한다
     @Test
     void 이미_취소된_주문을_다시_취소하면_ORDER_ALREADY_CANCELLED() {
         Order order = orderWith(OrderStatus.ORDER_CANCELLED);
@@ -172,7 +171,7 @@ class OrderTest {
                 .extracting("code").isEqualTo(ErrorCode.ORDER_ALREADY_CANCELLED);
     }
 
-    // 결제완료 이후 주문에 다시 결제 = 중복 결제 요청 → ORDER_ALREADY_PAID
+    // 결제완료 이후에 다시 결제하면 중복 결제다
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"PAYMENT_COMPLETED", "ORDER_ACCEPTED", "COOKING", "DELIVERING", "DELIVERY_COMPLETED"})
     void 이미_결제된_주문은_결제할_수_없다(OrderStatus status) {
@@ -195,7 +194,7 @@ class OrderTest {
                 .extracting("code").isEqualTo(ErrorCode.ORDER_ALREADY_CANCELLED);
     }
 
-    // ===== 배달 요청사항 (V19) =====
+    // 배달 요청사항
 
     @Test
     void 배달_요청사항은_앞뒤_공백을_지워_저장하고_비었으면_null이다() {
@@ -268,14 +267,14 @@ class OrderTest {
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"DELIVERING", "DELIVERY_COMPLETED"}, mode = EnumSource.Mode.EXCLUDE)
     void 배달_중이_아니면_배달완료할_수_없다(OrderStatus status) {
-        // 결제 전 주문의 배달완료, 단계 건너뛰기(결제완료·수락·조리 중 → 배달완료) 포함
+        // 단계를 건너뛴 배달완료도 막는다
         Order order = orderWith(status);
 
         assertThatThrownBy(() -> order.complete(DELIVERED_AT))
                 .isInstanceOf(InvalidOrderStatusException.class)
                 .hasMessage("허용되지 않는 주문 상태 변경입니다.");
         assertThat(order.getStatus()).isEqualTo(status);
-        assertThat(order.getDeliveredAt()).isNull(); // 실패하면 시각도 기록되지 않음
+        assertThat(order.getDeliveredAt()).isNull(); // 실패하면 시각도 기록되지 않는다
     }
 
     @Test

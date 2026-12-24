@@ -1,7 +1,6 @@
 package com.sparta.springdeliverymini.entity;
 
-// 대사 종류 (V34)
 public enum ReconciliationKind {
-    TOSS,       // 토스 거래 ↔ 내부 결제 (토스 승인·취소 시각 기준)
-    SETTLEMENT  // 내부 결제·환불 ↔ 정산 기록 (배달완료 시각 기준)
+    TOSS, // 토스 거래와 내부 결제를 비교한다
+    SETTLEMENT // 내부 결제와 정산 기록을 비교한다
 }

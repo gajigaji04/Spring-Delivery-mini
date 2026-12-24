@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Redis 분산 락을 실제 Redis로 검증 — 획득·해제·만료·예외·장애·여러 인스턴스 경합 (#41)
 class RedisDistributedLockTest {
 
     private static final String NAME = "test-job";
@@ -36,7 +35,7 @@ class RedisDistributedLockTest {
 
         boolean executed = lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, () -> {
             runs.incrementAndGet();
-            assertThat(redis.getExpire(KEY, TimeUnit.MILLISECONDS)).isPositive(); // 실행 중에는 TTL이 걸린 락이 있음
+            assertThat(redis.getExpire(KEY, TimeUnit.MILLISECONDS)).isPositive(); // 실행 중에는 TTL이 걸려 있다
         });
 
         assertThat(executed).isTrue();
@@ -53,7 +52,7 @@ class RedisDistributedLockTest {
 
         assertThat(executed).isFalse();
         assertThat(runs).hasValue(0);
-        assertThat(redis.opsForValue().get(KEY)).isEqualTo("other-instance-token"); // 남의 락은 건드리지 않음
+        assertThat(redis.opsForValue().get(KEY)).isEqualTo("other-instance-token"); // 남의 락은 건드리지 않는다
     }
 
     @Test
@@ -63,7 +62,7 @@ class RedisDistributedLockTest {
         })).isInstanceOf(IllegalStateException.class).hasMessage("집계 실패");
 
         assertThat(redis.hasKey(KEY)).isFalse();
-        // 바로 다시 잡을 수 있음
+        // 바로 다시 잡을 수 있다
         assertThat(lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, () -> { })).isTrue();
     }
 
@@ -72,7 +71,7 @@ class RedisDistributedLockTest {
         lock.executeIfAcquired(NAME, AT_MOST, Duration.ofSeconds(10), () -> { });
 
         long ttl = redis.getExpire(KEY, TimeUnit.MILLISECONDS);
-        assertThat(ttl).isPositive().isLessThanOrEqualTo(10_000); // 최대 유지 시간(30초)이 아니라 남은 최소 유지 시간으로 줄어듦
+        assertThat(ttl).isPositive().isLessThanOrEqualTo(10_000); // 최대 유지 시간이 아니라 남은 최소 유지 시간으로 줄어든다
 
         RedisDistributedLock lateInstance = new RedisDistributedLock(RedisTestSupport.template(Duration.ofMillis(300)), new SimpleMeterRegistry());
         AtomicInteger runs = new AtomicInteger();
@@ -87,7 +86,7 @@ class RedisDistributedLockTest {
         CountDownLatch otherMayFinish = new CountDownLatch(1);
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
-            // 첫 인스턴스: TTL 200ms인데 작업이 더 오래 걸림 → 실행 중 락 만료
+            // TTL보다 작업이 오래 걸려 실행 중에 락이 만료된다
             boolean executed = lock.executeIfAcquired(NAME, Duration.ofMillis(200), Duration.ZERO, () -> {
                 awaitExpiry();
                 // 만료된 사이 다른 인스턴스가 락을 잡고 실행 중
@@ -99,7 +98,7 @@ class RedisDistributedLockTest {
             });
             assertThat(executed).isTrue();
 
-            // 첫 인스턴스의 해제는 token이 달라 아무것도 지우지 않음 → 새 소유자의 락이 남아 있음
+            // token이 다르므로 새 소유자의 락은 지우지 않는다
             assertThat(redis.hasKey(KEY)).isTrue();
             assertThat(lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, () -> { })).isFalse();
         } finally {
@@ -112,7 +111,7 @@ class RedisDistributedLockTest {
 
     @Test
     void 인스턴스가_해제하지_못하고_죽어도_최대_유지_시간_뒤에는_다른_인스턴스가_락을_잡는다() {
-        // 죽은 인스턴스가 남긴 락 (해제 없이 TTL만 남음)
+        // 죽은 인스턴스가 남긴 락
         redis.opsForValue().set(KEY, "dead-instance-token", Duration.ofMillis(200));
         assertThat(lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, () -> { })).isFalse();
 
@@ -180,7 +179,7 @@ class RedisDistributedLockTest {
     void 작업이_끝난_뒤_해제가_실패해도_작업_결과는_그대로다() {
         AtomicInteger runs = new AtomicInteger();
 
-        // 작업 중 Redis가 멈춤 → 해제 명령은 타임아웃 (락은 TTL로 풀림)
+        // 해제 명령은 타임아웃되고 락은 TTL로 풀린다
         boolean executed = lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, () -> {
             runs.incrementAndGet();
             RedisTestSupport.pause(Duration.ofSeconds(1));

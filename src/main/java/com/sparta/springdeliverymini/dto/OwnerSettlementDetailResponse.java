@@ -8,11 +8,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 일 정산 상세 (OWNER 전용) — 정산 1건이 어떤 판매·환불·이월로 구성됐는지
-// - sales: 그날 배달완료된 결제 (나중에 환불돼도 포함 → 정산의 판매 합계와 항상 같음)
-// - refundDeductions: 이 정산에서 실제로 차감한 환불 (settlement_refunds, 환불한 날짜가 아니라 차감된 정산 기준)
-// - carriedIn: 이전 정산에서 넘어와 이 정산에서 차감한 이월분
-// - carriedOut: 이 정산이 다음으로 넘긴 이월분 (없으면 null), 어느 정산에서 차감됐는지 또는 아직 차감 전인지
+// 정산 1건이 어떤 판매, 환불, 이월로 이루어졌는지. 환불은 환불한 날이 아니라 이 정산에서 차감한 것을 보여 준다.
+// carriedOut은 넘긴 이월분이 없으면 null
 public record OwnerSettlementDetailResponse(
         Long storeId,
         String storeName,
@@ -22,9 +19,9 @@ public record OwnerSettlementDetailResponse(
         List<CarriedIn> carriedIn,
         CarriedOut carriedOut) {
 
-    // 차감한 환불 1건 — 금액은 차감 시점 스냅샷(settlement_refunds)
+    // 금액은 차감할 때 저장한 값
     public record RefundDeduction(
-            Long refundId,        // 환불 1건 id (V21 — 같은 결제의 부분 환불이 여러 건일 수 있음)
+            Long refundId, // 같은 결제에 부분 환불이 여러 건일 수 있다
             Long paymentId,
             Long orderId,
             long amount,
@@ -46,7 +43,7 @@ public record OwnerSettlementDetailResponse(
         }
     }
 
-    // 이월받은 금액 1건 — 원래 정산
+    // 이월분을 넘긴 원래 정산
     public record CarriedIn(Long fromSettlementId, LocalDate fromSettlementDate, long amount) {
 
         static CarriedIn from(SettlementCarryover c) {
@@ -54,7 +51,7 @@ public record OwnerSettlementDetailResponse(
         }
     }
 
-    // 넘긴 이월분 — deducted가 false면 아직 다음 판매·환불이 없어 차감 전 (toSettlement* = null)
+    // deducted가 false면 아직 차감한 정산이 없다
     public record CarriedOut(long amount, boolean deducted, Long toSettlementId, LocalDate toSettlementDate) {
     }
 

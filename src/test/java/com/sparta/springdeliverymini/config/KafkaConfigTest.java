@@ -17,8 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-// DLT 적재 카운터(outbox.dlt.records)가 전송 성공 후에만 증가하는지 (#52)
-// 실제 Kafka로 DLT 적재 + 카운터 증가는 OutboxKafkaIntegrationTest에서 함께 확인
+// DLT 카운터는 전송에 성공한 뒤에만 늘어야 한다. 실제 Kafka로는 OutboxKafkaIntegrationTest에서 확인한다
 class KafkaConfigTest {
 
     private static final Duration SECOND = Duration.ofSeconds(1);
@@ -54,7 +53,7 @@ class KafkaConfigTest {
         when(kafkaOperations.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new KafkaException("broker unavailable")));
 
-        // 오류 처리기가 같은 메시지를 다시 시도 → 시도마다 실패해도 카운터는 그대로
+        // 오류 처리기가 다시 시도할 때마다 실패해도 세지 않는다
         for (int i = 0; i < 3; i++) {
             assertThatThrownBy(() -> recoverer.accept(failed, null, new IllegalStateException("처리 실패")))
                     .isInstanceOf(org.springframework.kafka.KafkaException.class)
@@ -62,7 +61,7 @@ class KafkaConfigTest {
         }
         assertThat(counter()).isZero();
 
-        // 회복 후 전송 성공 → 1건만 집계
+        // 회복된 뒤 성공한 1건만 센다
         when(kafkaOperations.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(mock(SendResult.class)));
         recoverer.accept(failed, null, new IllegalStateException("처리 실패"));
         assertThat(counter()).isEqualTo(1);

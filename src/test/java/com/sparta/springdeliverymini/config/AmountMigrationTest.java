@@ -16,9 +16,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V3(금액 bigint 전환 + 결제 수수료 컬럼)가 이미 데이터가 있는 DB에서도 안전하게 적용되는지 검증
-// V2까지 적용한 DB에 기존 데이터를 넣고 → V3를 적용한 뒤 값이 보존·백필되는지 확인
-// (다른 통합 테스트는 빈 DB에 전체 마이그레이션만 실행하므로 기존 데이터 변환은 검증하지 못함)
+// 다른 통합 테스트는 빈 DB에서 시작하므로 기존 데이터가 있는 DB에 V3를 적용하는 경우를 따로 확인한다
 class AmountMigrationTest {
 
     private static PostgreSQLContainer postgres;
@@ -32,10 +30,10 @@ class AmountMigrationTest {
         dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V2까지만 적용 (V3 이전 스키마: 금액 컬럼 integer, 수수료 컬럼 없음)
+        // V3 이전에는 금액이 integer이고 수수료 컬럼이 없다
         flyway("2").migrate();
 
-        // 2. 기존 데이터 — integer 최대값 그대로의 메뉴 가격과 결제 1건
+        // 가격이 integer 최댓값인 데이터
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), (2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO menus (id, name, price, owner_id) VALUES (1, '후라이드 치킨', 2147483647, 1)");
         jdbc.update("INSERT INTO orders (id, delivery_address, quantity, status, total_price, menu_id, user_id) "
@@ -43,7 +41,6 @@ class AmountMigrationTest {
         jdbc.update("INSERT INTO payments (id, amount, paid_at, payment_method, order_id) "
                 + "VALUES (1, 36000, '2026-11-05 12:00:00', 'CARD', 1)");
 
-        // 3. 최신 버전까지 적용
         flyway("latest").migrate();
     }
 
@@ -112,8 +109,7 @@ class AmountMigrationTest {
 
     @Test
     void 합계가_bigint를_넘는_값도_CHECK_위반으로_거부한다() {
-        // fee_amount + settlement_amount를 그대로 더하면 bigint 범위를 넘는 조합
-        // → 덧셈 오버플로(22003)가 아니라 CHECK 위반(23514)으로 거부되어야 함
+        // fee_amount + settlement_amount로 검사하면 넘침 오류(22003)가 난다. CHECK 위반(23514)이어야 한다
         assertThatThrownBy(() -> jdbc.update(
                 "UPDATE payments SET fee_amount = 9223372036854775807, settlement_amount = 1 WHERE id = 1"))
                 .isInstanceOf(DataIntegrityViolationException.class)
@@ -122,7 +118,7 @@ class AmountMigrationTest {
 
     @Test
     void 결제액이_bigint_최소값이어도_CHECK_위반으로_거부한다() {
-        // amount - fee_amount 형태였다면 여기서 뺄셈 오버플로가 남
+        // amount - fee_amount로 검사하면 여기서 넘친다
         assertThatThrownBy(() -> jdbc.update(
                 "UPDATE payments SET amount = -9223372036854775808, fee_amount = 1, settlement_amount = 0 WHERE id = 1"))
                 .isInstanceOf(DataIntegrityViolationException.class)

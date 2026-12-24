@@ -4,9 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-// 결제창 성공 후 successUrl에 붙어 온 값(paymentKey·orderId·amount) + 이 서비스의 주문 id
-// amount는 화면이 보낸 값이라 그대로 믿지 않음 → 주문 총액과 다르면 토스 승인을 호출하지 않고 400
-// (토스 successUrl의 orderId는 토스 주문번호라 이름이 겹치지 않도록 tossOrderId로 받음)
+// amount는 화면이 보낸 값이라 믿지 않고 주문 총액과 비교한다. 다르면 승인을 요청하지 않는다.
+// 토스 주문번호는 우리 주문 id와 헷갈리지 않도록 tossOrderId로 받는다
 public record TossConfirmRequest(
         @NotNull(message = "주문 ID를 입력해야 합니다.")
         Long orderId,

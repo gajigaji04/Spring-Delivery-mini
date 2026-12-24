@@ -25,9 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-// 대사 결과 저장 — 토스 대사·정산 대사 공통 (V34)
-// - 열린 불일치가 이미 있으면 갱신, 일치하게 됐으면 RESOLVED, 처음 보면 새로 기록
-// - 관리자가 닫은(CLOSED) 것과 내용이 같으면 다시 열지 않음 → 고칠 수 없는 과거 차이로 알림이 계속 울리지 않도록
+// 토스 대사와 정산 대사의 결과를 저장한다.
+// 관리자가 닫은 불일치는 내용이 같으면 다시 열지 않는다. 고칠 수 없는 과거 차이로 알림이 계속 울리지 않게 하기 위해서다.
 @Slf4j
 @Component
 public class ReconciliationRecorder {
@@ -53,7 +52,7 @@ public class ReconciliationRecorder {
         }
     }
 
-    // judged: 판정이 끝난 키 → 발견한 불일치 (빈 목록이면 일치). 판정을 미룬 키는 넣지 않음 → 열린 불일치를 그대로 둠
+    // judged는 결제 키별로 찾은 불일치이고, 빈 목록이면 일치다. 판정을 미룬 키는 넣지 않는다
     record Result(int checked, int inProgress, int ignored, ReconciliationRun.Totals totals,
                   Map<String, List<ReconciliationMismatch.Finding>> judged) {
     }
@@ -78,12 +77,12 @@ public class ReconciliationRecorder {
     }
 
     ReconciliationRun fail(ReconciliationKind kind, LocalDate date, LocalDateTime startedAt, RuntimeException e) {
-        log.error("대사 실패 — 판정하지 않음 kind={}, date={}", kind, date, e);
+        log.error("대사 실패 kind={}, date={}", kind, date, e);
         return transaction.execute(status -> runRepository.save(ReconciliationRun.failed(kind, date,
                 e.getClass().getSimpleName() + ": " + e.getMessage(), startedAt, LocalDateTime.now(clock))));
     }
 
-    // 최근 days일 중 끝나지 않은 날짜 (오래된 순). 판정을 미룬 결제가 있던 날짜도 다시 대사
+    // 판정을 미룬 결제가 있던 날짜도 다시 대사한다
     List<LocalDate> pendingDates(ReconciliationKind kind, LocalDate lastClosed, int days) {
         List<LocalDate> dates = new ArrayList<>();
         for (int daysAgo = days - 1; daysAgo >= 0; daysAgo--) {
@@ -96,7 +95,6 @@ public class ReconciliationRecorder {
         return dates;
     }
 
-    // 최근 days일 중 성공한 대사가 한 번도 없는 날짜 수 (메트릭)
     int countOverdueDates(ReconciliationKind kind, LocalDate lastClosed, int days) {
         int overdue = 0;
         for (int daysAgo = 0; daysAgo < days; daysAgo++) {
@@ -110,7 +108,7 @@ public class ReconciliationRecorder {
 
     private ReconciliationRun save(ReconciliationKind kind, LocalDate date, LocalDateTime startedAt, Result result) {
         LocalDateTime now = LocalDateTime.now(clock);
-        // 열린 행을 잠금 — 관리자가 동시에 닫은 불일치를 다시 열린 상태로 덮어쓰지 않도록
+        // 관리자가 동시에 닫은 불일치를 다시 열린 상태로 덮어쓰지 않도록 잠근다
         Map<String, List<ReconciliationMismatch>> open = new HashMap<>();
         mismatchRepository.findAllForUpdate(ReconciliationMismatchStatus.OPEN, ReconciliationMismatchType.of(kind))
                 .forEach(m -> open.computeIfAbsent(m.getReferenceKey(), k -> new ArrayList<>()).add(m));

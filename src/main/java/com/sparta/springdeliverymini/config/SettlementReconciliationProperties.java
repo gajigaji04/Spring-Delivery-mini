@@ -6,8 +6,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// application.yml의 settlement.reconciliation.* — 정산 대사 (service.SettlementReconciliationService, V34)
-// closing-delay는 일 정산 집계(01:10)가 끝난 뒤여야 함 — 이르면 아직 집계 전인 날짜가 "정산 누락"으로 보임
+// settlement.reconciliation.*
+// closing-delay는 일 정산 집계(01:10)보다 늦어야 한다. 이르면 집계 전인 날짜가 정산 누락으로 보인다.
 @ConfigurationProperties(prefix = "settlement.reconciliation")
 public record SettlementReconciliationProperties(boolean enabled, Duration fixedDelay, Duration closingDelay,
                                                  int catchUpDays, Duration lockAtMostFor) {

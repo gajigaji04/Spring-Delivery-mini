@@ -9,11 +9,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-// 알림 기록 (V13) — Kafka 이벤트를 받아 "누구에게 무엇을 알릴지" 저장
-// - 내용(받는 사람·문구)은 생성 후 변경하지 않고, 발송 상태만 UPDATE (V14)
-//   발송은 event.NotificationDispatcher가 PENDING 기록을 읽어 event.NotificationSender로 보냄
-// - 받는 사람은 id로만 저장(FK 없음): 이벤트 payload의 스냅샷 값이며, 회원이 지워져도 기록은 남김
-// - (event_id, recipient_user_id) UNIQUE — 같은 이벤트로 같은 사람에게 두 번 저장되지 않음
+// 누구에게 무엇을 알릴지 남긴 기록. 발송은 NotificationDispatcher가 따로 한다.
+// 같은 이벤트로 같은 사람에게 두 번 저장되지 않도록 UNIQUE를 둔다. 회원이 지워져도 기록은 남기므로 FK는 없다
 @Entity
 @Table(name = "notifications",
         uniqueConstraints = @UniqueConstraint(
@@ -51,25 +48,22 @@ public class Notification {
     @Column(nullable = false, length = 20)
     private NotificationSendStatus sendStatus;
 
-    // 발송 실패 횟수 (성공한 시도는 세지 않음)
     @Column(nullable = false)
     private int sendAttemptCount;
 
-    // 이 시각 이후 발송 시도 (실패하면 재시도 간격만큼 뒤로 밀림)
+    // 다음 발송 시각. 실패하면 뒤로 밀린다
     @Column(nullable = false)
     private LocalDateTime nextSendAt;
 
-    // SENT일 때만 있음 (DB CHECK)
+    // SENT일 때만 있다
     private LocalDateTime sentAt;
 
     @Column(length = MAX_ERROR_LENGTH)
     private String lastSendError;
 
-    // 읽은 시각 (V15, NULL = 안 읽음) — 엔티티 저장으로는 쓰지 않고 조건부 UPDATE로만 기록
-    // (NotificationRepository.markReadIfUnread)
-    // 이유: @DynamicUpdate가 없어 엔티티 저장은 모든 컬럼을 UPDATE함 → 읽음 처리를 엔티티로 하면
-    //   발송기(NotificationDispatcher)가 같은 행의 발송 상태를 바꾸는 중에 오래된 send_status를 덮어쓸 수 있고,
-    //   반대로 발송기의 저장이 read_at을 NULL로 되돌릴 수 있음 → insertable·updatable=false로 두 경로를 분리
+    // 읽음 처리는 NotificationRepository.markReadIfUnread로만 한다.
+    // 엔티티로 저장하면 모든 컬럼을 UPDATE해서 발송기가 동시에 바꾼 발송 상태를 덮어쓸 수 있다.
+    // 발송기도 read_at을 되돌리지 않도록 저장 대상에서 뺀다
     @Column(insertable = false, updatable = false)
     private LocalDateTime readAt;
 
@@ -85,7 +79,6 @@ public class Notification {
         this.orderId = orderId;
         this.message = message;
         this.createdAt = createdAt;
-        // 만들자마자 발송 대상
         this.sendStatus = NotificationSendStatus.PENDING;
         this.sendAttemptCount = 0;
         this.nextSendAt = createdAt;
@@ -95,7 +88,6 @@ public class Notification {
         return readAt != null;
     }
 
-    // 받는 사람 본인인지 — 읽음 처리 권한 판단 (다른 사람의 알림은 403)
     public boolean isRecipient(Long userId) {
         return recipientUserId.equals(userId);
     }
@@ -104,7 +96,6 @@ public class Notification {
         return sendStatus == NotificationSendStatus.PENDING;
     }
 
-    // 발송 확인 → SENT (PENDING에서만)
     public void markSent(LocalDateTime sentAt) {
         if (sentAt == null) {
             throw new IllegalArgumentException("발송 시각이 필요합니다.");
@@ -114,7 +105,7 @@ public class Notification {
         this.sentAt = sentAt;
     }
 
-    // 발송 실패 — 실패 횟수가 maxAttempts에 닿으면 FAILED(자동 발송 중단), 아니면 retryDelay 뒤 재시도
+    // maxAttempts번 실패하면 FAILED로 끝낸다
     public void recordSendFailure(String error, LocalDateTime failedAt, int maxAttempts, Duration retryDelay) {
         if (failedAt == null || retryDelay == null || retryDelay.isNegative() || maxAttempts < 1) {
             throw new IllegalArgumentException("발송 실패 기록에 필요한 값이 올바르지 않습니다.");

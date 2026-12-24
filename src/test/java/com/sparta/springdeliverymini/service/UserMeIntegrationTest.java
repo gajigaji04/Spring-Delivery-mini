@@ -21,8 +21,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 내 정보 조회 API(#62)를 실제 PostgreSQL + 보안 필터까지 통과시켜 검증
-// - 응답은 토큰 값이 아니라 DB 기준 (역할 변경 반영), OWNER는 본인 매장 id만 오름차순으로
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -36,7 +34,7 @@ class UserMeIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: stores → users
+        // 참조하는 쪽부터 지운다
         storeRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
     }
@@ -63,14 +61,14 @@ class UserMeIntegrationTest {
                 .andExpect(jsonPath("$.storeIds.length()").value(2))
                 .andExpect(jsonPath("$.storeIds[0]").value(first.id()))
                 .andExpect(jsonPath("$.storeIds[1]").value(second.id()))
-                // 비밀번호·토큰 권한 문자열은 응답에 없음
+                // 비밀번호와 토큰은 응답에 없다
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andExpect(jsonPath("$.authorities").doesNotExist());
     }
 
     @Test
     void 토큰의_역할이_아니라_DB의_역할을_돌려준다() throws Exception {
-        // 토큰 발급 뒤 역할이 바뀐 경우 — 토큰은 CUSTOMER, DB는 OWNER
+        // 토큰은 고객이지만 DB에서는 사장님이다
         userRepository.save(new User("user1", "encoded-password", Role.OWNER));
 
         mockMvc.perform(get("/api/users/me")

@@ -33,9 +33,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 공통 에러 응답 형식(ApiErrorResponse)과 traceId 연결 검증
-// Security 필터(401/403)·GlobalExceptionHandler(409/500)·Spring MVC 표준 예외(404/405)가 모두 같은 형식으로 응답하고,
-// 본문 traceId = 응답 헤더 X-Trace-Id = 서버 로그 traceId 인지 확인
+// Security 필터, GlobalExceptionHandler, Spring 표준 예외가 모두 같은 형식으로 응답하고
+// 본문의 traceId가 응답 헤더와 서버 로그의 값과 같은지 확인한다
 @WebMvcTest(AdminPaymentController.class)
 @Import({SecurityConfig.class, JwtProvider.class, TraceIdFilter.class})
 class ErrorResponseFormatTest {
@@ -115,17 +114,17 @@ class ErrorResponseFormatTest {
                 .andReturn();
 
         String traceId = traceIdHeader(result);
-        // 내부 예외 메시지는 응답에 노출하지 않음
+        // 내부 예외 메시지는 응답에 나오지 않는다
         assertThat(result.getResponse().getContentAsString()).doesNotContain("내부 구현 상세 메시지");
-        // 서버 로그에는 같은 traceId와 함께 원인(스택 트레이스)이 남음 → 응답의 traceId로 로그 검색 가능
+        // 응답의 traceId로 로그에서 원인을 찾을 수 있다
         assertThat(output).contains("[" + traceId + "]")
                 .contains("처리되지 않은 예외 PATCH " + REFUND_URL)
                 .contains("java.lang.IllegalStateException: 내부 구현 상세 메시지");
-        // 요청 로그도 같은 traceId로 남음 (요청 → 예외 로그 연결)
+        // 요청 로그에도 같은 traceId가 남는다
         assertThat(output).contains("HTTP PATCH " + REFUND_URL + " status=500");
     }
 
-    // 잠금 대기 초과(lock_timeout)·문장 실행 초과(statement_timeout)·커넥션 풀 고갈 → 500이 아니라 재시도 가능한 503
+    // DB가 잠시 응답하지 못한 것이라 500이 아니라 다시 시도할 수 있는 503이다
     @Test
     void DB_잠금_대기_초과와_커넥션_부족은_503_공통_형식으로_응답한다() throws Exception {
         RuntimeException[] failures = {
@@ -143,7 +142,7 @@ class ErrorResponseFormatTest {
                     .andExpect(jsonPath("$.message").value("일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."))
                     .andExpect(jsonPath("$.traceId").isNotEmpty())
                     .andReturn();
-            // DB 오류 메시지(테이블 이름 등)는 응답에 노출하지 않음
+            // 테이블 이름 같은 DB 오류 내용은 응답에 나오지 않는다
             assertThat(result.getResponse().getContentAsString()).doesNotContain("stores").doesNotContain("statement");
         }
     }

@@ -1,17 +1,16 @@
-// 서버 깨우기 — 무료 호스팅(Render 무료 웹 서비스)은 한동안 요청이 없으면 서버를 재우고, 다음 요청 때 다시 띄움
-// (0.1 CPU 기준 로컬 측정으로 기동에 수 분, docs/operations.md 9장). 그동안 화면이 오류로 끝나지 않도록
-// - 가벼운 공개 GET(probe)으로 서버가 응답하는지 확인 → 응답이 오면 ready
-// - 응답이 slowAfterMs보다 늦거나 실패하면 waking(안내 배너 표시) 상태로 바꾸고 간격을 늘려 가며 다시 확인
-// - giveUpAfterMs가 지나도 안 되면 failed(새로고침 안내). 다시 호출하면 처음부터 확인
-// - 확인은 동시에 하나만(single-flight) — 여러 요청이 같은 확인을 기다림
-// probe를 주입받는 순수 로직이라 테스트에서 fetch·타이머 없이 검증 (client.ts가 실제 probe로 하나 만들어 씀)
+// 무료 호스팅은 한동안 요청이 없으면 서버를 재우고, 다시 뜨는 데 몇 분이 걸린다.
+// 그동안 화면이 오류로 끝나지 않도록 가벼운 GET으로 서버가 응답할 때까지 확인한다.
+//
+// - 응답이 늦거나 실패하면 waking으로 바꿔 안내 배너를 띄우고, 간격을 늘려 가며 다시 확인한다.
+// - giveUpAfterMs가 지나면 failed로 끝낸다. 다시 부르면 처음부터 확인한다.
+// - 여러 요청이 동시에 와도 확인은 하나만 한다.
 
 export type WakeState = 'idle' | 'waking' | 'ready' | 'failed';
 
 export interface ServerWakeOptions {
-  /** 서버가 응답하면 true, 연결 실패·게이트웨이 오류(502·504)면 false */
+  /** 서버가 응답하면 true, 연결에 실패하거나 502, 504면 false */
   probe: () => Promise<boolean>;
-  /** 이 시간 안에 응답이 없으면 안내 배너 표시 — 깨어 있는 서버에서 배너가 깜빡이지 않도록 */
+  /** 깨어 있는 서버에서 배너가 깜빡이지 않게 한다 */
   slowAfterMs?: number;
   /** 다시 확인하기 전 대기 시간 (마지막 값을 계속 사용) */
   retryDelaysMs?: number[];
@@ -24,9 +23,9 @@ export interface ServerWakeOptions {
 export interface ServerWake {
   getState: () => WakeState;
   subscribe: (listener: () => void) => () => void;
-  /** 서버가 응답할 때까지 확인 (이미 확인 중이면 그 결과를 같이 기다림) */
+  /** 이미 확인 중이면 그 결과를 함께 기다린다 */
   ensureAwake: () => Promise<boolean>;
-  /** 확인 중이면 끝날 때까지 기다림, 아니면 바로 반환 — API 요청 앞에서 호출 */
+  /** 확인 중일 때만 기다린다. API 요청을 보내기 전에 부른다 */
   whenSettled: () => Promise<void>;
 }
 
@@ -94,7 +93,7 @@ export function createServerWake({
   };
 }
 
-/** 서버가 자는 중일 때 보이는 응답 — 연결 실패는 fetch 예외, 게이트웨이(Vercel 프록시 등)의 502·504 */
+/** 서버가 자고 있을 때 프록시가 주는 응답 */
 export function isGatewayFailure(status: number): boolean {
   return status === 502 || status === 504;
 }

@@ -8,10 +8,8 @@ import lombok.NoArgsConstructor;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-// 비밀번호 재설정 토큰 (V23) — 메일 링크 1개 = 행 1개, 원문은 저장하지 않고 SHA-256 해시만 (service.PasswordResetService)
-// - 한 번만 쓸 수 있음: 사용·새 링크 발급·비밀번호 변경 중 하나가 일어나면 usedAt이 채워지고 다시 살아나지 않음
-// - 해시·만료 시각은 생성 후 바뀌지 않음
-// - 회원은 id로만 참조(DB에는 FK) — RefreshToken과 같은 방식
+// 비밀번호 재설정 링크 1개. 원문은 저장하지 않고 해시만 저장한다.
+// 사용하거나, 새 링크를 발급하거나, 비밀번호를 바꾸면 usedAt을 채워 무효로 만든다
 @Entity
 @Table(name = "password_reset_tokens")
 @Getter
@@ -51,12 +49,12 @@ public class PasswordResetToken {
         return new PasswordResetToken(userId, tokenHash, now, now.plus(ttl));
     }
 
-    // 아직 쓰지 않았고 만료 전 (만료 시각과 같은 순간부터는 쓸 수 없음)
+    // 만료 시각과 같으면 쓸 수 없다
     public boolean isUsable(LocalDateTime now) {
         return usedAt == null && now.isBefore(expiresAt);
     }
 
-    // 재설정에 사용 — 쓸 수 없는 토큰이면 예외 (호출하는 쪽이 isUsable로 먼저 판단해 400으로 응답)
+    // 부르는 쪽에서 isUsable을 먼저 확인한다
     public void use(LocalDateTime now) {
         if (!isUsable(now)) {
             throw new IllegalStateException("이미 사용했거나 만료된 비밀번호 재설정 토큰입니다.");

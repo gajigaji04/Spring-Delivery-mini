@@ -16,8 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V9(결제 상태, 정산 환불·이월, 차감 연결 테이블)이 V8 데이터가 있는 DB에서도 안전하게 적용되는지,
-// 새 제약이 잘못된 행을 거부하는지 검증
+// 기존 정산이 있는 DB에 V9를 적용하고 새 제약이 잘못된 행을 거부하는지 확인한다
 class PaymentRefundMigrationTest {
 
     private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 11, 5, 11, 0);
@@ -38,10 +37,9 @@ class PaymentRefundMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V8까지만 적용
         flyway(dataSource, "8").migrate();
 
-        // 2. 기존 데이터 — 배달완료 주문의 결제 1건, PENDING·PAID 정산
+        // 배달완료 주문의 결제 1건과 PENDING, PAID 정산
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
@@ -55,8 +53,7 @@ class PaymentRefundMigrationTest {
                         + "(2, 1, '2026-11-04', 1, 10000, 500, 9500, 'PAID', ?, ?)",
                 CONFIRMED_AT, PAID_OUT_AT);
 
-        // 3. V20까지 적용 — V21(부분 환불)이 환불 차감 단위(payment_id → payment_refund_id)와 결제 상태 제약을 바꿈
-        //    V9 규칙은 V21 직전 스키마에서 확인하고, V21 이후 규칙·데이터 이전은 PartialRefundMigrationTest가 검증
+        // V21이 제약을 바꾸므로 V20까지만 적용한다. 그 뒤는 PartialRefundMigrationTest에서 확인한다
         flyway(dataSource, "20").migrate();
     }
 
@@ -77,7 +74,7 @@ class PaymentRefundMigrationTest {
         return ids.incrementAndGet();
     }
 
-    // 금액·상태가 유효한 정산 1건 (판매만) — 컬럼을 바꿔 가며 제약을 시험할 때 사용
+    // 제약을 시험할 때 컬럼을 바꿔 가며 쓰는 유효한 정산
     private static long insertSettlement(String date, long sales, long refund, long carriedIn, long payout, long carriedOut) {
         long id = id();
         jdbc.update("INSERT INTO settlements (id, store_id, settlement_date, payment_count, total_amount, total_fee, "
@@ -88,7 +85,7 @@ class PaymentRefundMigrationTest {
         return id;
     }
 
-    // ===== 기존 데이터 =====
+    // 기존 데이터
 
     @Test
     void 기존_결제는_COMPLETED가_되고_취소_환불_시각은_비어_있다() {
@@ -112,7 +109,7 @@ class PaymentRefundMigrationTest {
         assertThat(jdbc.queryForObject("SELECT paid_at FROM settlements WHERE id = 2", LocalDateTime.class)).isEqualTo(PAID_OUT_AT);
     }
 
-    // ===== payments 제약 =====
+    // payments 제약
 
     @Test
     void 결제_상태와_취소_환불_시각이_어긋나면_거부한다() {
@@ -126,13 +123,13 @@ class PaymentRefundMigrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("payments_status_check");
     }
 
-    // ===== settlements 제약 =====
+    // settlements 제약
 
     @Test
     void 지급액_이월_순액_규칙에_맞는_정산은_저장된다() {
-        // 판매 9500 - 환불 28500 → 지급 0, 이월 19000
+        // 판매 9500에서 환불 28500을 빼면 지급 0, 이월 19000
         insertSettlement("2026-10-01", 9500, 28500, 0, 0, 19000);
-        // 판매 47500 - 이월받은 9500 → 지급 38000
+        // 판매 47500에서 이월 9500을 빼면 지급 38000
         insertSettlement("2026-10-02", 47500, 0, 9500, 38000, 0);
     }
 
@@ -159,7 +156,7 @@ class PaymentRefundMigrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("settlements_refund_amount_check");
     }
 
-    // ===== 차감 연결 테이블 =====
+    // 차감 연결 테이블
 
     @Test
     void 같은_환불을_두_정산에서_차감할_수_없다() {

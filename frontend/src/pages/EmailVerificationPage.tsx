@@ -7,10 +7,8 @@ import { ErrorMessage } from '../components/ErrorMessage';
 import { PrefetchLink } from '../components/PrefetchLink';
 
 /**
- * 이메일 인증 (V24) — 인증 메일 링크(/email-verification#token=...)로 들어옴
- * - 토큰 형식·처리는 비밀번호 재설정 링크와 같아 같은 훅(useFragmentToken)으로 읽음
- * - 화면을 열자마자 인증하지 않고 버튼을 눌러야 인증: 메일 보안 검사기가 링크를 미리 열어도 토큰이 쓰이지 않도록
- * - 로그인 없이 동작 (메일을 다른 기기에서 열 수 있음). 로그인 상태면 성공 후 내 정보를 다시 읽음
+ * 메일 보안 검사기가 링크를 미리 열어도 토큰이 쓰이지 않도록 버튼을 눌러야 인증한다.
+ * 다른 기기에서 열 수 있어 로그인 없이 동작한다
  */
 export default function EmailVerificationPage() {
   const { me, reloadMe } = useAuth();

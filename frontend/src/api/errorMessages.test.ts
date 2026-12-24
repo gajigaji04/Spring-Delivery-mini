@@ -31,7 +31,7 @@ describe('isStaleOrderState', () => {
   it('이미 결제·취소된 주문 409만 다시 불러올 대상이다', () => {
     expect(isStaleOrderState(new ApiError(409, '', 'ORDER_ALREADY_PAID', null))).toBe(true);
     expect(isStaleOrderState(new ApiError(409, '', 'ORDER_ALREADY_CANCELLED', null))).toBe(true);
-    // 처리 중(같은 키 재시도 대상)은 키를 버리면 이중 결제 위험 → 아님
+    // 처리 중일 때 키를 버리면 두 번 결제될 수 있다
     expect(isStaleOrderState(new ApiError(409, '', 'PAYMENT_IN_PROGRESS', null))).toBe(false);
     expect(isStaleOrderState(new ApiError(503, '', 'PAYMENT_UNAVAILABLE', null))).toBe(false);
   });

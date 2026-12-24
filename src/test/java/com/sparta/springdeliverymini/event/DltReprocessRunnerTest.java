@@ -23,8 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
-// DLT 재처리 CLI의 인자 해석·락·종료 코드 (#52)
-// 실제 재발행 동작은 DltReprocessIntegrationTest
+// 실제 재발행은 DltReprocessIntegrationTest에서 확인한다
 @ExtendWith(MockitoExtension.class)
 class DltReprocessRunnerTest {
 

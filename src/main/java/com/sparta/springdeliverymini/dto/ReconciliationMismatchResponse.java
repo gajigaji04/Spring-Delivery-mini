@@ -8,9 +8,8 @@ import com.sparta.springdeliverymini.entity.ReconciliationMismatchType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// 대사 불일치 (V33, V34)
-//   referenceKey: 토스 결제 키(토스 관리자 화면에서 찾는 값) 또는 "매장 id:날짜"
-//   comparedAmount: 토스 금액(TOSS) 또는 정산에 적힌 금액(SETTLEMENT)
+// referenceKey: 토스 결제 키, 정산 대사는 "매장 id:날짜"
+// comparedAmount: 토스 금액, 정산 대사는 정산에 적힌 금액
 public record ReconciliationMismatchResponse(Long id, ReconciliationKind kind, ReconciliationMismatchType type,
                                              ReconciliationMismatchStatus status, String referenceKey, Long orderId,
                                              Long storeId, String storeName, LocalDate settlementDate,

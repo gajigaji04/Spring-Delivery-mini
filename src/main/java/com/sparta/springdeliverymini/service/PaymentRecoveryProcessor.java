@@ -23,21 +23,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
-// 결과를 모르는 PG 승인 자동 복구 (V32) — 끝나지 않은 payment_attempts를 토스 조회로 확인해 결론을 냄
-//
-// 판단
-// - 승인됨 + 주문이 아직 결제 전 + record-within 안  → 결제 기록 (고객이 정상 결제한 것과 같음, 알림 이벤트 포함)
-// - 승인됨 + 기록할 수 없음(주문 취소·다른 결제로 결제됨)·너무 늦음 → 보상 취소
-// - 승인됨 + 주문번호·금액이 시도와 다름             → 자동으로 고치지 않고 NEEDS_REVIEW
-// - 거절·만료 → REJECTED / 이미 전액 취소됨 → COMPENSATED / 아직 모름 → 백오프 후 다시 확인
-//
-// 토스 승인은 부르지 않고 조회만 함: 고객이 떠난 뒤 서버가 새로 청구하는 일이 없도록
-// (승인되지 않은 결제는 토스에서 만료되어 청구되지 않음)
-//
-// 동시 실행: 행을 SKIP LOCKED + 임대로 나눠 가짐 → 여러 인스턴스가 함께 돌아도 됨. 토스 호출은 트랜잭션 밖에서.
-// 고객의 재시도와 겹쳐도 결제 기록·보상 취소가 같은 시도 행을 잠그고 판단하므로 결론은 하나 (entity.PaymentAttempt)
+// 결과를 모르는 토스 승인을 조회로 확인해 결제로 기록하거나 돌려준다.
+// 고객이 떠난 뒤 새로 청구하지 않도록 승인은 다시 부르지 않는다.
+// 고객 재시도와 겹쳐도 같은 시도 행을 잠그고 판단하므로 기록과 취소 중 하나만 일어난다.
 @Slf4j
 @Component
 public class PaymentRecoveryProcessor {
@@ -68,9 +59,8 @@ public class PaymentRecoveryProcessor {
         this.meterRegistry = meterRegistry;
         this.transaction = new TransactionTemplate(transactionManager);
         for (String result : List.of("recorded", "compensated", "rejected", "retry", "review")) {
-            meterRegistry.counter(METRIC, "result", result); // 처음부터 0으로 노출
+            meterRegistry.counter(METRIC, "result", result);
         }
-        // 수집할 때마다 DB에서 셈 (event.OutboxMetrics와 같은 이유: 재시작·여러 인스턴스에도 같은 값)
         Gauge.builder("payment.attempts.oldest.open.age.seconds", repository, r -> {
                     LocalDateTime oldest = r.findOldestOpenRequestedAt();
                     return oldest == null ? 0 : Math.max(0, Duration.between(oldest, LocalDateTime.now(clock)).toSeconds());
@@ -83,15 +73,14 @@ public class PaymentRecoveryProcessor {
                 .register(meterRegistry);
     }
 
-    // 가져간 행의 스냅샷 — 트랜잭션 밖(외부 호출)에서는 엔티티 대신 이 값만 씀
+    // 트랜잭션 밖에서 토스를 부르는 동안 쓸 값
     record Claimed(Long id, Long orderId, PgProvider provider, String paymentKey, String pgOrderId, long amount,
                    LocalDateTime requestedAt) {
     }
 
-    // 확인할 때가 된 시도를 batch-size만큼 처리, 처리한 건수 반환
     public int processDue() {
         if (!tossPaymentsClient.enabled()) {
-            return 0; // 키가 없으면 조회할 수 없음 — 확인 횟수를 헛되이 쓰지 않음
+            return 0;
         }
         List<Claimed> claimed = transaction.execute(status -> {
             LocalDateTime now = LocalDateTime.now(clock);
@@ -108,8 +97,8 @@ public class PaymentRecoveryProcessor {
             try {
                 recover(attempt);
             } catch (RuntimeException e) {
-                // DB 장애 등 — 한 건 때문에 나머지를 멈추지 않음. 임대가 끝나면 다시 확인
-                log.error("승인 시도 복구 실패 — 임대 만료 후 다시 확인 attemptId={}", attempt.id(), e);
+                // 한 건 때문에 나머지를 멈추지 않는다. 임대가 끝나면 다시 확인한다
+                log.error("승인 시도 복구 실패 attemptId={}", attempt.id(), e);
             }
         }
         return claimed.size();
@@ -120,7 +109,7 @@ public class PaymentRecoveryProcessor {
         try {
             current = tossPaymentsClient.getPayment(attempt.paymentKey());
         } catch (TossApiException e) {
-            // 조회 거절(키 오류·결제 없음 등)은 "승인되지 않았다"는 증거가 아님 → 다시 확인하다 운영자에게 넘김
+            // 조회가 거절됐다고 승인이 안 된 것은 아니다
             inconclusive(attempt, "조회 거절 status=" + e.httpStatus() + ", code=" + e.code());
             return;
         } catch (TossUnknownResultException e) {
@@ -135,7 +124,7 @@ public class PaymentRecoveryProcessor {
             count("rejected");
             log.info("승인되지 않은 결제로 확인 attemptId={}, status={}", attempt.id(), current.status());
         } else if (current.isCanceled()) {
-            // 토스 관리자 화면 등에서 이미 전액 취소됨 — 돌려줄 돈이 없음
+            // 토스 관리자 화면에서 직접 취소한 경우
             update(attempt, a -> a.markCompensated(LocalDateTime.now(clock)));
             count("compensated");
         } else if (TossPayment.PARTIAL_CANCELED.equals(current.status())) {
@@ -160,7 +149,7 @@ public class PaymentRecoveryProcessor {
             count("recorded");
             log.info("누락된 승인을 결제로 기록 attemptId={}, orderId={}", attempt.id(), attempt.orderId());
         } catch (ApiException | InvalidOrderStatusException e) {
-            // 주문 취소·이미 결제됨. 고객 재시도가 같은 결제를 먼저 기록한 경우는 requestCompensation이 걸러 냄
+            // 고객 재시도가 먼저 기록한 결제라면 requestCompensation이 취소하지 않는다
             compensate(attempt, "주문 상태 변경으로 결제 취소");
         }
     }
@@ -173,30 +162,33 @@ public class PaymentRecoveryProcessor {
     }
 
     private void inconclusive(Claimed attempt, String error) {
-        boolean[] review = {false};
-        update(attempt, a -> {
+        boolean gaveUp = transaction.execute(status -> findOpen(attempt).map(a -> {
             LocalDateTime next = LocalDateTime.now(clock).plus(properties.backoff(a.getCheckCount() + 1));
             a.markInconclusive(error, next, properties.maxChecks());
-            review[0] = !a.isOpen();
-        });
-        count(review[0] ? "review" : "retry");
-        if (review[0]) {
-            log.error("승인 결과를 끝내 확인하지 못함 — 운영자 확인 필요 attemptId={}, error={}", attempt.id(), error);
+            return !a.isOpen();
+        }).orElse(false));
+        if (gaveUp) {
+            count("review");
+            log.error("승인 결과를 끝내 확인하지 못함. 운영자 확인 필요 attemptId={}, error={}", attempt.id(), error);
         } else {
-            log.warn("승인 결과 미확인 — 다시 확인 예정 attemptId={}, error={}", attempt.id(), error);
+            count("retry");
+            log.warn("승인 결과 미확인, 다시 확인 예정 attemptId={}, error={}", attempt.id(), error);
         }
     }
 
     private void review(Claimed attempt, String error) {
         update(attempt, a -> a.markNeedsReview(error));
         count("review");
-        log.error("승인 시도 자동 처리 불가 — 운영자 확인 필요 attemptId={}, error={}", attempt.id(), error);
+        log.error("승인 시도 자동 처리 불가. 운영자 확인 필요 attemptId={}, error={}", attempt.id(), error);
     }
 
-    // 조회하는 사이 고객 재시도가 결론을 냈으면 덮어쓰지 않음
     private void update(Claimed attempt, Consumer<PaymentAttempt> change) {
-        transaction.executeWithoutResult(status -> repository.findByPaymentKeyForUpdate(attempt.paymentKey())
-                .filter(PaymentAttempt::isOpen).ifPresent(change));
+        transaction.executeWithoutResult(status -> findOpen(attempt).ifPresent(change));
+    }
+
+    // 토스를 조회하는 사이 고객 재시도로 이미 끝난 시도는 건드리지 않는다
+    private Optional<PaymentAttempt> findOpen(Claimed attempt) {
+        return repository.findByPaymentKeyForUpdate(attempt.paymentKey()).filter(PaymentAttempt::isOpen);
     }
 
     private void count(String result) {

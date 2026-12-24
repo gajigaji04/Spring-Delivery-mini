@@ -20,12 +20,12 @@ import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 시간대가 JVM·DB 세션·JPA Auditing에 모두 Asia/Seoul로 적용되는지 실제 PostgreSQL로 검증
+// JVM, DB 세션, JPA Auditing이 모두 Asia/Seoul을 쓰는지 확인한다
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, TimeZoneIntegrationTest.FixedClockConfig.class})
 class TimeZoneIntegrationTest {
 
-    // 자정 직전 시각으로 고정 → 시간대가 어긋나면(예: UTC면 14:59:59) 바로 드러남
+    // 시간대가 어긋나면 날짜가 달라지도록 자정 직전으로 고정한다
     private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 11, 5, 23, 59, 59);
 
     @TestConfiguration(proxyBeanMethods = false)

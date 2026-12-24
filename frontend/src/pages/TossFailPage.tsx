@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { failMessage, parseFailParams } from '../payments/tossConfirm';
 
-/** 토스 결제창 실패·취소 후 돌아오는 화면 (V20) — 서버 승인 전이라 결제되지 않은 상태 */
+/** 서버가 승인하기 전이라 결제되지 않은 상태다 */
 export default function TossFailPage() {
   const { search } = useLocation();
   const params = useMemo(() => parseFailParams(search), [search]);

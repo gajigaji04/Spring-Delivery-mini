@@ -37,7 +37,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-// 사장님 전환 신청·승인의 권한(DB 역할 기준)과 진행 중 주문 규칙 (DB 없이)
 @ExtendWith(MockitoExtension.class)
 class OwnerApplicationServiceTest {
 
@@ -144,7 +143,7 @@ class OwnerApplicationServiceTest {
 
     @Test
     void 데모_관리자_목록은_데모_회원_신청만_조회하고_일반_관리자는_전체를_조회한다() {
-        // 데모 관리자에게 일반 회원(소셜 가입 등)의 신청이 안 보이는 것은 의도 — 화면에서 안내 문구로 알림
+        // 데모 관리자에게 일반 회원의 신청이 보이지 않는 것이 정상이다
         DemoDataProperties properties = new DemoDataProperties(true, "demo-pass-123", null, null, null, null, null);
         OwnerApplicationService demoService = new OwnerApplicationService(ownerApplicationRepository, userRepository,
                 orderRepository, CLOCK, new DemoAdminScope(properties, userRepository, mock(StoreRepository.class)));

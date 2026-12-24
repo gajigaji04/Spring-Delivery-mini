@@ -6,9 +6,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 
-// 공급자 Access Token을 보관하지 않음 (V22)
-// 로그인 확인에만 쓰고 이후 카카오·구글 API를 부르지 않음. 기본 구현(메모리 OAuth2AuthorizedClientService)은
-// 로그인마다 토큰을 쌓아 두므로 쓸모없는 비밀 값이 메모리에 남고 계속 늘어남
+// 공급자의 Access Token은 로그인을 확인할 때만 쓰므로 보관하지 않는다. 기본 구현은 로그인할 때마다 메모리에 쌓는다
 public class NoOpAuthorizedClientRepository implements OAuth2AuthorizedClientRepository {
 
     @Override

@@ -1,10 +1,8 @@
 import type { Menu, Store } from '../api/types';
 
 /**
- * 고객 매장 목록의 검색·필터·정렬 (순수 함수 — 테스트 대상).
- * 매장 API(`GET /api/stores`)에는 검색·정렬·카테고리가 없어 받은 목록을 프론트에서 처리한다.
- * 매장 정보는 API가 주는 값(이름·등록일)과 메뉴 API에서 계산한 값(메뉴 수·최저가·대표 메뉴)만 쓴다 —
- * 카테고리·이미지·영업 상태·평점·배달 시간은 서버에 없으므로 만들지 않음 (frontend/README.md 매장 목록 절).
+ * 매장 목록의 검색, 필터, 정렬. 서버에 없어 받은 목록으로 처리한다.
+ * 평점이나 배달 시간처럼 서버에 없는 정보는 만들지 않는다
  */
 
 export interface MenuSummary {
@@ -26,7 +24,7 @@ export interface CatalogQuery {
 export const NEW_STORE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 매장별 메뉴 요약 — 메뉴 목록은 서버가 삭제된 메뉴를 빼고 id 오름차순(등록순)으로 줌 */
+/** 메뉴는 삭제된 것을 빼고 등록순으로 온다 */
 export function summarizeMenus(menus: Menu[]): Map<number, MenuSummary> {
   const byStore = new Map<number, MenuSummary>();
   for (const m of menus) {
@@ -42,7 +40,7 @@ export function summarizeMenus(menus: Menu[]): Map<number, MenuSummary> {
   return byStore;
 }
 
-/** 등록 후 30일 이내 — createdAt은 시간대 표기 없는 서버 시각(Asia/Seoul)이라 브라우저 현지 시각으로 해석됨 (국내 사용 기준 차이 없음) */
+/** 서버 시각에는 시간대가 없어 브라우저의 현지 시각으로 해석된다. 국내에서 쓰면 차이가 없다 */
 export function isNewStore(createdAt: string, now: Date): boolean {
   const created = new Date(createdAt);
   if (Number.isNaN(created.getTime())) return false;
@@ -50,7 +48,7 @@ export function isNewStore(createdAt: string, now: Date): boolean {
   return age >= 0 && age < NEW_STORE_DAYS * DAY_MS;
 }
 
-/** 검색어 비교용 — 대소문자·공백 차이를 무시 ("샘플 매장" = "샘플매장") */
+/** "샘플 매장"과 "샘플매장"을 같게 본다 */
 export function normalizeText(value: string): string {
   return value.toLocaleLowerCase('ko-KR').replace(/\s+/g, '');
 }
@@ -63,9 +61,7 @@ export interface CatalogItem {
   matchedMenu: string | null;
 }
 
-/**
- * menus가 null이면 메뉴 정보를 모름(조회 실패·상한 초과) → 메뉴 기반 필터·정렬·검색은 적용하지 않음
- */
+/** menus가 null이면 메뉴를 쓰는 필터와 정렬은 적용하지 않는다 */
 export function buildCatalog(
   stores: Store[],
   menus: Map<number, MenuSummary> | null,
@@ -101,7 +97,7 @@ export function buildCatalog(
   return items.sort(compare[query.sort]);
 }
 
-/** URL 쿼리 → 조회 조건 (알 수 없는 값은 기본값) — 상세에서 뒤로 와도 조건 유지 */
+/** 알 수 없는 값은 기본값으로 바꾼다 */
 export function parseQuery(params: URLSearchParams): CatalogQuery {
   const filter = params.get('filter');
   const sort = params.get('sort');

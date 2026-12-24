@@ -32,8 +32,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-// 관리자 대사 — 실행·결과 조회 (V33 토스, V34 정산), 불일치 닫기 (V34)
-// 클래스에 @Transactional이 없음: 대사 실행은 토스 응답을 기다리므로 트랜잭션(DB 커넥션)을 잡지 않음
+// 대사 실행과 결과 조회, 불일치 닫기.
+// 대사는 토스 응답을 기다리므로 클래스에 @Transactional을 두지 않는다.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -52,7 +52,7 @@ public class AdminReconciliationService {
     private final DemoAdminScope demoAdminScope;
     private final Clock clock;
 
-    // 토스 조회에 실패하면 예외가 아니라 status=FAILED인 실행 기록을 돌려줌 (실패도 기록으로 남으므로)
+    // 토스 조회에 실패해도 예외가 아니라 FAILED인 실행 기록을 돌려준다
     public ReconciliationRunResponse run(ReconciliationKind kind, LocalDate date, String username) {
         validateAdmin(username);
         if (!date.isBefore(LocalDate.now(clock))) {
@@ -86,7 +86,7 @@ public class AdminReconciliationService {
         validateAdmin(username);
         Slice<ReconciliationMismatch> mismatches =
                 mismatchRepository.findAllByStatus(status, pageQuery.toPageable(NEWEST_FIRST));
-        // 매장 이름은 한 번에 조회 (N+1 방지). 매장과 FK가 없어 지워진 매장이면 이름 없이 id만 보임
+        // 매장 이름은 한 번에 조회한다. 지워진 매장이면 이름 없이 id만 보인다
         Map<Long, String> names = storeRepository.findAllById(mismatches.stream()
                         .map(ReconciliationMismatch::getStoreId).filter(Objects::nonNull).distinct().toList()).stream()
                 .collect(Collectors.toMap(Store::getId, Store::getName));
@@ -94,7 +94,7 @@ public class AdminReconciliationService {
                 m.getStoreId() == null ? null : names.get(m.getStoreId())));
     }
 
-    // 확인한 불일치 닫기 — 결제·정산 기록은 바꾸지 않고 처리자와 처리 내용만 남김
+    // 결제와 정산 기록은 바꾸지 않고 처리자와 처리 내용만 남긴다
     public void closeMismatch(Long id, String note, String username) {
         User admin = validateAdmin(username);
         transactionTemplate.executeWithoutResult(status -> mismatchRepository.findByIdForUpdate(id)
@@ -103,7 +103,7 @@ public class AdminReconciliationService {
         log.info("대사 불일치 닫음 mismatchId={}, actorId={}", id, admin.getId());
     }
 
-    // SecurityConfig에서도 ADMIN만 허용하지만, 토큰 발급 후 역할이 바뀐 경우에 대비해 DB 기준으로 한 번 더 확인
+    // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
     private User validateAdmin(String username) {
         User currentUser = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));

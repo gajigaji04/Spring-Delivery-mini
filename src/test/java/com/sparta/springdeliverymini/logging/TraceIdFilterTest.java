@@ -10,12 +10,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// TraceIdFilter — traceId 생성·전달, 잘못된 외부 값 거부, 요청 후 MDC 정리 (Spring 컨텍스트 없이)
 class TraceIdFilterTest {
 
     private final TraceIdFilter filter = new TraceIdFilter();
 
-    // 체인 안(컨트롤러·서비스 실행 시점)에서 MDC에 들어 있던 traceId를 기록
+    // 체인을 실행하는 동안 MDC에 있던 traceId를 기록한다
     private String runAndCaptureMdc(MockHttpServletRequest request, MockHttpServletResponse response) throws Exception {
         AtomicReference<String> seen = new AtomicReference<>();
         filter.doFilter(request, response, new MockFilterChain() {
@@ -51,7 +50,7 @@ class TraceIdFilterTest {
 
     @Test
     void 줄바꿈이나_너무_긴_외부_traceId는_무시하고_새로_만든다() {
-        // 로그 위조(가짜 로그 줄 삽입)·과도한 길이 방지
+        // 가짜 로그 줄이 들어가거나 너무 길어지는 것을 막는다
         assertThat(TraceIdFilter.resolveTraceId("abc12345\nFAKE LOG")).matches("[0-9a-f]{32}");
         assertThat(TraceIdFilter.resolveTraceId("a".repeat(65))).matches("[0-9a-f]{32}");
         assertThat(TraceIdFilter.resolveTraceId("short")).matches("[0-9a-f]{32}");
@@ -62,7 +61,7 @@ class TraceIdFilterTest {
     void 요청이_끝나면_MDC에서_traceId를_지운다() throws Exception {
         runAndCaptureMdc(new MockHttpServletRequest("GET", "/api/stores"), new MockHttpServletResponse());
 
-        // 스레드 재사용 시 다음 요청 로그에 이전 traceId가 섞이지 않아야 함
+        // 스레드를 다시 쓸 때 다음 요청에 섞이면 안 된다
         assertThat(MDC.get(TraceIdFilter.MDC_KEY)).isNull();
     }
 

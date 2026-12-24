@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 사장님 전환 신청의 상태 전이(V17) — REQUESTED에서만 승인·거절, 승인 시 신청자 역할 전환 (DB 없이)
 class OwnerApplicationTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2026, 11, 21, 10, 0);
@@ -73,7 +72,7 @@ class OwnerApplicationTest {
 
     @Test
     void 고객이_아닌_회원의_신청은_승인되지_않고_상태도_바뀌지_않는다() {
-        // 신청 뒤 운영자가 DB에서 역할을 바꾼 경우 등 — 역할 전환이 실패하면 신청도 대기 상태로 남음
+        // 신청한 뒤 역할이 바뀐 경우. 전환에 실패하면 신청도 대기 상태로 남는다
         User owner = new User("own", "pw", Role.OWNER);
         OwnerApplication application = application(owner);
 

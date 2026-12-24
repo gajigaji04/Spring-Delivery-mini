@@ -27,12 +27,7 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 배달완료 → 스케줄러 실행 → 일 정산 집계(PENDING) 흐름을 실제 PostgreSQL로 검증
-// - 집계 금액이 정산 조회 API 결과와 같은지
-// - 여러 번·동시에 실행해도 매장·날짜당 1건만 저장되는지 (DB UNIQUE 포함)
-// - DB CHECK 제약 (금액, 상태별 확정·지급 시각)
-// - 스케줄러가 cron으로 등록되는지
-// SettlementIntegrationTest와 같은 설정(@Import)을 써서 Spring 컨텍스트·DB 컨테이너를 함께 사용
+// SettlementIntegrationTest와 설정을 맞춰 컨텍스트와 컨테이너를 함께 쓴다
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
 class SettlementAggregationIntegrationTest {
@@ -75,17 +70,16 @@ class SettlementAggregationIntegrationTest {
 
         chickenStore = storeService.createStore(new StoreCreateRequest("치킨집"), "owner1");
         snackStore = storeService.createStore(new StoreCreateRequest("분식집"), "owner2");
-        emptyStore = storeService.createStore(new StoreCreateRequest("빈 매장"), "owner1"); // 배달완료 없음
+        emptyStore = storeService.createStore(new StoreCreateRequest("빈 매장"), "owner1"); // 배달완료 주문이 없는 매장
     }
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: settlements → payments → orders(order_items는 CASCADE) → menus → stores → users
-        // 정산을 참조하는 감사 이력·실패 기록(V11)을 먼저 삭제
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -93,7 +87,7 @@ class SettlementAggregationIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // 주문 → 결제(수수료 5%) → 수락 → deliveredAt 시각에 배달완료
+    // 주문부터 배달완료까지 한 번에 처리한다
     private void deliveredOrder(StoreResponse store, String ownerName, long price, LocalDateTime deliveredAt) {
         clock.set(deliveredAt.minusHours(1));
         MenuResponse menu = menuService.createMenu(new MenuCreateRequest(store.id(), "메뉴", price, null), ownerName);
@@ -121,7 +115,7 @@ class SettlementAggregationIntegrationTest {
     void 스케줄러를_실행하면_매장별로_하루치가_PENDING으로_집계되고_금액은_정산_조회와_같다() {
         deliveredOrder(chickenStore, "owner1", 18009, LocalDateTime.of(2026, 11, 5, 0, 0));
         deliveredOrder(chickenStore, "owner1", 20000, LocalDateTime.of(2026, 11, 5, 23, 59, 59, 999_999_000));
-        deliveredOrder(chickenStore, "owner1", 30000, LocalDateTime.of(2026, 11, 6, 0, 0)); // 11/6분 → 아직 집계 안 됨
+        deliveredOrder(chickenStore, "owner1", 30000, LocalDateTime.of(2026, 11, 6, 0, 0)); // 11/6은 아직 집계하지 않는다
         deliveredOrder(snackStore, "owner2", 7000, LocalDateTime.of(2026, 11, 4, 13, 0));
 
         LocalDateTime runAt = LocalDateTime.of(2026, 11, 6, 1, 10);
@@ -145,7 +139,7 @@ class SettlementAggregationIntegrationTest {
         assertThat(snack.getTotalAmount()).isEqualTo(7000L);
         assertThat(snack.getSettlementAmount()).isEqualTo(6650L);
 
-        // 정산 대상이 없는 매장·날짜는 기록을 만들지 않음, 11/6은 집계 전이라 없음
+        // 정산할 것이 없는 매장과 날짜는 기록을 만들지 않는다
         assertThat(settlementRepository.findAll()).hasSize(2);
         assertThat(settlementRepository.findByStoreIdAndSettlementDate(emptyStore.id(), NOV_5)).isEmpty();
         assertThat(settlementRepository.findAllBySettlementDateOrderById(LocalDate.of(2026, 11, 6))).isEmpty();
@@ -158,7 +152,7 @@ class SettlementAggregationIntegrationTest {
         settlementScheduler.aggregateDailySettlements();
         Settlement first = settlementOf(chickenStore, NOV_5);
 
-        // 다음 날 다시 실행 (catch-up 범위에 11/5 포함)
+        // 다음 날 실행해도 11/5가 범위에 들어간다
         clock.set(LocalDateTime.of(2026, 11, 7, 1, 10));
         settlementScheduler.aggregateDailySettlements();
         DailyResult again = settlementAggregationService.aggregateDaily(NOV_5);
@@ -216,7 +210,7 @@ class SettlementAggregationIntegrationTest {
                 assertThat(result.failed()).isZero();
             }
 
-            // 매장 2곳 × 실행 4번 → 집계 2번, 나머지 6번은 중복으로 건너뜀
+            // 매장 2곳을 4번 집계해 2번만 만들고 6번은 건너뛴다
             assertThat(created).isEqualTo(2);
             assertThat(skipped).isEqualTo(6);
         } finally {
@@ -249,15 +243,15 @@ class SettlementAggregationIntegrationTest {
         Settlement saved = savedPending(chickenStore, new SettlementTotals(1, 10000, 500, 9500));
         LocalDateTime time = LocalDateTime.of(2026, 11, 6, 9, 0);
 
-        // PENDING인데 확정 시각 있음
+        // PENDING인데 확정 시각이 있다
         assertThatThrownBy(() -> jdbc.update("UPDATE settlements SET confirmed_at = ? WHERE id = ?", time, saved.getId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("settlements_confirmed_at_check");
-        // CONFIRMED인데 확정 시각 없음
+        // CONFIRMED인데 확정 시각이 없다
         assertThatThrownBy(() -> jdbc.update("UPDATE settlements SET status = 'CONFIRMED' WHERE id = ?", saved.getId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("settlements_confirmed_at_check");
-        // PAID인데 지급 시각 없음
+        // PAID인데 지급 시각이 없다
         assertThatThrownBy(() -> jdbc.update(
                 "UPDATE settlements SET status = 'PAID', confirmed_at = ? WHERE id = ?", time, saved.getId()))
                 .isInstanceOf(DataIntegrityViolationException.class)

@@ -15,7 +15,6 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// notification.sender 설정에 따른 발송기 선택·검증 (#69, config.BackgroundTaskConfig)
 class NotificationSenderConfigTest {
 
     private static final String WEBHOOK_URL = "https://hooks.slack.com/services/T000SECRET/B000SECRET/xyzSecretToken";
@@ -29,7 +28,7 @@ class NotificationSenderConfigTest {
         }
     }
 
-    // 주기 작업은 끄고 발송기 빈만 확인 (발송 작업은 NotificationDispatcher·DB가 필요)
+    // 발송 작업에는 DB가 필요하므로 주기 작업은 끄고 발송기만 확인한다
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Config.class, BackgroundTaskConfig.class)
             .withPropertyValues(
@@ -68,7 +67,7 @@ class NotificationSenderConfigTest {
                     NotificationProperties.Slack slack = context.getBean(NotificationProperties.class).slack();
                     assertThat(slack.connectTimeout()).isEqualTo(Duration.ofSeconds(2));
                     assertThat(slack.readTimeout()).isEqualTo(Duration.ofSeconds(3));
-                    // 설정 객체가 문자열로 찍혀도 URL은 가려짐
+                    // 설정 객체를 문자열로 찍어도 URL은 보이지 않는다
                     assertThat(slack.toString()).doesNotContain("SECRET").contains("******");
                 });
     }

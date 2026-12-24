@@ -10,7 +10,7 @@ import java.time.ZoneId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 가짜 PG(V21)가 실제 토스와 같은 약속(확정 거절 / 결과 불명 / 멱등 키 / 잔액 안의 부분 취소)을 지키는지
+// 가짜 PG도 거절, 결과 불명, 멱등 키, 부분 취소에서 실제 토스와 같게 동작해야 한다
 class FakeTossPaymentsClientTest {
 
     private static final String ORDER_ID = "order-1-0123456789abcdef";

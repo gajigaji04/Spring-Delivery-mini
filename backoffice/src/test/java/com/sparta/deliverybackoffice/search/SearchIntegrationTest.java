@@ -43,7 +43,7 @@ class SearchIntegrationTest extends IntegrationTestSupport {
         assertThat(search("sr_admin", "VISIT").at("/members/items").findValuesAsText("username")).containsExactly("visitor");
         assertThat(search("sr_admin", "치킨").at("/stores/items").findValuesAsText("name"))
                 .containsExactly("데모 치킨", "바삭 치킨");
-        // 사장님 아이디로도 매장을 찾음
+        // 사장님 아이디로도 매장을 찾는다
         assertThat(search("sr_admin", "sr_owner").at("/stores/items").findValuesAsText("name")).containsExactly("바삭 치킨");
     }
 

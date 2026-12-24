@@ -22,15 +22,11 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-// 사장님 실시간 주문 알림(SSE, #76)의 연결 보관·전송
+// 사장님 실시간 주문 알림(SSE)의 연결을 보관하고 알림을 보낸다.
 //
-// - 연결은 이 서버 메모리에만 보관 (단일 인스턴스 기준). 서버가 여러 대면 알림을 저장한 인스턴스와
-//   사장님이 연결된 인스턴스가 다를 수 있음 → Redis Pub/Sub 등으로 모든 인스턴스에 알리는 구조가 필요 (docs/architecture.md 실시간 알림 장)
-// - 전송은 알림 저장 트랜잭션이 커밋된 뒤(AFTER_COMMIT), 전용 스레드 하나에서
-//   · 커밋 전에 보내면 롤백된 알림(Kafka 재시도 대상)이 화면에 먼저 뜰 수 있음
-//   · 소켓 쓰기는 느린 클라이언트에서 막힐 수 있어 Kafka 소비 스레드에서 직접 하지 않음
-//   · 대기열이 가득 차면 버림 — 실시간 알림은 보조 수단이고, 알림 기록은 DB에 있으며 화면은 재연결·주기 조회로 따라잡음
-// - 전송 실패(연결 끊김)는 그 연결만 정리하고 다른 연결에는 계속 보냄
+// - 연결이 이 서버 메모리에만 있어 서버가 여러 대면 다른 서버의 사장님에게는 전달되지 않는다.
+// - 롤백된 알림이 먼저 뜨지 않도록 커밋된 뒤에 보낸다.
+// - 느린 클라이언트가 Kafka 소비를 막지 않도록 전용 스레드에서 보내고, 대기열이 차면 버린다. 알림은 DB에 있어 화면이 다시 조회한다.
 @Slf4j
 @Component
 public class OwnerOrderStreamRegistry implements SmartLifecycle {
@@ -63,13 +59,12 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
                 .register(meterRegistry);
     }
 
-    // 새 연결 등록 — storeId가 null이면 그 사장님의 모든 매장, 있으면 그 매장 알림만
-    // 상한을 넘으면 가장 오래된 연결을 닫음 (OwnerStreamProperties 주석)
+    // storeId가 null이면 그 사장님의 모든 매장. 연결 수가 상한을 넘으면 가장 오래된 것을 닫는다
     public SseEmitter register(Long userId, Long storeId, SseEmitter emitter) {
         Connection connection = new Connection(userId, storeId, emitter);
         emitter.onCompletion(() -> remove(connection));
         emitter.onTimeout(() -> {
-            // 정상 종료로 끝냄 → 클라이언트는 새 토큰으로 다시 연결 (타임아웃 예외 응답을 만들지 않음)
+            // 정상 종료로 끝내야 클라이언트가 새 토큰으로 다시 연결한다
             remove(connection);
             emitter.complete();
         });
@@ -87,8 +82,7 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
         connectionCount.addAndGet(1 - evicted.size());
         evicted.forEach(c -> c.emitter().complete());
 
-        // 연결 직후 한 번 보냄 — 응답 헤더를 바로 내려보내 클라이언트가 "연결됨"을 알 수 있게 함
-        // (첫 데이터가 나가기 전까지는 fetch가 응답을 받지 못해 연결 중인지 실패인지 구분할 수 없음)
+        // 첫 데이터가 나가기 전까지는 클라이언트가 연결됐는지 알 수 없다
         send(connection, SseEmitter.event().name("connected").data("ok"));
         return emitter;
     }
@@ -98,8 +92,7 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
         sender.execute(() -> deliver(event));
     }
 
-    // 하트비트 — config.BackgroundTaskConfig에서 owner-stream.heartbeat 간격으로 실행
-    // 끊긴 연결은 쓰기 실패로 발견되어 정리됨 (클라이언트가 말없이 사라져도 서버는 쓰기 전까지 모름)
+    // 클라이언트가 말없이 사라지면 써 보기 전까지 알 수 없다
     public void sendHeartbeat() {
         for (List<Connection> list : connectionsByUser.values()) {
             for (Connection connection : list) {
@@ -131,21 +124,18 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
         try {
             connection.emitter().send(event);
         } catch (IOException | IllegalStateException e) {
-            // IOException: 클라이언트가 끊음 / IllegalStateException: 이미 완료된 연결
             log.debug("실시간 알림 전송 실패 → 연결 정리 userId={}, reason={}", connection.userId(), e.toString());
             remove(connection);
         }
     }
 
     private void remove(Connection connection) {
-        boolean[] removed = {false};
         connectionsByUser.computeIfPresent(connection.userId(), (id, list) -> {
-            removed[0] = list.remove(connection);
+            if (list.remove(connection)) {
+                connectionCount.decrementAndGet();
+            }
             return list.isEmpty() ? null : list;
         });
-        if (removed[0]) {
-            connectionCount.decrementAndGet();
-        }
     }
 
     private void onDropped() {
@@ -158,9 +148,7 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
         running = true;
     }
 
-    // 종료 시 열린 연결을 정상 종료 → 클라이언트는 재연결을 시도하다 다른(재기동된) 서버에 붙음
-    // 기본 phase(가장 늦게 시작·가장 먼저 종료)라 웹 서버 graceful shutdown보다 먼저 실행됨
-    // → 열린 SSE 요청 때문에 graceful shutdown이 제한 시간(30초)을 다 기다리지 않음
+    // 웹 서버보다 먼저 닫아야 graceful shutdown이 열린 SSE를 기다리지 않는다
     @Override
     public void stop() {
         running = false;
@@ -169,7 +157,6 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
             try {
                 c.emitter().complete();
             } catch (RuntimeException ignored) {
-                // 이미 끊긴 연결
             }
         }));
         connectionsByUser.clear();
@@ -181,15 +168,14 @@ public class OwnerOrderStreamRegistry implements SmartLifecycle {
         return running;
     }
 
-    // storeId == null: 그 사장님의 모든 매장 (구독 후 새로 만든 매장 포함)
-    // 이벤트의 ownerId는 결제 시점 매장 주인이라, 사용자 기준으로 먼저 고른 뒤 매장으로 한 번 더 거름
+    // 이벤트의 ownerId로 먼저 고르고 매장으로 한 번 더 거른다
     private record Connection(Long userId, Long storeId, SseEmitter emitter) {
 
         boolean accepts(Long eventStoreId) {
             return storeId == null || storeId.equals(eventStoreId);
         }
 
-        // 같은 사용자·매장의 연결이 여러 개일 수 있으므로 값이 아니라 객체 자체로 구분
+        // 같은 사장님과 매장의 연결이 여러 개일 수 있어 객체로 구분한다
         @Override
         public boolean equals(Object o) {
             return this == o;

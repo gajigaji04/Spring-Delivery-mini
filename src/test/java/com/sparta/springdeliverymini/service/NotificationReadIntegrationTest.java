@@ -31,10 +31,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 알림 읽음 처리·안 읽은 개수(V15)를 실제 PostgreSQL + 보안 필터까지 통과시켜 검증
-// - 본인 알림만 읽음 처리(다른 사람 403, 없음 404), 이미 읽은 알림도 204이고 처음 읽은 시각 유지
-// - 목록 응답의 read·readAt, 안 읽은 개수는 본인 것만
-// - 읽음 처리와 발송 상태 변경이 서로의 컬럼을 덮어쓰지 않음
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
@@ -177,7 +173,7 @@ class NotificationReadIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer(customer)))
                 .andExpect(status().isNoContent());
 
-        // 발송기처럼 엔티티를 읽어 발송 완료로 바꿈 — 엔티티 저장은 모든 컬럼을 UPDATE하지만 read_at은 대상에서 빠져 있음
+        // 발송기는 모든 컬럼을 UPDATE하지만 read_at은 덮어쓰지 않아야 한다
         transactionTemplate.executeWithoutResult(tx ->
                 notificationRepository.findById(notification.getId()).orElseThrow().markSent(NOW.plusSeconds(5)));
 

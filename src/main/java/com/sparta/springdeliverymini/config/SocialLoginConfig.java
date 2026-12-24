@@ -21,8 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-// 소셜 로그인 구성 (V22) — docs/architecture.md 소셜 로그인 장
-// SecurityConfig는 이 빈이 있을 때만 oauth2Login을 켬 (SecurityConfig만 가져오는 @WebMvcTest에는 이 구성이 없음)
+// SecurityConfig는 이 구성이 있을 때만 소셜 로그인을 켠다. SecurityConfig만 가져오는 @WebMvcTest에는 없다
 @Slf4j
 @Configuration
 @EnableConfigurationProperties(SocialLoginProperties.class)
@@ -37,12 +36,12 @@ public class SocialLoginConfig {
             known.add(provider.registrationId());
             SocialLoginProperties.Client client = properties.providers().get(provider.registrationId());
             if (client != null && client.configured()) {
-                // 공급자 콜백 주소 — 공급자 콘솔에 등록할 값: {redirect-base-url 또는 요청 주소}/login/oauth2/code/{kakao|google}
+                // 공급자 콘솔에도 같은 콜백 주소를 등록해야 한다
                 enabled.put(provider, provider.clientRegistration(client.clientId(), client.clientSecret(),
                         properties.redirectUriTemplate()));
             }
         }
-        // 구현이 없는 공급자 키(오타 등)는 조용히 무시하지 않고 기동 실패
+        // 오타를 조용히 무시하지 않고 기동을 막는다
         for (String id : properties.providers().keySet()) {
             if (!known.contains(id)) {
                 throw new IllegalStateException("social.providers." + id + "에 해당하는 공급자 구현이 없습니다. 지원: " + known);
@@ -62,7 +61,7 @@ public class SocialLoginConfig {
         return http -> http.oauth2Login(oauth2 -> oauth2
                 .clientRegistrationRepository(registrations)
                 .authorizedClientRepository(new NoOpAuthorizedClientRepository())
-                // 직접 지정해 기본 로그인 HTML 페이지(/login)가 생기지 않게 함 — 로그인 화면은 프론트
+                // 지정하지 않으면 Spring Security의 기본 로그인 페이지가 생긴다
                 .loginPage("/login")
                 .authorizationEndpoint(endpoint -> endpoint
                         .baseUri(SocialAuthorizationRequestResolver.BASE_URI)
@@ -72,7 +71,6 @@ public class SocialLoginConfig {
                 .failureHandler(failureHandler));
     }
 
-    // SecurityConfig가 적용하는 소셜 로그인 설정 묶음
     @FunctionalInterface
     public interface SocialLoginSecurity {
         void configure(HttpSecurity http) throws Exception;

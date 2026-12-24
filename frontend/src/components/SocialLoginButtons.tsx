@@ -3,19 +3,18 @@ import { socialApi, socialAuthorizeUrl, socialLabel } from '../api/social';
 import { useAsync } from '../hooks/useAsync';
 import { SocialLogo } from './SocialLogo';
 
-// 공급자별 버튼 모양·문구 — 각 공급자 로그인 버튼 가이드(카카오 노란색, 구글 흰 바탕·'Google' 영문 표기)를 따름
+// 모양과 문구는 각 공급자의 로그인 버튼 가이드를 따른다
 const BRAND: Record<string, { className: string; login: string; signup: string }> = {
   kakao: { className: 'btn--kakao', login: '카카오 로그인', signup: '카카오로 시작하기' },
   google: { className: 'btn--google', login: 'Google 계정으로 로그인', signup: 'Google로 시작하기' },
 };
-// 국내 사용자가 많은 카카오를 먼저 — 서버 목록 순서는 정해져 있지 않음
+// 국내 사용자가 많은 카카오를 먼저 보여 준다
 const ORDER = ['kakao', 'google'];
 const rank = (p: string) => (ORDER.indexOf(p) === -1 ? ORDER.length : ORDER.indexOf(p));
 
 /**
- * 소셜 로그인 버튼 (V22) — 서버에 키가 설정된 공급자만 표시, 목록을 못 받으면 아무것도 그리지 않음
- * 처음 로그인하면 고객(CUSTOMER)으로 자동 가입. 기존 회원은 로그인 후 내 정보에서 연결
- * 가입 화면도 같은 흐름(서버 기준 로그인 = 가입)이라 문구만 바꿔 재사용
+ * 서버에 키가 설정된 공급자만 보여 주고, 목록을 받지 못하면 그리지 않는다.
+ * 처음 로그인하면 고객으로 가입되므로 가입 화면에서도 문구만 바꿔 쓴다
  */
 export function SocialLoginButtons({ variant = 'login' }: { variant?: 'login' | 'signup' }) {
   const { data: providers } = useAsync(() => socialApi.providers(), []);
@@ -32,7 +31,7 @@ export function SocialLoginButtons({ variant = 'login' }: { variant?: 'login' | 
           className={`btn btn--lg btn--block btn--social ${BRAND[p]?.className ?? 'btn--ghost'}`}
           disabled={leaving}
           onClick={() => {
-            // 페이지 전체 이동 — 메모리의 Access Token은 사라지지만 돌아온 뒤 refresh로 복구
+            // 페이지가 이동해 메모리의 토큰이 사라지지만 돌아오면 다시 받는다
             setLeaving(true);
             window.location.assign(socialAuthorizeUrl(p));
           }}

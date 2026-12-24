@@ -142,7 +142,7 @@
 - SPA 새로고침(`/owner/orders` 등 직접 접속) → `vercel.json` rewrite로 `index.html`
 - 공개 데모는 `TOSS_MODE=fake`(prod 프로필 기동 불가 → 데모 전용 프로필 결정 필요) 또는 토스 테스트 키
 
-## 결제 복구·대사 고도화 (2026-12-24, 브랜치 `feat/payment-recovery`)
+## 결제 복구·대사 고도화 (2026-12-24, 이슈 #102 · PR #103 머지·배포 완료)
 
 | 주차 | 작업 | 상태 |
 |---|---|---|
@@ -151,4 +151,5 @@
 | 3 | 정산 대사·관리자 대사 화면 (V34), 부분 환불 정산 누락 버그 수정 | 완료 (`2769f42`) |
 | 4 | 결제 메트릭·Alertmanager·장애 실험·README, DB 커넥션 점유 문제 수정 | 완료 (`f1ee023`) |
 
-- 남은 것: PR·머지·배포, 실제 토스 테스트 키 확인, 실제 Slack 수신 확인, 배포 DB에서 부분 환불 정산 영향 조회(`docs/settlement-policy.md` 12장)
+- 배포 확인: 체험 계정으로 주문 → 결제 → 취소 정상 (`docs/WORKLOG.md`)
+- 남은 것: 무료 배포에서 일 정산 집계가 빠지는 문제(`docs/operations.md` 9-5), 실제 토스 테스트 키 확인, 실제 Slack 수신 확인, 배포 DB에서 부분 환불 정산 영향 조회(`docs/settlement-policy.md` 12장)

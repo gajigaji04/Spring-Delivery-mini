@@ -25,11 +25,7 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 스케줄러 집계(PENDING) → 관리자 확정(CONFIRMED) → 지급(PAID) 흐름을 실제 PostgreSQL로 검증
-// - 각 단계의 상태·시각이 DB에 기록되는지
-// - 잘못된 전이·중복 지급이 막히는지 (동시 지급 포함)
-// - 관리자가 아니면 막히는지
-// SettlementIntegrationTest와 같은 설정(@Import)을 써서 Spring 컨텍스트·DB 컨테이너를 함께 사용
+// SettlementIntegrationTest와 설정을 맞춰 컨텍스트와 컨테이너를 함께 쓴다
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, SettlementIntegrationTest.MutableClockConfig.class})
 class AdminSettlementIntegrationTest {
@@ -72,12 +68,11 @@ class AdminSettlementIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: settlements → payments → orders(order_items는 CASCADE) → menus → stores → users
-        // 정산을 참조하는 감사 이력·실패 기록(V11)을 먼저 삭제
+        // 참조하는 쪽부터 지운다
         settlementStatusHistoryRepository.deleteAllInBatch();
         settlementAggregationFailureRepository.deleteAllInBatch();
         settlementRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -85,7 +80,7 @@ class AdminSettlementIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // 11/5에 배달완료된 주문 2건 → 11/6 01:10 스케줄러 집계 → PENDING 정산 id
+    // 11/5에 배달완료된 주문 2건을 집계한 PENDING 정산
     private Long aggregatedSettlementId() {
         deliveredOrder(18009, LocalDateTime.of(2026, 11, 5, 12, 0));
         deliveredOrder(20000, LocalDateTime.of(2026, 11, 5, 19, 0));
@@ -115,7 +110,6 @@ class AdminSettlementIntegrationTest {
     void 집계된_정산을_관리자가_확정하고_지급하면_상태와_시각이_DB에_기록된다() {
         Long id = aggregatedSettlementId();
 
-        // 1. 집계 직후: PENDING
         assertThat(adminSettlementService.getSettlements(NOV_5, SettlementStatus.PENDING, "admin"))
                 .singleElement()
                 .satisfies(s -> {
@@ -127,7 +121,6 @@ class AdminSettlementIntegrationTest {
                     assertThat(s.confirmedAt()).isNull();
                 });
 
-        // 2. 확정
         clock.set(CONFIRMED_AT);
         SettlementResponse confirmed = adminSettlementService.confirm(id, "admin");
         assertThat(confirmed.status()).isEqualTo(SettlementStatus.CONFIRMED);
@@ -135,7 +128,6 @@ class AdminSettlementIntegrationTest {
         assertThat(reload(id).getConfirmedAt()).isEqualTo(CONFIRMED_AT);
         assertThat(adminSettlementService.getSettlements(NOV_5, SettlementStatus.PENDING, "admin")).isEmpty();
 
-        // 3. 지급
         clock.set(PAID_AT);
         SettlementResponse paid = adminSettlementService.pay(id, "admin");
         assertThat(paid.status()).isEqualTo(SettlementStatus.PAID);
@@ -167,7 +159,7 @@ class AdminSettlementIntegrationTest {
 
         clock.set(PAID_AT);
         adminSettlementService.pay(id, "admin");
-        // 중복 지급 — 지급 시각은 처음 값 유지
+        // 다시 지급해도 지급 시각은 처음 값이다
         clock.set(PAID_AT.plusDays(1));
         assertThatThrownBy(() -> adminSettlementService.pay(id, "admin"))
                 .isInstanceOf(InvalidSettlementStatusException.class);
@@ -201,7 +193,7 @@ class AdminSettlementIntegrationTest {
                     future.get(30, TimeUnit.SECONDS);
                     succeeded++;
                 } catch (ExecutionException e) {
-                    // 행 잠금으로 앞 요청이 커밋될 때까지 기다린 뒤 PAID 상태를 읽고 거부됨
+                    // 앞 요청이 커밋될 때까지 기다린 뒤 PAID를 읽고 거부된다
                     assertThat(e.getCause()).isInstanceOf(InvalidSettlementStatusException.class);
                     rejected++;
                 }

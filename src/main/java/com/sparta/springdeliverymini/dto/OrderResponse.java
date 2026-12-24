@@ -8,20 +8,20 @@ import java.util.List;
 
 public record OrderResponse(
         Long id,
-        Long storeId,             // 주문이 들어간 매장
+        Long storeId,
         String storeName,
         List<OrderItemResponse> items,
-        long totalPrice,          // 항목 금액의 합
-        String deliveryAddress,   // 한 줄 주소 (도로명 + 상세) — 기존 주문도 항상 있음
-        String zipCode,           // 우편번호·도로명·상세 (#77) — V18 이전 주문은 null
+        long totalPrice,
+        String deliveryAddress, // 도로명과 상세 주소를 합친 한 줄
+        String zipCode, // V18 이전 주문은 null
         String roadAddress,
         String detailAddress,
-        String deliveryRequest,   // 배달 요청사항 (없으면 null, V19)
+        String deliveryRequest, // 없으면 null
         OrderStatus status,
-        LocalDateTime createdAt,  // 주문 시각 (BaseEntity)
-        LocalDateTime updatedAt,  // 마지막 상태 변경 시각 (BaseEntity)
-        LocalDateTime deliveredAt, // 배달완료 시각 (배달완료 전에는 null)
-        OrderRejectionResponse rejection) { // 매장이 거절한 주문만 (V27)
+        LocalDateTime createdAt,
+        LocalDateTime updatedAt, // 마지막 상태 변경 시각
+        LocalDateTime deliveredAt, // 배달완료 전에는 null
+        OrderRejectionResponse rejection) { // 매장이 거절한 주문만 있다
 
     public static OrderResponse from(Order order) {
         return new OrderResponse(

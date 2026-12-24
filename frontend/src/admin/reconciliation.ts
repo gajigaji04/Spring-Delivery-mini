@@ -2,7 +2,7 @@ import type { MismatchType, ReconciliationKind } from '../api/types';
 
 export const KIND_LABEL: Record<ReconciliationKind, string> = { TOSS: '토스 대사', SETTLEMENT: '정산 대사' };
 
-/** 불일치 종류 — 이름과 무엇을 확인해야 하는지 */
+/** 불일치마다 무엇을 확인해야 하는지 */
 export const MISMATCH: Record<MismatchType, { label: string; hint: string }> = {
   PG_ONLY: { label: '토스에만 있는 결제', hint: '고객 돈은 받았는데 내부 결제 기록이 없습니다.' },
   INTERNAL_ONLY: { label: '토스에 없는 결제', hint: '내부 기록은 있는데 토스에 승인된 결제가 없습니다.' },
@@ -18,7 +18,7 @@ export const MISMATCH: Record<MismatchType, { label: string; hint: string }> = {
 /** 서버 HandleNoteRequest와 같은 한도 */
 export const NOTE_MAX = 500;
 
-/** 처리 내용 검사 — 통과하면 null, 아니면 화면에 보일 안내 문장 */
+/** 통과하면 null */
 export function noteError(note: string): string | null {
   return note.trim() ? null : '처리 내용을 입력해 주세요. 나중에 확인할 근거로 남습니다.';
 }

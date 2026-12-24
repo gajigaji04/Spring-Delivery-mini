@@ -1,11 +1,11 @@
-/* 관리자 통계 화면 — 색·간격은 tokens.css 변수만 사용 */
+/* 관리자 통계 화면 */
 .stats {
   display: flex;
   flex-direction: column;
   gap: var(--s-5);
 }
 
-/* 기간을 바꾸는 동안 이전 결과를 흐리게 유지 — 화면이 비었다 다시 차며 흔들리지 않도록 */
+/* 화면이 비었다 다시 차며 흔들리지 않도록 이전 결과를 흐리게 둔다 */
 .stats--loading {
   opacity: 0.55;
 }
@@ -64,7 +64,7 @@
   align-items: stretch;
 }
 
-/* 칸 전체가 마우스 영역 — 매출이 작아 막대가 낮은 날도 짚을 수 있음 */
+/* 막대가 낮은 날도 짚을 수 있도록 칸 전체를 마우스 영역으로 쓴다 */
 .stat-chart__day {
   flex: 1;
   min-width: 0;
@@ -113,7 +113,7 @@
   font-size: var(--fs-section);
 }
 
-/* 휴대폰: 한 줄에 두 칸 — 한 칸씩이면 차트가 첫 화면 밖으로 밀림 */
+/* 한 칸씩이면 차트가 첫 화면 밖으로 밀리므로 두 칸씩 놓는다 */
 @media (max-width: 640px) {
   .stat-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -7,7 +7,7 @@ interface AsyncState<T> {
   reload: () => void;
 }
 
-/** 조회용 최소 훅 — 디자인·상태 관리 라이브러리가 정해지면 교체 가능하도록 화면은 이 인터페이스만 씀 */
+/** 나중에 라이브러리로 바꿀 수 있도록 화면은 이 훅만 쓴다 */
 export function useAsync<T>(fn: () => Promise<T>, deps: DependencyList): AsyncState<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>(null);
@@ -17,7 +17,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: DependencyList): AsyncSt
   fnRef.current = fn;
 
   useEffect(() => {
-    // 늦게 도착한 이전 요청 응답이 최신 결과를 덮지 않도록
+    // 늦게 도착한 이전 응답이 최신 결과를 덮지 않게 한다
     let active = true;
     setLoading(true);
     setError(null);

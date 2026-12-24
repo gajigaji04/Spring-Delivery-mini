@@ -13,7 +13,7 @@ import './styles/base.css';
 import './styles/owner.css';
 import './styles/admin.css';
 
-// 첫 API 요청(로그인 복구 등)보다 먼저 서버가 응답하는지 확인 — 절전 중이면 깨어날 때까지 요청을 미루고 안내 배너 표시
+// 서버가 절전 중이면 깨어날 때까지 첫 요청을 미룬다
 void serverWake.ensureAwake();
 
 createRoot(document.getElementById('root')!).render(
@@ -33,5 +33,5 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-// 웹폰트 CSS는 첫 화면을 그린 뒤에 받음 — 한글 @font-face가 많아 CSS가 크므로 렌더링을 막지 않게 (font-display: swap)
+// 한글 웹폰트 CSS가 커서 첫 화면을 그린 뒤에 받는다
 void import('./styles/fonts');

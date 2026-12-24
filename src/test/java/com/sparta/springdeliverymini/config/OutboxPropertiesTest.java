@@ -9,7 +9,6 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// outbox.* 설정 바인딩·검증과 재시도 백오프 계산 (#42)
 class OutboxPropertiesTest {
 
     @Configuration(proxyBeanMethods = false)

@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// 대사 실행 1회 (V33 토스, V34 정산) — 끝난 결과만 저장하고 이후 바꾸지 않음
+// 대사 실행 1회의 결과. 저장한 뒤 바꾸지 않는다.
 @Entity
 @Table(name = "reconciliation_runs")
 @Getter
@@ -17,9 +17,7 @@ public class ReconciliationRun extends BaseEntity {
 
     private static final int MAX_ERROR_LENGTH = 500;
 
-    // 하루 거래 합계 (내부 원장 · 비교 대상 — 토스 대사는 토스 거래, 정산 대사는 정산 기록의 판매·환불)
-    // 화면에서 규모를 보는 참고 값. 일치 판정은 합계가 아니라 결제 1건씩 함
-    // (합계는 서로 다른 오류가 상쇄돼 맞아 보일 수 있음)
+    // 화면에 보여 주는 참고 값. 서로 다른 오류가 상쇄될 수 있어 일치 여부는 합계가 아니라 결제마다 판단한다
     public record Totals(long internalApproved, long internalCanceled, long comparedApproved, long comparedCanceled) {
     }
 
@@ -41,14 +39,14 @@ public class ReconciliationRun extends BaseEntity {
     @Column(nullable = false, updatable = false)
     private int checkedCount;
 
-    // 복구·취소가 아직 진행 중이라 판정을 미룬 결제 수 — 0보다 크면 다음 주기에 같은 날짜를 다시 대사
+    // 복구나 취소가 진행 중이라 판단을 미룬 결제 수. 있으면 다음 주기에 다시 대사한다
     @Column(nullable = false, updatable = false)
     private int inProgressCount;
 
     @Column(nullable = false, updatable = false)
     private int mismatchCount;
 
-    // 이 서비스의 주문번호 형식이 아닌 거래 수 (같은 토스 상점을 쓰는 다른 곳의 거래)
+    // 같은 토스 상점을 쓰는 다른 곳의 거래 수
     @Column(nullable = false, updatable = false)
     private int ignoredCount;
 

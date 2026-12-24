@@ -3,7 +3,7 @@ import { PrefetchLink } from '../../components/PrefetchLink';
 import type { StreamStatus } from '../../owner/orderStreamController';
 import { useOwner } from '../../owner/OwnerContext';
 
-/** 매장이 없는 사장님(승인 직후 등) — 매장부터 만들도록 안내 */
+/** 승인 직후처럼 매장이 없는 사장님에게 매장부터 만들도록 안내한다 */
 export function NoStore() {
   return (
     <div className="center-panel">
@@ -21,7 +21,7 @@ export function NoStore() {
   );
 }
 
-/** 주문이 너무 많아 끝까지 받지 못했을 때 — 최신 주문이 빠질 수 있음을 숨기지 않음 */
+/** 주문이 너무 많아 끝까지 받지 못했다는 것을 알린다 */
 export function TruncatedNotice() {
   return (
     <div className="error" role="status">
@@ -42,12 +42,12 @@ const STREAM_LABEL: Record<StreamStatus, { text: string; tone: string; title: st
   stopped: { text: '실시간 알림 꺼짐', tone: '', title: '권한 문제로 연결하지 못했습니다. 다시 로그인해 주세요.' },
 };
 
-/** 실시간 주문 알림 상태 + '알림 소리 켜기' (#76) — 소리는 브라우저 정책상 클릭으로만 켤 수 있음 */
+/** 소리는 브라우저 정책 때문에 클릭해야 켤 수 있다 */
 export function LiveStatus() {
   const { streamStatus, soundOn, toggleSound, soundAvailable } = useOwner();
   if (!streamStatus) return null;
   const label = STREAM_LABEL[streamStatus];
-  // 부모의 .ph__actions 안에 다른 버튼과 나란히 놓임
+  // 부모의 .ph__actions 안에 다른 버튼과 나란히 놓인다
   return (
     <>
       <span className={`badge ${label.tone}`} title={label.title} role="status" aria-live="polite">

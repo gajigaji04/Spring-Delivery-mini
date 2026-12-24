@@ -9,9 +9,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
 
-// OAuth2 콜백이 끝난 뒤 프론트로 돌려보내는 주소 — 설정값(social.frontend-callback-url)에만 쿼리를 붙임
-// 성공: ?result=login | ?result=linked&provider=kakao / 실패: ?error={ErrorCode}
-// 토큰은 URL에 넣지 않음 — 로그인 성공 시 Refresh 쿠키만 심고 프론트가 POST /api/users/refresh로 Access를 받음
+// 콜백이 끝난 뒤 돌아갈 프론트 주소를 만든다. 결과는 result나 error 쿼리로 알리고 토큰은 URL에 넣지 않는다
 @Component
 @RequiredArgsConstructor
 public class SocialLoginRedirects {

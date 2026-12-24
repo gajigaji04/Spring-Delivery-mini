@@ -15,8 +15,7 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V8(정산 PENDING 상태, ADMIN 역할 추가)이 V7 정산 데이터가 있는 DB에서도 안전하게 적용되는지 검증
-// V7까지 적용한 DB에 CONFIRMED·PAID 정산을 넣고 → V8을 적용한 뒤 기존 행이 그대로인지, 새 상태·역할을 쓸 수 있는지 확인
+// 기존 정산이 있는 DB에 V8을 적용해도 그대로인지, 새 상태와 역할을 쓸 수 있는지 확인한다
 class SettlementStatusMigrationTest {
 
     private static final LocalDateTime CONFIRMED_AT = LocalDateTime.of(2026, 11, 6, 1, 10);
@@ -33,10 +32,10 @@ class SettlementStatusMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V7까지만 적용 (PENDING·ADMIN 없음, confirmed_at NOT NULL)
+        // V8 이전에는 PENDING과 ADMIN이 없고 confirmed_at이 필수다
         flyway(dataSource, "7").migrate();
 
-        // 2. 기존 데이터 — V7 스케줄러가 만든 CONFIRMED 정산, 그중 하나는 지급 완료
+        // CONFIRMED와 PAID 정산
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
         jdbc.update("INSERT INTO settlements (id, store_id, settlement_date, payment_count, total_amount, total_fee, "
@@ -45,7 +44,7 @@ class SettlementStatusMigrationTest {
                         + "(2, 1, '2026-11-06', 1, 10000, 500, 9500, 'PAID', ?, ?)",
                 CONFIRMED_AT, CONFIRMED_AT, PAID_AT);
 
-        // 3. V8까지 적용 (V9 이후 변경은 PaymentRefundMigrationTest에서 검증)
+        // V9부터는 PaymentRefundMigrationTest에서 확인한다
         flyway(dataSource, "8").migrate();
     }
 

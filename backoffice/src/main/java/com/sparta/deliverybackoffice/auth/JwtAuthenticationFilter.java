@@ -21,10 +21,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-// Authorization: Bearer 토큰 검증 후, 역할은 토큰이 아니라 DB의 현재 값으로 부여
-// 왜: 토큰의 role은 최대 15분 전 값이라, 관리자 권한을 회수해도 만료 전까지 통과함
-//     관리자용 모듈은 요청이 적어 요청마다 조회 1번을 감수함
-// 컴포넌트로 등록하지 않음 — 서블릿 필터로도 자동 등록돼 보안 체인 밖에서 한 번 더 실행됨 (SecurityConfig에서 생성)
+// 토큰의 역할은 최대 15분 전 값이라 권한을 회수해도 통과한다. 그래서 요청마다 DB에서 역할을 확인한다.
+// 컴포넌트로 등록하면 보안 체인 밖에서 한 번 더 실행되므로 SecurityConfig에서 만든다
 class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     static final String AUTH_ERROR_ATTRIBUTE = JwtAuthenticationFilter.class.getName() + ".AUTH_ERROR";
@@ -32,7 +30,7 @@ class JwtAuthenticationFilter extends OncePerRequestFilter {
     static final String TOKEN_INVALID = "TOKEN_INVALID";
 
     static final String ADMIN_ROLE = "ROLE_ADMIN";
-    // 데이터를 바꿀 수 있는 관리자 — 체험 관리자에게는 주지 않음
+    // 체험 관리자에게는 주지 않는다
     static final String WRITE_AUTHORITY = "BACKOFFICE_WRITE";
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
@@ -74,11 +72,11 @@ class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             username = verifier.verifyAndGetUsername(token);
         } catch (ExpiredJwtException e) {
-            // 서명은 맞고 기간만 지남 → 프론트가 재발급
+            // 프론트가 재발급한다
             request.setAttribute(AUTH_ERROR_ATTRIBUTE, TOKEN_EXPIRED);
             return;
         } catch (JwtException | IllegalArgumentException e) {
-            // 위조·형식 오류 → 재로그인
+            // 다시 로그인해야 한다
             request.setAttribute(AUTH_ERROR_ATTRIBUTE, TOKEN_INVALID);
             return;
         }

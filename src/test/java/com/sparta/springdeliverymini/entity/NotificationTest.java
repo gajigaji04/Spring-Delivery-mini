@@ -9,7 +9,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 알림 발송 상태 전이 — PENDING → SENT / 실패 시 재시도 예약 → 한도 초과 FAILED (V14)
 class NotificationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 14, 12, 0);

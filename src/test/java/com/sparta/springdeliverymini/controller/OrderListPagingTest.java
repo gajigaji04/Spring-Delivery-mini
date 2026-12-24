@@ -29,8 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 주문 목록의 OFFSET(?page=)·keyset(?afterId=) 요청 형식과 응답 헤더 검증 (#54)
-// 본문은 두 방식 모두 기존과 같은 JSON 배열 — 페이지 정보는 헤더로만 전달
+// 두 방식 모두 본문은 JSON 배열이고 페이지 정보는 헤더로만 전달한다
 @WebMvcTest(OrderController.class)
 @Import({SecurityConfig.class, JwtProvider.class})
 class OrderListPagingTest {

@@ -35,8 +35,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 관리자 Outbox API(/api/admin/outbox-events)와 내 알림 API(/api/notifications)의 URL 단위 권한 규칙·요청 변환 검증
-// Controller + Security 필터만 띄우고 Service는 Mock으로 대체 → DB 없이 실행 가능
 @WebMvcTest({AdminOutboxController.class, NotificationController.class})
 @Import({SecurityConfig.class, JwtProvider.class})
 class AdminOutboxSecurityTest {

@@ -42,7 +42,7 @@ interface NavItem {
   badge?: 'cart' | 'wait';
 }
 
-// 역할별 주 메뉴 — 데스크톱은 알약형 메뉴, 960px 이하는 같은 항목이 하단 탭바로
+// 960px 이하에서는 같은 메뉴가 하단 탭바로 바뀐다
 const NAV: Record<Role | 'ANONYMOUS', NavItem[]> = {
   ANONYMOUS: [{ to: '/stores', label: '매장', page: 'stores', icon: <IconStore size={24} /> }],
   CUSTOMER: [
@@ -61,7 +61,7 @@ const NAV: Record<Role | 'ANONYMOUS', NavItem[]> = {
     { to: '/admin/reconciliation', label: '대사', page: 'adminReconciliation', icon: <IconBalance size={24} /> },
     { to: '/admin/owner-applications', label: '사장님 승인', page: 'adminOwnerApplications', icon: <IconUserCheck size={24} /> },
     { to: '/admin/outbox', label: '이벤트', page: 'adminOutbox', icon: <IconPulse size={24} /> },
-    // 운영 관리 모듈(backoffice)이 없는 배포에서는 API가 없으므로 숨김
+    // backoffice가 없는 배포에서는 숨긴다
     ...(BACKOFFICE_ENABLED
       ? [
           { to: '/admin/lookup', label: '조회', page: 'adminLookup' as const, icon: <IconSearch size={24} /> },
@@ -117,7 +117,7 @@ export function Layout() {
     return preloadWhenIdle(IDLE_PRELOAD[me.role]);
   }, [me]);
 
-  // 랜딩·AuthShell 화면(로그인·가입·비밀번호 찾기·이메일 인증·소셜 결과)은 자체 헤더 — 앱 헤더를 겹쳐 그리지 않음
+  // 랜딩과 로그인 화면은 자체 헤더가 있어 앱 헤더를 그리지 않는다
   if (isBarePath(location.pathname)) {
     return (
       <Suspense key={location.pathname} fallback={<DelayedSpinner />}>
@@ -127,7 +127,7 @@ export function Layout() {
   }
 
   const role: Role | 'ANONYMOUS' = status === 'authenticated' && me ? me.role : 'ANONYMOUS';
-  // 데모 관리자는 시스템 전체 이벤트(Outbox)·대사 결과를 볼 수 없음 (서버 403 DEMO_ADMIN_SCOPE) → 탭도 숨김
+  // 데모 관리자는 서버가 403으로 막는 탭을 숨긴다
   const nav = me?.demoAccount && role === 'ADMIN' ? NAV.ADMIN.filter((n) => !DEMO_ADMIN_HIDDEN.includes(n.to)) : NAV[role];
   const hasTabbar = nav.length > 1;
 
@@ -135,7 +135,7 @@ export function Layout() {
     <div className={`app${hasTabbar ? ' app--tabbar' : ''}`}>
       <Header nav={nav} />
       <main className="wrap main">
-        {/* key로 경로마다 새 Suspense → 화면 진입 애니메이션이 매번 실행됨 */}
+        {/* 화면 진입 효과가 매번 실행되도록 경로마다 새로 만든다 */}
         <Suspense key={location.pathname} fallback={<DelayedSpinner />}>
           <Outlet />
         </Suspense>
@@ -263,7 +263,7 @@ function AccountMenu() {
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
-    // 배지는 화면 이동 때만 갱신 — 주기 조회는 요구가 정해지면 (백그라운드 탭에서는 멈추게) 추가
+    // 배지는 화면을 이동할 때만 갱신한다
     if (status !== 'authenticated') return;
     notificationApi
       .unreadCount()

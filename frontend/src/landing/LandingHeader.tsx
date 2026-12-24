@@ -11,10 +11,7 @@ export const SECTIONS = [
   { id: 'how', label: '이용 안내' },
 ] as const;
 
-/**
- * 같은 화면 안 섹션으로 이동 — 라우터 해시 대신 직접 스크롤해 주소가 바뀌지 않게 하고,
- * 키보드 사용자를 위해 포커스도 섹션으로 옮김 (섹션은 tabIndex=-1)
- */
+/** 주소가 바뀌지 않도록 직접 스크롤하고, 키보드 사용자를 위해 포커스도 섹션으로 옮긴다 */
 export function goToSection(e: MouseEvent, id: string): void {
   const target = document.getElementById(id);
   if (!target) return;
@@ -31,7 +28,7 @@ export function LandingHeader() {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // 스크롤하면 배경·테두리가 생김 — 스크롤마다 setState하지 않도록 경계(8px)를 넘을 때만 바뀜
+  // 스크롤할 때마다 setState하지 않도록 8px 경계를 넘을 때만 바꾼다
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
     onScroll();
@@ -49,7 +46,7 @@ export function LandingHeader() {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    // 메뉴 영역으로 포커스 이동 (첫 링크에 바로 두면 터치로 열었을 때도 포커스 테두리가 보임) → Tab으로 첫 링크
+    // 첫 링크에 바로 포커스를 두면 터치로 열어도 테두리가 보여 메뉴 영역에 둔다
     panelRef.current?.querySelector<HTMLElement>('nav')?.focus();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close(true);
     const mq = window.matchMedia(MOBILE_QUERY);
@@ -111,7 +108,7 @@ export function LandingHeader() {
         </div>
       </div>
 
-      {/* 모바일 메뉴 — 닫혀 있을 때는 inert로 탭 이동·스크린리더에서 제외 */}
+      {/* 닫혀 있을 때는 inert로 탭 이동과 스크린리더에서 뺀다 */}
       <div id="landing-menu" ref={panelRef} className="lhd__panel" inert={!open}>
         <nav className="wrap lhd__panel-in" aria-label="모바일 메뉴" tabIndex={-1}>
           {navLinks(() => close())}

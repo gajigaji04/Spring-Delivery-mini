@@ -34,14 +34,10 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// Transactional Outbox — Kafka 없이(접속 불가) 실제 PostgreSQL로 검증 (#42)
-// - 업무 데이터와 이벤트가 같은 트랜잭션: 함께 커밋, 함께 롤백
-// - Kafka 장애여도 결제는 성공하고 이벤트는 재시도 대기 → 백오프 → 한도 초과 FAILED
-// - 여러 인스턴스가 동시에 발행해도 같은 이벤트를 한 번만 시도 (SKIP LOCKED)
-// - Consumer 멱등성: 같은 이벤트를 동시에·반복 처리해도 알림은 한 번만
-// Kafka가 실제로 오가는 흐름(발행·수신·DLT)은 OutboxKafkaIntegrationTest
+// 접속할 수 없는 Kafka를 두고 이벤트 저장과 재시도를 확인한다.
+// 실제로 주고받는 흐름은 OutboxKafkaIntegrationTest에서 확인한다
 @SpringBootTest(properties = {
-        // 접속할 수 없는 Kafka에 메타데이터를 기다리는 시간 — 기본(5초, application.yml)보다 짧게 해 테스트 시간을 줄임
+        // 접속을 기다리는 시간을 줄여 테스트를 빨리 끝낸다
         "spring.kafka.producer.properties.max.block.ms=300",
         "outbox.publisher.max-attempts=3"
 })
@@ -51,7 +47,7 @@ class OutboxIntegrationTest {
     private static final long PRICE = 10000;
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 14, 12, 0);
 
-    // 아무것도 듣고 있지 않은 포트 → Kafka 장애(연결 불가) 상태
+    // 아무도 듣지 않는 포트라 연결할 수 없다
     @DynamicPropertySource
     static void unreachableKafka(DynamicPropertyRegistry registry) {
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:" + closedPort());
@@ -106,11 +102,11 @@ class OutboxIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // 이벤트·알림 테이블은 FK가 없어 순서 무관 → 그 뒤 FK 순서대로 payments → orders → menus → stores → users
+        // 참조하는 쪽부터 지운다
         notificationRepository.deleteAllInBatch();
         consumedEventRepository.deleteAllInBatch();
         outboxEventRepository.deleteAllInBatch();
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -118,7 +114,7 @@ class OutboxIntegrationTest {
         userRepository.deleteAllInBatch();
     }
 
-    // ===== 도우미 =====
+    // 도우미
 
     private OrderResponse order() {
         return orderService.createOrder(
@@ -148,7 +144,7 @@ class OutboxIntegrationTest {
                 customer.getId(), owner.getId(), PRICE, NOW, null);
     }
 
-    // ===== 원자성 =====
+    // 원자성
 
     @Test
     void 결제_배달완료_환불이_커밋될_때마다_같은_트랜잭션에서_Outbox_이벤트가_저장된다() {
@@ -194,13 +190,13 @@ class OutboxIntegrationTest {
 
     @Test
     void 이벤트를_저장한_뒤_트랜잭션이_실패하면_결제와_이벤트가_함께_롤백된다() {
-        // 결제(이벤트 INSERT 포함)를 바깥 트랜잭션 안에서 실행한 뒤 실패 → 결제·주문 상태·이벤트 모두 남지 않아야 함
-        // (이벤트가 별도 트랜잭션으로 저장됐다면 이벤트만 남음)
+        // 바깥 트랜잭션이 실패하면 결제와 이벤트가 모두 남지 않아야 한다.
+        // 이벤트를 다른 트랜잭션으로 저장했다면 이벤트만 남는다
         OrderResponse order = order();
 
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
             paymentService.pay(new PaymentRequest(order.id(), "CARD"), "customer1");
-            assertThat(outboxEventRepository.count()).isEqualTo(1); // 같은 트랜잭션 안에서는 보임
+            assertThat(outboxEventRepository.count()).isEqualTo(1); // 같은 트랜잭션 안에서는 보인다
             throw new IllegalStateException("이벤트 저장 직후 실패");
         })).hasMessage("이벤트 저장 직후 실패");
 
@@ -213,7 +209,7 @@ class OutboxIntegrationTest {
     void 실패한_업무_요청은_이벤트를_남기지_않는다() {
         PaymentResponse payment = pay();
 
-        // 중복 결제 409, 배달 전 환불 409 → 이벤트는 처음 결제 1건뿐
+        // 실패한 요청은 이벤트를 남기지 않는다
         assertThatThrownBy(() -> paymentService.pay(new PaymentRequest(payment.orderId(), "CARD"), "customer1"))
                 .isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> adminPaymentService.refund(payment.id(), "admin"))
@@ -234,7 +230,7 @@ class OutboxIntegrationTest {
         assertThat(outboxEventRepository.count()).isEqualTo(1); // 결제 때 저장된 1건만
     }
 
-    // ===== Kafka 장애·재시도 =====
+    // Kafka 장애와 재시도
 
     @Test
     void Kafka에_연결할_수_없어도_결제는_성공하고_이벤트는_재시도_대기로_남는다() {
@@ -249,7 +245,7 @@ class OutboxIntegrationTest {
         assertThat(event.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(1)); // initial-backoff 1초
         assertThat(event.getLastError()).isNotBlank();
         assertThat(event.getPublishedAt()).isNull();
-        // 결제는 그대로 커밋되어 있음
+        // 결제는 그대로 커밋되어 있다
         assertThat(paymentRepository.findById(payment.id()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.COMPLETED);
     }
 
@@ -257,11 +253,11 @@ class OutboxIntegrationTest {
     void 재시도_시각_전에는_다시_시도하지_않고_한도에_닿으면_FAILED로_남아_더는_시도하지_않는다() {
         pay();
 
-        assertThat(outboxPublisher.publishPending()).isEqualTo(new PublishResult(0, 1, 0)); // 1번째 실패 → +1초
+        assertThat(outboxPublisher.publishPending()).isEqualTo(new PublishResult(0, 1, 0)); // 첫 실패 후 1초
         assertThat(outboxPublisher.publishPending()).isEqualTo(new PublishResult(0, 0, 0)); // 아직 재시도 시각 전
 
         clock.set(NOW.plusSeconds(1));
-        assertThat(outboxPublisher.publishPending()).isEqualTo(new PublishResult(0, 1, 0)); // 2번째 실패 → +2초
+        assertThat(outboxPublisher.publishPending()).isEqualTo(new PublishResult(0, 1, 0)); // 두 번째 실패 후 2초
         assertThat(onlyEvent().getNextAttemptAt()).isEqualTo(NOW.plusSeconds(3));
 
         clock.set(NOW.plusSeconds(3));
@@ -295,8 +291,8 @@ class OutboxIntegrationTest {
                 PublishResult result = future.get(30, TimeUnit.SECONDS);
                 attempted += result.published() + result.retry() + result.failed();
             }
-            // 먼저 행을 잡은 쪽만 시도하고 나머지는 SKIP LOCKED로 건너뜀 → 같은 이벤트를 두 인스턴스가 함께 시도하지 않음
-            // (Kafka 접속 불가라 행을 잡은 인스턴스는 첫 실패 뒤 나머지를 다음 주기로 미룸 → 시도 건수는 1~2건)
+            // 다른 인스턴스가 잡은 행은 건너뛰므로 같은 이벤트를 함께 시도하지 않는다.
+            // 행을 잡은 쪽은 첫 실패 뒤 나머지를 미루므로 시도는 1건이나 2건이다
             List<Integer> attempts = events().stream().map(OutboxEvent::getAttemptCount).toList();
             assertThat(attempts).allSatisfy(count -> assertThat(count).isLessThanOrEqualTo(1));
             assertThat(attempted).isPositive().isEqualTo(attempts.stream().mapToInt(Integer::intValue).sum());
@@ -305,7 +301,7 @@ class OutboxIntegrationTest {
         }
     }
 
-    // ===== Consumer 멱등성 =====
+    // Consumer 멱등성
 
     @Test
     void 같은_이벤트를_동시에_여러_번_처리해도_알림은_한_번만_저장된다() throws Exception {
@@ -366,7 +362,7 @@ class OutboxIntegrationTest {
 
     @Test
     void 알림_저장이_실패하면_처리_기록도_롤백되어_다시_처리할_수_있다() {
-        // 같은 이벤트·같은 사람의 알림이 이미 있는 상태(UNIQUE 위반)로 알림 저장 실패를 만듦
+        // 이미 있는 알림과 겹치게 해서 저장을 실패시킨다
         DeliveryEventMessage message = message(OutboxEventType.DELIVERY_COMPLETED);
         jdbc.update("INSERT INTO notifications (event_id, event_type, recipient_user_id, order_id, message, created_at, "
                 + "send_status, send_attempt_count, next_send_at) "
@@ -374,21 +370,21 @@ class OutboxIntegrationTest {
                 message.eventId(), customer.getId(), NOW, NOW);
 
         assertThatThrownBy(() -> notificationService.handle(message)).isInstanceOf(RuntimeException.class);
-        assertThat(consumedEventRepository.existsById(message.eventId())).isFalse(); // 처리 기록만 남지 않음
+        assertThat(consumedEventRepository.existsById(message.eventId())).isFalse(); // 처리 기록만 남지 않는다
 
         jdbc.update("DELETE FROM notifications WHERE event_id = ?", message.eventId());
-        assertThat(notificationService.handle(message)).isTrue(); // 재시도하면 처리됨
+        assertThat(notificationService.handle(message)).isTrue(); // 다시 시도하면 처리된다
         assertThat(consumedEventRepository.existsById(message.eventId())).isTrue();
     }
 
     @Test
     void Outbox_테이블_제약이_정의되지_않은_종류와_어긋난_발행_상태를_거부한다() {
-        // outbox_events.event_type CHECK — 정의되지 않은 종류는 DB가 거부
+        // 정의하지 않은 종류는 DB가 거부한다
         assertThatThrownBy(() -> jdbc.update("INSERT INTO outbox_events (event_id, aggregate_type, aggregate_id, event_type, "
                 + "payload, status, attempt_count, next_attempt_at, created_at) VALUES (?, 'ORDER', 1, 'UNKNOWN', '{}', "
                 + "'PENDING', 0, ?, ?)", UUID.randomUUID(), NOW, NOW))
                 .isInstanceOf(RuntimeException.class);
-        // PUBLISHED ⇔ published_at 있음
+        // PUBLISHED면 published_at이 있어야 한다
         assertThatThrownBy(() -> jdbc.update("INSERT INTO outbox_events (event_id, aggregate_type, aggregate_id, event_type, "
                 + "payload, status, attempt_count, next_attempt_at, created_at) VALUES (?, 'ORDER', 1, 'PAYMENT_COMPLETED', '{}', "
                 + "'PUBLISHED', 0, ?, ?)", UUID.randomUUID(), NOW, NOW))

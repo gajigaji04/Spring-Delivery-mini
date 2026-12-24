@@ -5,30 +5,26 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-// 회원가입 요청
-// 검증에 실패하면 GlobalExceptionHandler가 "필드명: 메시지" 형태로 400 응답
 public record SignupRequest(
         @NotBlank(message = "아이디를 입력해야 합니다.")
         @Size(min = 4, max = 20, message = "아이디는 4~20자여야 합니다.")
         String username,
 
-        // BCrypt는 72바이트까지만 처리하므로 상한을 둠
+        // BCrypt는 72바이트까지만 처리한다
         @NotBlank(message = "비밀번호를 입력해야 합니다.")
         @Size(min = 8, max = 72, message = "비밀번호는 8~72자여야 합니다.")
         String password,
 
-        // 선택값 — 생략하거나 CUSTOMER만 허용 (V17 승인제, OWNER·ADMIN은 UserService에서 400)
-        // 사장님은 가입 후 POST /api/owner-applications로 신청 → 관리자 승인
-        // 정의되지 않은 문자열은 JSON → enum 변환에 실패해 HttpMessageNotReadableException → 400
+        // CUSTOMER만 가입할 수 있다. 사장님은 가입한 뒤 전환을 신청한다
         Role role,
 
-        // 선택값 (V23) — 비밀번호 찾기 메일을 받을 주소. 생략하면 나중에 내 정보에서 등록
+        // 선택. 나중에 내 정보에서 등록할 수 있다
         @Email(message = "이메일 형식이 올바르지 않습니다.")
         @Size(max = 255, message = "이메일은 255자 이하여야 합니다.")
         String email
 ) {
 
-    // 이메일 없이 가입 (V23 이전 요청 형태)
+    // 이메일 없이 가입할 때
     public SignupRequest(String username, String password, Role role) {
         this(username, password, role, null);
     }

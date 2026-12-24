@@ -7,8 +7,7 @@ import com.sparta.springdeliverymini.entity.OutboxEventType;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-// 관리자용 Outbox 이벤트 조회 응답 — 발행 실패 원인 확인·재발행 판단에 필요한 값
-// payload(Kafka 메시지 본문)는 넣지 않음: 식별자·실패 원인만으로 판단할 수 있고, 본문은 재발행 때 그대로 다시 나감
+// 실패 원인을 확인하고 재발행할지 판단하는 데 필요한 값만 준다. 주문 내용이 담긴 payload는 넣지 않는다
 public record OutboxEventResponse(
         Long id,
         UUID eventId,

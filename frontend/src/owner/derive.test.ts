@@ -180,7 +180,7 @@ describe('정산 계산', () => {
 
 describe('체험 계정', () => {
   it('고객·사장님·관리자 순으로 정렬하고 채울 비밀번호가 없는 계정은 버린다', () => {
-    // 고객 → 사장님 → 관리자 순, 비밀번호 없는 고객·사장님은 버림 (관리자는 비밀번호 없이 체험 로그인)
+    // 고객, 사장님, 관리자 순. 비밀번호가 없는 고객과 사장님은 버린다
     expect(
       orderDemoAccounts([
         { role: 'ADMIN', username: 'demoadmin', password: null },

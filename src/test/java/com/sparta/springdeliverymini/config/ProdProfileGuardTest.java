@@ -6,7 +6,6 @@ import org.springframework.mock.env.MockEnvironment;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// prod 프로필 기동 점검 (#54) — 필수 환경변수 누락·API 문서 활성화 시 기동 실패
 class ProdProfileGuardTest {
 
     private MockEnvironment completeEnvironment() {
@@ -30,18 +29,18 @@ class ProdProfileGuardTest {
         environment.setProperty("DB_USERNAME", "delivery");
         environment.setProperty("DB_PASSWORD", "db-password-value");
         environment.setProperty("JWT_SECRET", "jwt-secret-value");
-        environment.setProperty("REDIS_HOST", "  "); // 공백만 있는 값도 없는 것으로 봄
-        // KAFKA_BOOTSTRAP_SERVERS 없음
+        environment.setProperty("REDIS_HOST", "  "); // 공백만 있어도 없는 값으로 본다
+        // KAFKA_BOOTSTRAP_SERVERS가 없는 경우
 
         assertThatThrownBy(() -> ProdProfileGuard.check(environment))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("REDIS_HOST, KAFKA_BOOTSTRAP_SERVERS")
-                // 설정된 비밀 값은 메시지에 들어가지 않음
+                // 비밀 값은 메시지에 나오지 않는다
                 .hasMessageNotContaining("db-password-value")
                 .hasMessageNotContaining("jwt-secret-value");
     }
 
-    // CORS 허용 출처가 비어 있으면 서버는 뜨지만 브라우저 요청이 모두 403 → 배포 시점에 막음 (#61)
+    // 비어 있으면 서버는 뜨지만 브라우저 요청이 모두 403이 된다
     @Test
     void CORS_허용_출처가_없으면_기동을_막는다() {
         MockEnvironment environment = completeEnvironment();
@@ -74,7 +73,7 @@ class ProdProfileGuardTest {
                 .hasMessageContaining("spring.flyway.baseline-on-migrate");
     }
 
-    // 발송 채널이 slack인데 URL이 없으면 모든 알림이 FAILED로 쌓이기만 함 → 배포 시점에 막음 (#69)
+    // URL이 없으면 모든 알림이 FAILED로 쌓인다
     @Test
     void 알림_발송기가_slack인데_웹훅_URL이_없으면_기동을_막는다() {
         MockEnvironment environment = completeEnvironment();
@@ -111,7 +110,7 @@ class ProdProfileGuardTest {
         assertThatCode(() -> ProdProfileGuard.check(log)).doesNotThrowAnyException();
     }
 
-    // 메일 발송(V23): brevo면 키·발신 주소·링크 주소(재설정·이메일 인증 V24) 필수, log는 재설정 링크가 로그에 남으므로 금지, 기본(none)은 통과
+    // log는 재설정 링크가 로그에 남으므로 운영에서 막는다
     @Test
     void 메일_발송기가_brevo인데_키가_없으면_막고_log면_막고_none이면_통과한다() {
         MockEnvironment brevo = completeEnvironment();

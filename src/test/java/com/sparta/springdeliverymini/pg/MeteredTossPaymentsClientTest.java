@@ -26,7 +26,7 @@ class MeteredTossPaymentsClientTest {
         assertThat(timer("confirm", "success").count()).isEqualTo(1);
     }
 
-    // 카드사 거절도 403으로 옴 → 키 문제로 세면 평소 거절마다 알림이 울림
+    // 카드사 거절도 403이라 키 문제로 세면 거절마다 알림이 울린다
     @ParameterizedTest
     @CsvSource({"400, rejected", "403, rejected", "404, rejected", "401, blocked", "429, blocked", "0, blocked"})
     void 거절은_고객_카드_문제와_설정_문제를_나눠_센다(int httpStatus, String result) {

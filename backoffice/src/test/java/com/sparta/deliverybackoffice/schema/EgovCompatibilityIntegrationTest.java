@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// P0 호환성 검증 — eGovFrame 5.0.2 + MyBatis가 기존 앱의 실제 스키마(PostgreSQL 18)에서 동작하는지 확인
+// eGovFrame과 MyBatis가 기존 앱의 실제 스키마에서 동작하는지 확인한다
 class EgovCompatibilityIntegrationTest extends IntegrationTestSupport {
 
     @Autowired SchemaMapper schemaMapper;

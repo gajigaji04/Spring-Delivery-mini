@@ -12,9 +12,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
-// 주기 작업 등록 — 알림 발송(발송 채널 선택 포함), 보관 기간 정리 (각각 전용 스레드, scheduler.FixedDelayTask)
-// enabled=false면 빈을 만들지 않음 → 그 인스턴스는 실행하지 않고, 켜진 인스턴스가 처리
-// 여러 인스턴스가 함께 켜져 있어도 대상 행을 FOR UPDATE SKIP LOCKED로 나눠 가지므로 분산 락이 필요 없음
+// 알림 발송과 보관 기간 정리를 각각 전용 스레드에서 주기적으로 실행한다.
+// 대상 행을 SKIP LOCKED로 나눠 가지므로 서버가 여러 대여도 분산 락이 필요 없다
 @Configuration
 public class BackgroundTaskConfig {
 
@@ -25,8 +24,7 @@ public class BackgroundTaskConfig {
                 dispatcher::dispatchPending);
     }
 
-    // 알림 발송 채널 — notification.sender: log(기본) / slack (#69)
-    // 다른 NotificationSender 빈이 이미 있으면(테스트의 가짜 발송기 등) 만들지 않음
+    // 테스트가 가짜 발송기를 등록했으면 만들지 않는다
     @Bean
     @ConditionalOnMissingBean(NotificationSender.class)
     NotificationSender notificationSender(NotificationProperties properties, ObjectMapper objectMapper) {

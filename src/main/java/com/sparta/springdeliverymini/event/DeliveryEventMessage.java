@@ -5,13 +5,13 @@ import com.sparta.springdeliverymini.entity.OutboxEventType;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-// Kafka로 보내는 업무 이벤트 본문 (outbox_events.payload에 JSON으로 저장된 값 그대로 발행)
-// - 발생 시점 값의 스냅샷: Consumer는 DB를 다시 조회하지 않고 이 값만으로 처리
-// - eventId: Consumer 멱등성 기준 (consumed_events)
-// - paymentId: 배달완료 이벤트는 결제를 다루지 않으므로 null
-// - amount: 결제·환불·거절·취소는 결제 금액, 배달완료는 주문 총액 (원)
-// - reason: 거절 사유 (주문 거절만, V27). 다른 이벤트와 V27 이전에 쌓인 메시지는 null
-// 필드를 바꾸면 이미 쌓인 Outbox·Kafka 메시지와 호환되는지 함께 확인 (모르는 필드는 무시, 필수 값이 빠지면 DLT)
+// Kafka 메시지 본문. 발생 시점의 값이라 Consumer는 DB를 다시 조회하지 않는다.
+//
+// - paymentId: 배달완료 이벤트는 null
+// - amount: 결제 금액. 환불은 이번에 환불한 금액, 배달완료는 주문 총액
+// - reason: 거절 사유. 거절이 아니거나 V27 이전에 쌓인 메시지는 null
+//
+// 필드를 바꿀 때는 이미 쌓인 메시지도 읽을 수 있는지 확인해야 한다.
 public record DeliveryEventMessage(
         UUID eventId,
         OutboxEventType eventType,
@@ -25,7 +25,7 @@ public record DeliveryEventMessage(
         String reason
 ) {
 
-    // 수신한 메시지의 필수 값 확인 — 빠졌으면 재시도해도 같으므로 바로 DLT
+    // 필수 값이 빠진 메시지는 재시도해도 같으므로 바로 DLT로 보낸다
     void validate() {
         if (eventId == null || eventType == null || orderId == null || storeId == null
                 || customerId == null || ownerId == null || occurredAt == null) {

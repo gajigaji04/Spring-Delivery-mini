@@ -35,10 +35,9 @@ class OutboxFollowUpMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V13까지만 적용
         flyway(dataSource, "13").migrate();
 
-        // 2. 기존 데이터 — 결제 1건, 발행 대기 이벤트 1건, 발송 기능 도입 전에 저장된 알림 2건
+        // 발송 기능이 생기기 전에 저장된 알림 2건
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
@@ -54,7 +53,6 @@ class OutboxFollowUpMigrationTest {
                 + "VALUES (1001, ?, 'PAYMENT_COMPLETED', 2, 1, '결제 완료', ?), (1002, ?, 'PAYMENT_COMPLETED', 1, 1, '새 주문', ?)",
                 eventId, AT, eventId, AT.plusMinutes(1));
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 
@@ -86,7 +84,7 @@ class OutboxFollowUpMigrationTest {
 
         assertThat(rows).extracting(row -> row.get("message")).containsExactly("결제 완료", "새 주문");
         assertThat(rows).allSatisfy(row -> {
-            // 발송 기능 도입 전 기록 → 뒤늦게 발송되지 않도록 SKIPPED
+            // 예전 알림이 뒤늦게 발송되지 않아야 한다
             assertThat(row.get("send_status")).isEqualTo("SKIPPED");
             assertThat(row.get("send_attempt_count")).isEqualTo(0);
             assertThat(row.get("next_send_at")).isEqualTo(row.get("created_at"));
@@ -99,7 +97,7 @@ class OutboxFollowUpMigrationTest {
         assertThat(jdbc.queryForObject("SELECT amount FROM payments WHERE id = 1", Long.class)).isEqualTo(10000L);
         assertThat(jdbc.queryForObject("SELECT status FROM outbox_events WHERE id = 1", String.class))
                 .isEqualTo("PENDING");
-        // 과거 결제의 키는 알 수 없으므로 채워 넣지 않음
+        // 과거 결제의 키는 알 수 없어 채우지 않는다
         assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_idempotency_keys", Integer.class)).isZero();
     }
 
@@ -122,7 +120,7 @@ class OutboxFollowUpMigrationTest {
         // 정의되지 않은 상태
         assertThatThrownBy(() -> insertNotification("DONE", 0, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        // 발송 완료인데 발송 시각 없음 / 발송 전인데 발송 시각 있음
+        // 발송 상태와 발송 시각이 맞지 않는 경우
         assertThatThrownBy(() -> insertNotification("SENT", 0, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> insertNotification("PENDING", 0, AT))
@@ -142,14 +140,14 @@ class OutboxFollowUpMigrationTest {
                 + "VALUES (?, ?, 'fp', ?, ?)";
         jdbc.update(insert, 2, "key-1", 1, AT);
 
-        // 같은 사용자·같은 키 / 같은 결제에 다른 키 / 없는 결제
+        // 차례로 같은 사용자의 같은 키, 같은 결제의 다른 키, 없는 결제
         assertThatThrownBy(() -> jdbc.update(insert, 2, "key-1", 2, AT))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update(insert, 2, "key-2", 1, AT))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update(insert, 2, "key-3", 999, AT))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        // 다른 사용자는 같은 키를 쓸 수 있음
+        // 다른 사용자는 같은 키를 쓸 수 있다
         jdbc.update(insert, 1, "key-1", 2, AT);
     }
 

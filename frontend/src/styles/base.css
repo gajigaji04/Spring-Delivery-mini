@@ -1,7 +1,4 @@
-/*
- * 공통 스타일 — 값은 모두 tokens.css 변수. 반응형 구간은 디자인 기준 1100·960·640px
- * (960 이하: 상단 메뉴 → 하단 탭바, 640 이하: 표 → 카드·전표 → 바텀 시트)
- */
+/* 공통 스타일. 960px 이하에서는 상단 메뉴가 하단 탭바로, 640px 이하에서는 표가 카드로 바뀐다 */
 *,
 *::before,
 *::after {
@@ -167,7 +164,7 @@ h2 {
   color: var(--ink);
 }
 
-/* 위험 동작(주문 취소 등)은 실패 색 테두리 — 주 버튼(토마토)과 구분 */
+/* 되돌릴 수 없는 동작은 주 버튼과 구분한다 */
 .btn--danger {
   background: var(--surface);
   color: var(--fail-fg);
@@ -186,12 +183,12 @@ h2 {
   padding: 0 22px;
 }
 
-/* 소셜 로그인 버튼 — 색은 공급자 가이드 고정값(디자인 토큰 대신): 브랜드 색을 바꾸면 가이드 위반 */
+/* 색은 공급자 가이드의 고정값이라 디자인 토큰을 쓰지 않는다 */
 .btn--social {
   position: relative;
 }
 
-/* 로고는 왼쪽 고정, 문구는 가운데 — 버튼마다 문구 길이가 달라도 로고 줄이 맞도록 */
+/* 문구 길이가 달라도 로고 줄이 맞도록 왼쪽에 고정한다 */
 .btn--social__logo {
   position: absolute;
   left: 20px;
@@ -567,7 +564,7 @@ h2 {
   min-width: 0;
 }
 
-/* 하단 탭바 — 960px 이하에서만 (엄지 영역) */
+/* 960px 이하에서만 보인다 */
 .tabbar {
   display: none;
 }
@@ -749,14 +746,14 @@ textarea:focus {
   gap: var(--s-2);
 }
 
-/* 가게 소개 (V30) — 사장님이 넣은 줄바꿈을 그대로, 띄어쓰기 없는 긴 글도 화면을 넘지 않게 */
+/* 사장님이 넣은 줄바꿈을 그대로 보여 주고, 긴 글도 화면을 넘지 않게 한다 */
 .store-intro {
   margin: var(--s-2) 0 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-/* ---- 배송 주소 (#77) ---- */
+/* 배송 주소 */
 .address {
   display: grid;
   gap: var(--s-3);
@@ -787,7 +784,7 @@ textarea:focus {
   width: 100%;
 }
 
-/* 다음 우편번호 검색 창 (embed) — 모바일에서도 목록이 보이는 높이 */
+/* 모바일에서도 검색 목록이 보이는 높이 */
 .address__layer {
   height: 420px;
   border: 1px solid var(--oat-3);
@@ -957,7 +954,7 @@ textarea:focus {
   font-size: var(--fs-sm);
 }
 
-/* ---- 세그먼트·탭·필터 ---- */
+/* 세그먼트, 탭, 필터 */
 .seg {
   display: inline-flex;
   gap: var(--s-1);
@@ -1180,7 +1177,7 @@ dl.card dd {
   grid-template-columns: 1fr;
 }
 
-/* 예전 상태 표시(StatusBadge) — 칩과 같은 모양 */
+/* 예전 상태 표시(StatusBadge) */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -1434,7 +1431,7 @@ dl.card dd {
   }
 }
 
-/* 고객·관리자 화면: 기존 구조(section > h1 + 내용)는 그대로 두고 여백·진입 효과만 디자인 기준으로 */
+/* 고객과 관리자 화면 */
 .main > section {
   padding-top: 36px;
   padding-bottom: 80px;
@@ -1451,7 +1448,7 @@ dl.card dd {
   }
 }
 
-/* 서버 깨우기 안내 (components/ServerWakeBanner) — 화면 맨 위에 고정, 본문을 가리지 않도록 얇게 */
+/* 본문을 가리지 않도록 얇게 둔다 */
 .wake-banner {
   position: sticky;
   top: 0;

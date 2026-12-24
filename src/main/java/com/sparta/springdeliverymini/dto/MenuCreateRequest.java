@@ -5,7 +5,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-// 메뉴 등록 요청 — 어느 매장의 메뉴인지 storeId로 지정 (본인 매장인지는 Service에서 확인)
 public record MenuCreateRequest(
         @NotNull(message = "매장 ID를 입력해야 합니다.")
         Long storeId,

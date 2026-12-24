@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-// 관리자 사장님 전환 신청 처리 — ADMIN만 (SecurityConfig의 /api/admin/**, Service에서도 한 번 더 확인)
 @RestController
 @RequestMapping("/api/admin/owner-applications")
 @RequiredArgsConstructor
@@ -21,7 +20,7 @@ public class AdminOwnerApplicationController {
 
     private final OwnerApplicationService ownerApplicationService;
 
-    // 상태별 목록 — 기본은 처리 대상인 REQUESTED, id 오름차순(오래된 신청부터)
+    // 기본은 처리할 REQUESTED이고 오래된 신청부터 보여 준다
     @GetMapping
     public ResponseEntity<List<OwnerApplicationResponse>> getApplications(
             @RequestParam(defaultValue = "REQUESTED") OwnerApplicationStatus status,
@@ -32,7 +31,7 @@ public class AdminOwnerApplicationController {
                 status, PageQuery.of(page, size), authentication.getName()));
     }
 
-    // 승인 — 신청자 역할이 OWNER로 바뀜 (대기 중이 아니면 409). 요청 본문 없음
+    // 대기 중이 아니면 409
     @PatchMapping("/{id}/approve")
     public OwnerApplicationResponse approve(@PathVariable Long id, Authentication authentication) {
         return ownerApplicationService.approve(id, authentication.getName());

@@ -5,9 +5,8 @@ import { useAsync } from '../hooks/useAsync';
 import { ErrorMessage } from './ErrorMessage';
 
 /**
- * 데모 데이터 초기화 (관리자) — 데모 배포에서만 보임 (체험 계정 목록이 있을 때)
- * 앞 방문자가 확정·지급·승인한 상태를 처음으로 되돌림: 지난 3일 정산(지급·확정·대기), 승인 대기 신청, 오늘 주문
- * 데모 회원은 남으므로 지금 로그인은 그대로. onDone으로 화면 목록을 다시 불러옴
+ * 앞 방문자가 바꾼 정산, 신청, 주문을 처음 상태로 되돌린다. 데모 배포에서만 보인다.
+ * 데모 회원은 남으므로 지금 로그인은 유지된다
  */
 export function DemoResetPanel({ onDone }: { onDone: () => void }) {
   const { data: demoAccounts } = useAsync(loadDemoAccounts, []);

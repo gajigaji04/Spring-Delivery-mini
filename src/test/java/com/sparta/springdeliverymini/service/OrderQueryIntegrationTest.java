@@ -26,9 +26,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 주문 단건 조회 API(#62)를 실제 PostgreSQL + 보안 필터까지 통과시켜 검증
-// - CUSTOMER는 본인 주문, OWNER는 본인 매장 주문만 (다른 회원·다른 매장 403, 없음 404, ADMIN 403)
-// - 항목·결제 정보가 함께 오고, 항목 수와 관계없이 쿼리 수가 일정 (N+1 없음)
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -71,8 +68,8 @@ class OrderQueryIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: payments → orders(order_items는 ON DELETE CASCADE로 함께 삭제) → menus → stores → users
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        // 참조하는 쪽부터 지운다
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -118,7 +115,7 @@ class OrderQueryIntegrationTest {
                 .andExpect(jsonPath("$.payment.amount").value(order.totalPrice()))
                 .andExpect(jsonPath("$.payment.paymentMethod").value("CARD"))
                 .andExpect(jsonPath("$.payment.status").value("COMPLETED"))
-                // 수수료·정산액은 주문 응답에 포함하지 않음
+                // 수수료와 정산액은 주문 응답에 없다
                 .andExpect(jsonPath("$.payment.feeAmount").doesNotExist())
                 .andExpect(jsonPath("$.payment.settlementAmount").doesNotExist());
     }
@@ -172,7 +169,7 @@ class OrderQueryIntegrationTest {
 
     @Test
     void 토큰의_역할이_아니라_DB의_역할로_판단한다() throws Exception {
-        // 토큰은 CUSTOMER로 발급됐지만 DB에서는 OWNER(owner2) → OWNER 기준으로 소유권 확인 → 다른 매장이라 403
+        // 토큰은 고객이지만 DB에서는 owner2라 다른 매장의 주문으로 막힌다
         OrderResponse order = order("customer1");
 
         mockMvc.perform(get("/api/orders/{id}", order.id())
@@ -197,7 +194,7 @@ class OrderQueryIntegrationTest {
         long oneItemQueries = statistics.getPrepareStatementCount();
         statistics.setStatisticsEnabled(false);
 
-        // 회원 1 + 주문·매장·항목(fetch join) 1 + 결제 1
+        // 회원 1, 주문과 매장과 항목 1, 결제 1
         assertThat(detail.items()).hasSize(2);
         assertThat(detail.payment()).isNotNull();
         assertThat(manyItemQueries).isEqualTo(3);

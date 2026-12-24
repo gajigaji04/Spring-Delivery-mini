@@ -17,9 +17,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V21(부분 환불)이 기존 전액 환불·정산 차감 기록이 있는 DB에서 안전하게 적용되는지 (데이터 이전 검증)
-// - 기존 전액 환불 1건 → 환불 기록 1건(금액 그대로), 이미 차감된 환불은 그 환불 기록에 연결
-// - 기존 결제·정산 행의 금액은 그대로, 새 제약이 잘못된 상태를 거부
+// 기존 전액 환불이 환불 기록으로 옮겨지고, 이미 정산에서 차감된 환불은 그 기록에 연결되는지 확인한다
 class PartialRefundMigrationTest {
 
     private static final LocalDateTime DELIVERED_AT = LocalDateTime.of(2026, 11, 5, 12, 0);
@@ -37,10 +35,9 @@ class PartialRefundMigrationTest {
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
 
-        // 1. V20까지만 적용
         flyway(dataSource, "20").migrate();
 
-        // 2. 기존 데이터 — 배달완료 결제 3건: 1번 환불·정산에서 차감됨 / 2번 환불·아직 미차감 / 3번 환불 없음
+        // 결제 1은 환불돼 정산에서 차감됨, 결제 2는 환불됐지만 차감 전, 결제 3은 환불 없음
         jdbc.update("INSERT INTO users (id, password, role, username) VALUES (1, 'pw', 'OWNER', 'owner1'), "
                 + "(2, 'pw', 'CUSTOMER', 'customer1')");
         jdbc.update("INSERT INTO stores (id, name, owner_id) VALUES (1, '치킨집', 1)");
@@ -54,7 +51,7 @@ class PartialRefundMigrationTest {
                 + "(2, 10000, ?, 'CARD', 2, 0.05, 500, 9500, 'REFUNDED', ?), "
                 + "(3, 10000, ?, 'CARD', 3, 0.05, 500, 9500, 'COMPLETED', NULL)",
                 DELIVERED_AT, REFUNDED_1, DELIVERED_AT, REFUNDED_2, DELIVERED_AT);
-        // 11/5 정산: 판매 0건, 1번 환불 차감 → 지급 0, 9,500원 이월
+        // 판매 없이 결제 1의 환불만 차감해 9,500원이 이월된 정산
         jdbc.update("INSERT INTO settlements (id, store_id, settlement_date, payment_count, total_amount, total_fee, "
                 + "sales_settlement_amount, settlement_amount, status, refund_count, refund_amount, refund_fee, "
                 + "refund_settlement_amount, carried_out_amount) VALUES "
@@ -62,7 +59,6 @@ class PartialRefundMigrationTest {
         jdbc.update("INSERT INTO settlement_refunds (id, settlement_id, payment_id, amount, fee_amount, settlement_amount) "
                 + "VALUES (1, 1, 1, 10000, 500, 9500)");
 
-        // 3. 최신 버전까지 적용
         flyway(dataSource, "latest").migrate();
     }
 
@@ -108,7 +104,7 @@ class PartialRefundMigrationTest {
 
         assertThat(linked).isEqualTo(1L);
         assertThat(unsettled).isEqualTo(1L); // 2번 결제의 환불
-        // 정산 금액은 바뀌지 않음
+        // 정산 금액은 바뀌지 않는다
         assertThat(jdbc.queryForMap("SELECT refund_amount, carried_out_amount FROM settlements WHERE id = 1"))
                 .containsEntry("refund_amount", 10000L).containsEntry("carried_out_amount", 9500L);
     }
@@ -135,7 +131,7 @@ class PartialRefundMigrationTest {
                 + "amount, fee_amount, settlement_amount) VALUES (2, 1, ?, 10000, 500, 9500)", refundOfPayment1))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
-        // 결제 1의 두 번째 환불이라고 가정한 새 환불 기록 → payment_id가 같아도 차감 가능 (예전 payment_id UNIQUE는 없어짐)
+        // payment_id UNIQUE가 없어져 같은 결제의 두 번째 환불도 차감할 수 있다
         Long secondRefund = jdbc.queryForObject("INSERT INTO payment_refunds (payment_id, amount, fee_amount, "
                 + "settlement_amount, reason, refunded_at) VALUES (1, 1000, 50, 950, '테스트', now()) RETURNING id", Long.class);
         jdbc.update("INSERT INTO settlement_refunds (settlement_id, payment_id, payment_refund_id, amount, fee_amount, "

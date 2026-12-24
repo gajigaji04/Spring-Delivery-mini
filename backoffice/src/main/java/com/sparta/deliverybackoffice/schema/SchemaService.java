@@ -4,7 +4,7 @@ import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// 스키마는 기존 앱의 Flyway가 관리하므로, 이 모듈이 기대하는 버전까지 적용됐는지 확인만 함
+// 스키마는 기존 앱의 Flyway가 바꾸고, 여기서는 필요한 버전까지 적용됐는지만 확인한다
 @Service
 @Transactional(readOnly = true)
 public class SchemaService extends EgovAbstractServiceImpl {

@@ -7,12 +7,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import java.time.Duration;
 import java.util.concurrent.ScheduledFuture;
 
-// 전용 스레드 하나로 작업을 fixed-delay마다 실행 (알림 발송·보관 기간 정리, config.BackgroundTaskConfig에서 빈 등록)
-//
-// - @Scheduled를 쓰지 않는 이유는 event.OutboxPublishScheduler와 같음:
-//   @EnableScheduling은 settlement.scheduler.enabled로 켜고 끄므로, 정산 스케줄러 설정과 무관하게 돌도록 분리
-// - 작업이 예외로 끝나도 로그만 남기고 다음 주기에 다시 실행
-// - 종료 시 진행 중인 작업이 끝나기를 잠시 기다림
+// 전용 스레드 하나로 작업을 반복한다. @Scheduled를 쓰면 정산 스케줄러를 끈 서버에서 함께 멈춘다.
+// 예외가 나도 다음 주기에 다시 실행한다
 @Slf4j
 public class FixedDelayTask implements SmartLifecycle {
 
@@ -27,7 +23,7 @@ public class FixedDelayTask implements SmartLifecycle {
         this.fixedDelay = fixedDelay;
         this.task = task;
         this.taskScheduler = new ThreadPoolTaskScheduler();
-        this.taskScheduler.setPoolSize(1); // 한 인스턴스 안에서는 같은 작업이 겹쳐 실행되지 않음
+        this.taskScheduler.setPoolSize(1); // 한 서버에서 같은 작업이 겹쳐 실행되지 않게 한다
         this.taskScheduler.setThreadNamePrefix(name + "-");
         this.taskScheduler.setWaitForTasksToCompleteOnShutdown(true);
         this.taskScheduler.setAwaitTerminationSeconds(10);

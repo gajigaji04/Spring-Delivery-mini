@@ -8,8 +8,7 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 
-// 기존 앱(JwtProvider)이 발급한 Access Token 검증 — 이 모듈은 토큰을 발급하지 않음
-// 토큰의 role은 읽지 않음: 역할은 DB의 현재 값으로 판단 (JwtAuthenticationFilter)
+// 기존 앱이 발급한 Access Token을 검증한다. 역할은 토큰이 아니라 DB에서 확인한다
 @Component
 public class AccessTokenVerifier {
 
@@ -20,7 +19,7 @@ public class AccessTokenVerifier {
         this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
     }
 
-    // 서명 위조·만료·형식 오류 → JwtException
+    // 위조, 만료, 형식 오류면 JwtException
     public String verifyAndGetUsername(String token) {
         return Jwts.parser()
                 .verifyWith(key)

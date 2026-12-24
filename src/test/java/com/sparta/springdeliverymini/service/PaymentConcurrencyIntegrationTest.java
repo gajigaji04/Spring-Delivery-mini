@@ -26,11 +26,8 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 같은 주문에 결제 요청이 동시에 여러 번 들어와도 결제 내역은 1건만 저장되는지 실제 PostgreSQL로 검증
-// (PaymentServiceTest는 Mock이라 unique 제약·트랜잭션 동시성은 검증할 수 없음)
-//
-// @Transactional을 붙이지 않은 이유: 테스트 트랜잭션 안에서 저장한 데이터는 커밋되지 않아
-// 다른 스레드(각자 별도 트랜잭션)에서 보이지 않음 → 데이터를 실제로 커밋하고 @AfterEach에서 정리
+// 테스트에 @Transactional을 붙이면 데이터가 커밋되지 않아 다른 스레드에서 보이지 않는다.
+// 그래서 실제로 커밋하고 @AfterEach에서 지운다
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class PaymentConcurrencyIntegrationTest {
@@ -60,8 +57,8 @@ class PaymentConcurrencyIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // FK 순서대로 삭제: payments → orders(order_items는 ON DELETE CASCADE로 함께 삭제) → menus → stores → users
-        paymentRefundRepository.deleteAllInBatch(); // 환불 1건(V21)이 payments를 참조
+        // 참조하는 쪽부터 지운다
+        paymentRefundRepository.deleteAllInBatch(); // payments를 참조한다
         paymentRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
@@ -71,7 +68,6 @@ class PaymentConcurrencyIntegrationTest {
 
     @Test
     void 같은_주문을_동시에_결제하면_결제는_1건만_저장되고_나머지는_409() throws Exception {
-        // given: customer가 owner의 메뉴를 주문한 상태 (ORDER_REQUEST)
         User owner = userRepository.save(new User("owner1", "encoded-password", Role.OWNER));
         User customer = userRepository.save(new User("customer1", "encoded-password", Role.CUSTOMER));
         Store store = storeRepository.save(new Store("치킨집", owner));
@@ -81,7 +77,7 @@ class PaymentConcurrencyIntegrationTest {
         Order order = orderRepository.save(newOrder);
         PaymentRequest request = new PaymentRequest(order.getId(), PaymentMethod.CARD.name());
 
-        // when: THREAD_COUNT개의 스레드가 준비되면 동시에 결제 요청
+        // 모든 스레드가 준비되면 동시에 결제한다
         ExecutorService executor = Executors.newFixedThreadPool(THREAD_COUNT);
         CountDownLatch ready = new CountDownLatch(THREAD_COUNT);
         CountDownLatch start = new CountDownLatch(1);
@@ -108,9 +104,7 @@ class PaymentConcurrencyIntegrationTest {
         }
         executor.shutdown();
 
-        // then: 성공 1건, 나머지는 모두 409로 변환되는 예외
-        //   - 먼저 결제가 끝난 뒤 들어온 요청 → Order.pay()가 InvalidOrderStatusException
-        //   - 동시에 검사를 통과한 요청 → order_id unique 위반 → ApiException(CONFLICT)
+        // 나머지는 이미 결제된 주문이거나 UNIQUE 위반이라 모두 409다
         assertThat(successCount).isEqualTo(1);
         assertThat(failures).hasSize(THREAD_COUNT - 1);
         assertThat(failures).allSatisfy(e -> assertThat(
@@ -120,7 +114,7 @@ class PaymentConcurrencyIntegrationTest {
 
         assertThat(paymentRepository.count()).isEqualTo(1);
 
-        // 수수료 컬럼(V3)이 실제 DB에 저장·조회되는지 (36000원 × 5% = 1800원)
+        // 36,000원의 5%
         Payment saved = paymentRepository.findAll().get(0);
         assertThat(saved.getFeeRate()).isEqualByComparingTo("0.05");
         assertThat(saved.getFeeAmount()).isEqualTo(1800);

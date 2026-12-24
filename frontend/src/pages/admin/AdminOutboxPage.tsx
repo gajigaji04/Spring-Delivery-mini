@@ -16,7 +16,7 @@ export default function AdminOutboxPage() {
   const republish = async (id: number) => {
     setActionError(null);
     try {
-      // FAILED → PENDING으로만 되돌림, 실제 발행은 다음 Publisher 주기(1초)
+      // PENDING으로만 되돌린다. 실제 발행은 다음 발행 주기에 한다
       await adminApi.republish(id);
       reload();
     } catch (err) {

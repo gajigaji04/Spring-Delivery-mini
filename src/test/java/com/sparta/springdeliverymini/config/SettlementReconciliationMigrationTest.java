@@ -13,7 +13,7 @@ import org.testcontainers.utility.DockerImageName;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// V34(정산 대사, 운영자 처리 기록)가 토스 대사 기록·승인 시도가 있는 V33 DB에 적용되는지 검증
+// 기존 토스 대사 기록과 승인 시도가 있는 DB에 V34를 적용한다
 class SettlementReconciliationMigrationTest {
 
     private static PostgreSQLContainer postgres;

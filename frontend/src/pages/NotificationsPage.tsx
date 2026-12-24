@@ -13,7 +13,7 @@ export default function NotificationsPage() {
 
   const markRead = async (id: number) => {
     try {
-      // 서버가 멱등(이미 읽어도 204) → 중복 클릭을 막을 필요 없음
+      // 이미 읽은 알림도 204라 중복 클릭을 막지 않는다
       await notificationApi.markRead(id);
       reload();
     } catch (err) {
@@ -24,7 +24,7 @@ export default function NotificationsPage() {
   return (
     <section>
       <h1>알림</h1>
-      {/* 운영 구성은 Kafka, 무료 데모(prod-free)는 Kafka 없이 서버 안에서 바로 전달 — 어느 쪽이든 결제 저장 뒤 따로 만들어짐 */}
+      {/* 결제가 저장된 뒤 따로 만들어지므로 조금 늦게 보일 수 있다 */}
       <p className="muted">알림은 결제가 저장된 뒤 따로 만들어지므로, 결제 직후 몇 초 동안은 아직 없을 수 있습니다.</p>
       <ErrorMessage error={error ?? actionError} />
       {loading && <DelayedSpinner />}
