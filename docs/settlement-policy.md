@@ -87,6 +87,7 @@ SELECT p.*, o.*
 FROM payments p
 JOIN orders o ON o.id = p.order_id
 WHERE o.store_id = :storeId
+  AND p.status IN ('COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED') -- 취소 제외. 환불은 9장에서 따로 차감
   AND o.status = 'DELIVERY_COMPLETED'
   AND o.delivered_at >= :start   -- from 00:00 (포함)
   AND o.delivered_at <  :end     -- to+1 00:00 (미포함)
@@ -113,7 +114,7 @@ ORDER BY o.delivered_at, p.id;
 | 상황 | 영향 |
 |---|---|
 | 배달완료 이후 환불 | **구현됨 (9장)** — 이미 만들어진 정산은 고치지 않고 환불 이후 처음 집계되는 정산에서 차감, 모자라면 다음 정산으로 이월 |
-| 부분 취소 | 미지원 (전액만). 도입 시 결제 `@ManyToOne` 전환 또는 환불 금액 컬럼 필요 |
+| 부분 취소 | **구현됨 (V21, 9장)** — 배달완료 후 부분 환불. 결제 상태를 추가하면 5장 조회 조건도 확인해야 함 (12장의 누락 사례) |
 | 결제 `@ManyToOne` 전환 ([데이터베이스 · 결제 연관관계](database.md#결제-연관관계-onetoone-vs-manytoone)) | 집계 조건에 `p.status = 'SUCCESS'` 추가 (`findSettlementTargets`, `findSettlementStoreIds`) |
 | 매장이 많아져 전체 매장 대상 조회가 느려짐 | `findSettlementStoreIds`는 매장 조건 없이 `delivered_at` 구간으로 찾으므로 필요하면 `orders(delivered_at)` 인덱스 추가 검토 |
 | 주간·월간 지급 | 일 정산 확정 결과를 합산. 주 시작 요일(월요일 등)은 지급 정책을 정할 때 결정 |
@@ -409,7 +410,7 @@ PENDING(확정 대기) ── confirm(confirmedAt) ──▶ CONFIRMED(확정) �
 
 ### 지키는 규칙
 - **일부만 받은 자료로 판정하지 않음**: 거래·결제 조회가 하나라도 실패하면 실행 전체를 `FAILED`로. 404만 "토스에 없음"으로 봄(키 오류·호출 한도는 실패)
-- **자동으로 고치지 않음**: 어느 쪽이 맞는지 서버가 단정할 수 없음. 원인을 해결하면 다음 대사에서 `RESOLVED`
+- **자동으로 고치지 않음**: 어느 쪽이 맞는지 서버가 단정할 수 없음. 원인을 해결하면 다음 대사에서 `RESOLVED`, 고칠 수 없으면 관리자가 처리 내용을 적고 `CLOSED` (12장)
 - **열린 불일치는 날짜와 관계없이 매번 다시 확인**, 여러 번 실행해도 열린 행은 1건(부분 UNIQUE)
 - **진행 중이면 미룸**: 승인 복구(`payment_attempts`)·토스 취소(`pg_cancel_requests` PENDING)가 끝나지 않았거나, 조회하는 사이 내부 기록이 바뀐 결제. 이런 결제가 있던 날짜는 다음 주기에 다시 대사
 - **합계가 아니라 1건씩 비교**: 합계는 서로 다른 오류가 상쇄돼 맞아 보일 수 있음. 실행 기록의 합계는 규모를 보는 참고 값
@@ -426,3 +427,37 @@ PENDING(확정 대기) ── confirm(confirmedAt) ──▶ CONFIRMED(확정) �
 - 같은 토스 상점 키를 여러 환경(로컬·배포)이 함께 쓰면 다른 환경의 결제가 `PG_ONLY`로 보임 → 환경마다 키를 나눠야 함
 - 가짜 PG는 거래를 메모리에만 두므로 자동 실행하지 않음(관리자 실행만)
 - 토스가 실제로 입금한 금액(토스 수수료 차감 후) 대사는 아직 없음
+
+## 12. 정산 대사 (V34)
+11장이 "결제 기록이 맞는지"를 확인한다면, 정산 대사는 "그 결제·환불이 **빠짐없이, 한 번씩** 정산됐는지"를 확인함. 날짜 기준은 일 정산과 같은 배달완료 시각
+
+### 집계 코드와 따로 계산하는 이유
+집계가 쓰는 조회(`findSettlementTargets`)를 대사도 쓰면, 그 조회가 결제를 빠뜨릴 때 대사도 똑같이 빠뜨려 "일치"로 나옴 → `SettlementLedgerRepository`가 원장(`payments`·`payment_refunds`)에서 SQL로 다시 계산
+
+실제 사례 (V34 작업 중 발견·수정): V21에서 결제 상태 `PARTIALLY_REFUNDED`를 추가했을 때 집계 조회의 상태 조건이 그대로 남아, **정산 집계 전에 부분 환불된 결제의 판매가 정산에서 빠지고 환불만 차감**됐음. 10,000원 판매·2,000원 당일 환불이면 7,600원을 줘야 하는데 지급 0원 + 이월 1,900원이 됨. 사장님 정산 조회에서도 그 판매가 사라졌음. 조회 조건을 고치고 회귀 테스트를 추가 (`PartialRefundIntegrationTest`)
+
+이미 만들어진 정산은 고치지 않으므로, 수정 전에 영향받은 정산은 해당 날짜를 대사하면 `SALES_MISMATCH`(정산이 있음)·`SETTLEMENT_MISSING`(정산이 없음, 재집계 가능)으로 나옴. 날짜 찾기:
+```sql
+SELECT o.store_id, o.delivered_at::date AS settlement_date, count(*)
+FROM payments p JOIN orders o ON o.id = p.order_id
+WHERE o.status = 'DELIVERY_COMPLETED'
+  AND EXISTS (SELECT 1 FROM payment_refunds r WHERE r.payment_id = p.id
+                AND r.refunded_at < o.delivered_at::date + 1 + interval '2 hours')
+GROUP BY 1, 2 ORDER BY 2;
+```
+(후보만 찾음 — 당일 전액 환불된 결제는 정상 정산됐으므로 대사 결과로 확인)
+
+### 불일치 종류
+| 종류 | 뜻 | 처리 |
+|---|---|---|
+| `SETTLEMENT_MISSING` | 판매가 있는데 정산이 없음 | 재집계(10장) → 다음 대사에서 자동 해결 |
+| `SALES_MISMATCH` | 정산에 적힌 판매(건수·금액·수수료·정산액)가 원장과 다름 | 정산은 불변 → 차액을 따로 처리하고 닫음 |
+| `REFUND_MISMATCH` | 정산에 적힌 환불이 연결된 환불 합계와 다름 | 위와 같음 |
+| `CARRYOVER_MISMATCH` | 이월받은 금액이 앞 정산이 넘긴 금액과 다름 | 위와 같음 |
+| `REFUND_NOT_DEDUCTED` | 다음 날 정산까지 끝났는데 차감되지 않은 환불 | 집계 실패 기록(10장) 확인 |
+
+### 규칙
+- 30분마다 최근 3일 중 끝나지 않은 날짜를 대사. 전날은 02:00부터(일 정산 집계 01:10 뒤). 토스 설정과 무관하게 동작
+- 열린 불일치가 있는 날짜는 대사할 때마다 함께 다시 확인
+- **닫기(`CLOSED`)**: 관리자가 처리 내용을 남기고 닫음(처리자·메모 필수, 결제·정산 금액은 바뀌지 않음). 같은 금액·내용이면 다시 열리지 않고, 달라지면 새 불일치로 기록
+- 관리자 화면 `/admin/reconciliation`: 불일치 · 확인 필요 결제(`NEEDS_REVIEW`) · 실행 기록. 데모 관리자에게는 열지 않음

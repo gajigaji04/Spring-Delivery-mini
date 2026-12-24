@@ -1,5 +1,6 @@
 package com.sparta.springdeliverymini.entity;
 
+import com.sparta.springdeliverymini.exception.InvalidPaymentStatusException;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -67,6 +68,16 @@ public class PaymentAttempt extends BaseEntity {
     private LocalDateTime requestedAt;
 
     private LocalDateTime completedAt;
+
+    // 마지막으로 처리한 관리자 (V34) — 다시 확인 요청 또는 닫기. 메모는 닫을 때만
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "handled_by")
+    private User handledBy;
+
+    private LocalDateTime handledAt;
+
+    @Column(length = 500)
+    private String handleNote;
 
     // 결과가 아직 정해지지 않아 자동 복구 대상인 상태
     public boolean isOpen() {
@@ -144,6 +155,37 @@ public class PaymentAttempt extends BaseEntity {
         this.checkCount++;
         this.status = PaymentAttemptStatus.NEEDS_REVIEW;
         this.lastError = abbreviate(error);
+    }
+
+    // 관리자가 다시 확인 요청 — 복구 작업이 처음부터 다시 셈
+    public void requestRecheck(User admin, LocalDateTime now) {
+        requireNeedsReview();
+        this.status = PaymentAttemptStatus.UNKNOWN;
+        this.checkCount = 0;
+        this.nextCheckAt = now;
+        this.handledBy = admin;
+        this.handledAt = now;
+        this.handleNote = null;
+    }
+
+    // 관리자가 직접 처리하고 닫음 — 마지막 원인(lastError)은 근거로 남겨 둠
+    public void close(User admin, String note, LocalDateTime now) {
+        requireNeedsReview();
+        String trimmed = note == null ? "" : note.strip();
+        if (admin == null || trimmed.isEmpty() || trimmed.length() > MAX_ERROR_LENGTH) {
+            throw new IllegalArgumentException("승인 시도를 닫으려면 처리한 관리자와 처리 내용이 필요합니다.");
+        }
+        this.status = PaymentAttemptStatus.CLOSED;
+        this.completedAt = now;
+        this.handledBy = admin;
+        this.handledAt = now;
+        this.handleNote = trimmed;
+    }
+
+    private void requireNeedsReview() {
+        if (status != PaymentAttemptStatus.NEEDS_REVIEW) {
+            throw new InvalidPaymentStatusException("운영자 확인이 필요한 승인이 아닙니다. 현재 상태: " + status);
+        }
     }
 
     private void complete(PaymentAttemptStatus status, LocalDateTime now) {

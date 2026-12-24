@@ -2,6 +2,7 @@ package com.sparta.springdeliverymini.service;
 
 import com.sparta.springdeliverymini.config.ReconciliationProperties;
 import com.sparta.springdeliverymini.config.TossPaymentsProperties;
+import com.sparta.springdeliverymini.entity.ReconciliationKind;
 import com.sparta.springdeliverymini.entity.ReconciliationMismatchType;
 import com.sparta.springdeliverymini.entity.ReconciliationRun;
 import com.sparta.springdeliverymini.entity.ReconciliationRunStatus;
@@ -76,10 +77,11 @@ class ReconciliationServiceTest {
             return true;
         };
         Clock clock = Clock.fixed(Instant.parse("2026-12-23T17:30:00Z"), ZoneId.of("Asia/Seoul")); // 24일 02:30
-        service = new ReconciliationService(toss, queryRepository, runRepository, mismatchRepository, lock,
+        service = new ReconciliationService(toss, queryRepository,
+                new ReconciliationRecorder(runRepository, mismatchRepository, clock, meterRegistry, transactionManager), lock,
                 new ReconciliationProperties(true, Duration.ofMinutes(30), Duration.ofHours(2), 3, 2, 3,
                         Duration.ofSeconds(60), Duration.ofMinutes(30)),
-                clock, meterRegistry, transactionManager);
+                clock, meterRegistry);
     }
 
     @Test
@@ -90,7 +92,7 @@ class ReconciliationServiceTest {
 
         assertThat(run.getStatus()).isEqualTo(ReconciliationRunStatus.COMPLETED);
         assertThat(run.getMismatchCount()).isZero();
-        assertThat(run.getPgApprovedAmount()).isEqualTo(36000);
+        assertThat(run.getComparedApprovedAmount()).isEqualTo(36000);
         verify(toss, never()).getPayment(anyString());
     }
 
@@ -106,7 +108,7 @@ class ReconciliationServiceTest {
             ReconciliationRun run = service.reconcile(DATE).orElseThrow();
 
             assertThat(run.getMismatchCount()).isZero();
-            assertThat(run.getPgCanceledAmount()).isEqualTo(36000);
+            assertThat(run.getComparedCanceledAmount()).isEqualTo(36000);
         }
     }
 
@@ -166,7 +168,7 @@ class ReconciliationServiceTest {
 
         assertThat(run.getCheckedCount()).isEqualTo(1);
         assertThat(run.getIgnoredCount()).isEqualTo(1);
-        assertThat(run.getPgApprovedAmount()).isEqualTo(36000);
+        assertThat(run.getComparedApprovedAmount()).isEqualTo(36000);
     }
 
     @Test
@@ -184,9 +186,9 @@ class ReconciliationServiceTest {
         transactions(tx("t1", KEY, ORDER_ID, "DONE", 36000, "2026-12-23T12:00:00+09:00"));
         given(toss.getPayment(KEY)).willReturn(payment("DONE", 36000L, 36000L));
         for (LocalDate done : new LocalDate[]{DATE.minusDays(2), DATE.minusDays(1)}) {
-            given(runRepository.existsByTargetDateAndStatusAndInProgressCount(done, ReconciliationRunStatus.COMPLETED, 0))
+            given(runRepository.existsByKindAndTargetDateAndStatusAndInProgressCount(ReconciliationKind.TOSS, done, ReconciliationRunStatus.COMPLETED, 0))
                     .willReturn(true);
-            given(runRepository.existsByTargetDateAndStatus(done, ReconciliationRunStatus.COMPLETED)).willReturn(true);
+            given(runRepository.existsByKindAndTargetDateAndStatus(ReconciliationKind.TOSS, done, ReconciliationRunStatus.COMPLETED)).willReturn(true);
         }
         assertThat(meterRegistry.get("reconciliation.overdue.dates").gauge().value()).isEqualTo(1);
 

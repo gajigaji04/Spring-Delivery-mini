@@ -31,6 +31,8 @@ afterEach(() => {
   // vitest의 globals를 켜지 않아 자동 정리가 돌지 않음 → 직접
   cleanup();
   vi.unstubAllGlobals();
+  // 화면이 닫힌 뒤 늦게 나가는 요청이 진짜 fetch로 가면 연결 실패 → 서버 깨우기 요청이 다음 테스트에 섞여 가끔 실패함
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
   vi.useRealTimers();
   tokenStore.clear();
   localStorage.clear();

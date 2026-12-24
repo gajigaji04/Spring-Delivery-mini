@@ -50,7 +50,11 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
     - #98 다음: 로컬 브라우저 확인(`docs/local-verification.md` 11-3, 로컬 앱 8091·프론트 5173, 로컬 DB V25 적용됨) → 커밋·머지 → 재배포(Neon V25) → 데모 데이터 초기화 → 11-4 배포 확인
     - G 일반 회원: 소셜 가입 회원 전환 신청 저장(Neon `owner_applications` 조회), 가입 이메일 인증 메일 → 인증 → 비밀번호 찾기(네트워크 오류 없이 안내) → 메일(스팸함 포함) → 재설정 → 새 비밀번호 로그인
 
-- 2026-12-24 **토스 일 대사** (브랜치 `feat/payment-recovery`, V33, 미커밋)
+- 2026-12-24 **정산 대사·관리자 대사 화면** (브랜치 `feat/payment-recovery`, V34, 미커밋)
+  - 버그 수정: 정산 집계 전에 부분 환불된 결제의 판매가 정산에서 빠지던 문제(V21부터, `PaymentRepository` 상태 조건). 이미 만들어진 정산은 고치지 않음 → 영향받은 날짜 찾는 SQL은 `docs/settlement-policy.md` 12장
+  - `SettlementReconciliationService`(원장으로 다시 계산해 비교), 불일치 닫기, 확인 필요 결제 다시 확인·닫기, 화면 `/admin/reconciliation`
+  - 다음: 결제 메트릭·Alertmanager·장애 실험·README
+- 2026-12-24 **토스 일 대사** (브랜치 `feat/payment-recovery`, V33, 커밋 `0ef2232`)
   - `ReconciliationService`(목록으로 찾고 결제 조회로 확정, 고치지 않음), 관리자 API 3개, 알림 규칙 2개. 상세 `docs/settlement-policy.md` 11장
   - 토스 문서에 거래 조회의 취소 금액 부호·상태·정렬·테스트 키 지원 여부가 없음 → 의존하지 않게 구현, 실제 테스트 키 확인은 아직(`docs/local-verification.md` 13장)
   - 다음: 정산 합계 대사·관리자 화면(불일치, `NEEDS_REVIEW`)

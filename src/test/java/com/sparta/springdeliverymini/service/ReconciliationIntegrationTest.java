@@ -3,10 +3,12 @@ package com.sparta.springdeliverymini.service;
 import com.sparta.springdeliverymini.TestAddresses;
 import com.sparta.springdeliverymini.TestcontainersConfiguration;
 import com.sparta.springdeliverymini.dto.PageQuery;
+import com.sparta.springdeliverymini.dto.PaymentAttemptResponse;
 import com.sparta.springdeliverymini.dto.ReconciliationMismatchResponse;
 import com.sparta.springdeliverymini.dto.TossConfirmRequest;
 import com.sparta.springdeliverymini.entity.*;
 import com.sparta.springdeliverymini.exception.ApiException;
+import com.sparta.springdeliverymini.exception.InvalidPaymentStatusException;
 import com.sparta.springdeliverymini.pg.FakeTossPaymentsClient;
 import com.sparta.springdeliverymini.repository.*;
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +42,8 @@ class ReconciliationIntegrationTest {
     @Autowired private ReconciliationService reconciliationService;
     @Autowired private AdminReconciliationService adminReconciliationService;
     @Autowired private PaymentAttemptService paymentAttemptService;
+    @Autowired private AdminPaymentAttemptService adminPaymentAttemptService;
+    @Autowired private PaymentRecoveryProcessor paymentRecoveryProcessor;
     @Autowired private TossPaymentService tossPaymentService;
     @Autowired private OrderService orderService;
     @Autowired private JdbcTemplate jdbc;
@@ -98,8 +102,8 @@ class ReconciliationIntegrationTest {
         assertThat(mismatches(canceled.paymentKey())).isEmpty();
         assertThat(run.getInternalApprovedAmount()).isEqualTo(TOTAL * 2);
         assertThat(run.getInternalCanceledAmount()).isEqualTo(TOTAL);
-        assertThat(run.getPgApprovedAmount() - before.getPgApprovedAmount()).isEqualTo(TOTAL * 2);
-        assertThat(run.getPgCanceledAmount() - before.getPgCanceledAmount()).isEqualTo(TOTAL);
+        assertThat(run.getComparedApprovedAmount() - before.getComparedApprovedAmount()).isEqualTo(TOTAL * 2);
+        assertThat(run.getComparedCanceledAmount() - before.getComparedCanceledAmount()).isEqualTo(TOTAL);
     }
 
     @Test
@@ -115,7 +119,7 @@ class ReconciliationIntegrationTest {
             assertThat(m.getStatus()).isEqualTo(ReconciliationMismatchStatus.OPEN);
             assertThat(m.getOrderId()).isEqualTo(lost.orderId());
             assertThat(m.getInternalAmount()).isNull();
-            assertThat(m.getPgAmount()).isEqualTo(TOTAL);
+            assertThat(m.getComparedAmount()).isEqualTo(TOTAL);
         });
         assertThat(paymentRepository.count()).isZero(); // 찾기만 하고 고치지 않음
 
@@ -150,13 +154,13 @@ class ReconciliationIntegrationTest {
         assertThat(mismatches(key)).singleElement().satisfies(m -> {
             assertThat(m.getType()).isEqualTo(ReconciliationMismatchType.BALANCE_MISMATCH);
             assertThat(m.getInternalAmount()).isEqualTo(TOTAL);
-            assertThat(m.getPgAmount()).isEqualTo(30000);
+            assertThat(m.getComparedAmount()).isEqualTo(30000);
         });
 
         // 다른 날짜를 대사해도 열린 불일치는 함께 다시 확인 → 달라진 금액이 반영됨
         fakeToss.cancel(key, "토스 관리자 화면에서 취소", 5000L, "manual-2");
         reconciliationService.reconcile(LocalDate.now(clock).minusDays(5)).orElseThrow();
-        assertThat(mismatches(key)).singleElement().satisfies(m -> assertThat(m.getPgAmount()).isEqualTo(25000));
+        assertThat(mismatches(key)).singleElement().satisfies(m -> assertThat(m.getComparedAmount()).isEqualTo(25000));
     }
 
     @Test
@@ -172,20 +176,58 @@ class ReconciliationIntegrationTest {
     }
 
     @Test
+    void 확인이_필요한_승인은_다시_확인하면_복구되고_닫아도_돈이_남아_있으면_대사가_찾는다() {
+        TossConfirmRequest first = needsReview();
+        TossConfirmRequest second = needsReview();
+        List<PaymentAttemptResponse> waiting = adminPaymentAttemptService
+                .getAttempts(PaymentAttemptStatus.NEEDS_REVIEW, PageQuery.of(0, 20), "admin1").getContent();
+        assertThat(waiting).extracting(PaymentAttemptResponse::paymentKey)
+                .containsExactly(second.paymentKey(), first.paymentKey());
+
+        // 다시 확인 → 복구 작업이 결제로 기록
+        Long firstId = waiting.get(1).id();
+        assertThat(adminPaymentAttemptService.recheck(firstId, "admin1").handledBy()).isEqualTo("admin1");
+        assertThatThrownBy(() -> adminPaymentAttemptService.recheck(firstId, "admin1"))
+                .isInstanceOf(InvalidPaymentStatusException.class);
+        paymentRecoveryProcessor.processDue();
+        assertThat(paymentAttemptRepository.findByPaymentKey(first.paymentKey()).orElseThrow().getStatus())
+                .isEqualTo(PaymentAttemptStatus.RECORDED);
+
+        // 닫기 → 토스에 돈이 남아 있으면 PG_ONLY로 드러남
+        assertThat(adminPaymentAttemptService.close(waiting.getFirst().id(), "토스에서 취소함", "admin1").status())
+                .isEqualTo(PaymentAttemptStatus.CLOSED);
+        reconcile();
+        assertThat(mismatches(second.paymentKey())).singleElement()
+                .satisfies(m -> assertThat(m.getType()).isEqualTo(ReconciliationMismatchType.PG_ONLY));
+        assertThatThrownBy(() -> adminPaymentAttemptService.close(firstId, "x", CUSTOMER))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    // 토스에서는 승인됐지만 자동으로 판단하지 못한 시도
+    private TossConfirmRequest needsReview() {
+        TossConfirmRequest request = authorize();
+        paymentAttemptService.begin(request);
+        fakeToss.confirm(request.paymentKey(), request.tossOrderId(), TOTAL, null);
+        jdbc.update("UPDATE payment_attempts SET status = 'NEEDS_REVIEW', last_error = '시간 초과' WHERE payment_key = ?",
+                request.paymentKey());
+        return request;
+    }
+
+    @Test
     void 관리자는_어제까지만_실행하고_불일치를_조회하며_다른_역할은_403이다() {
         TossConfirmRequest lost = authorize();
         fakeToss.confirm(lost.paymentKey(), lost.tossOrderId(), TOTAL, null);
         reconcile();
 
         LocalDate today = LocalDate.now(clock);
-        assertThatThrownBy(() -> adminReconciliationService.run(today, "admin1"))
+        assertThatThrownBy(() -> adminReconciliationService.run(ReconciliationKind.TOSS, today, "admin1"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
-        assertThat(adminReconciliationService.run(today.minusDays(1), "admin1").status())
+        assertThat(adminReconciliationService.run(ReconciliationKind.TOSS, today.minusDays(1), "admin1").status())
                 .isEqualTo(ReconciliationRunStatus.COMPLETED);
         assertThat(adminReconciliationService.getRuns(PageQuery.of(0, 1), "admin1").getContent().getFirst().targetDate())
                 .isEqualTo(today.minusDays(1)); // 최신 실행이 위
         assertThat(adminReconciliationService.getMismatches(ReconciliationMismatchStatus.OPEN, PageQuery.of(0, 100), "admin1")
-                .getContent()).extracting(ReconciliationMismatchResponse::paymentKey).contains(lost.paymentKey());
+                .getContent()).extracting(ReconciliationMismatchResponse::referenceKey).contains(lost.paymentKey());
         assertThatThrownBy(() -> adminReconciliationService.getRuns(PageQuery.of(0, 20), CUSTOMER))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
     }
@@ -211,6 +253,6 @@ class ReconciliationIntegrationTest {
     }
 
     private List<ReconciliationMismatch> mismatches(String paymentKey) {
-        return mismatchRepository.findAll().stream().filter(m -> m.getPaymentKey().equals(paymentKey)).toList();
+        return mismatchRepository.findAll().stream().filter(m -> m.getReferenceKey().equals(paymentKey)).toList();
     }
 }

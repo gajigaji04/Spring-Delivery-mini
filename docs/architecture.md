@@ -195,6 +195,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── PaymentAttemptRepository.java    # PG 승인 시도 — 동시 요청에도 1행(ON CONFLICT), 확인할 행 FOR UPDATE SKIP LOCKED (V32)
 │   ├── ReconciliationQueryRepository.java # 대사용 내부 기록 — 결제·취소 요청·승인 시도를 결제 키로 모아 조회 (V33)
 │   ├── ReconciliationRunRepository.java / ReconciliationMismatchRepository.java # 대사 실행·불일치 (V33)
+│   ├── SettlementLedgerRepository.java   # 정산 대사용 원장 재계산 — 집계 조회를 일부러 공유하지 않음 (V34)
 │   ├── PaymentRefundRepository.java     # 환불 1건 — 미차감 환불·기간별 환불 (정산 차감 단위, V21)
 │   ├── SettlementRepository.java
 │   ├── SettlementStatusHistoryRepository.java       # 정산 상태 변경 이력 (처리자 함께 조회)
@@ -228,7 +229,7 @@ src/main/java/com/sparta/springdeliverymini
 │   ├── PaymentRefund.java               # 환불 1건 (V21) — 정산 차감 단위, 생성 후 불변
 │   ├── PgProvider.java / PgCancelRequest.java / PgCancelStatus.java # PG 공급자(TOSS), PG 취소 요청 PENDING → DONE / FAILED (V20)
 │   ├── PaymentAttempt.java / PaymentAttemptStatus.java # PG 승인 시도 — 결제 기록과 보상 취소 중 하나만 일어나게 하는 기준 행 (V32)
-│   ├── ReconciliationRun.java / ReconciliationMismatch.java # 토스 일 대사 실행 결과·불일치 OPEN → RESOLVED (V33)
+│   ├── ReconciliationRun.java / ReconciliationMismatch.java # 대사 실행 결과·불일치 OPEN → RESOLVED / CLOSED (V33, V34)
 │   └── RefreshToken.java / RefreshTokenRevokeReason.java # Refresh Token(해시만), 폐기 사유 ROTATED·LOGOUT·REUSE_DETECTED (V15)
 ├── dto                                  # 요청(Request) / 응답(Response) 객체, PageQuery(목록 page·size 검증, id 오름차순 고정), KeysetQuery(주문 목록 afterId·size, #54 — 주문 목록은 최신순 `OrderRepository.NEWEST_FIRST`, #98)
 └── exception
@@ -756,7 +757,9 @@ payment-recovery 주기 작업 → PaymentRecoveryProcessor.processDue   (V32, �
   - **금액·주문번호가 다르면 고치지 않음**: 어느 쪽이 맞는지 서버가 단정할 수 없어 `NEEDS_REVIEW`로 운영자에게
   - 메트릭: `payment_recovery_total{result=recorded|compensated|rejected|retry|review}`, `payment_attempts_oldest_open_age_seconds`, `payment_attempts_needs_review` — 알림 `PaymentAttemptStuck`·`PaymentAttemptNeedsReview`
 - **토스 일 대사 (V33)**: `toss-reconciliation` 주기 작업 → `ReconciliationService`가 토스 거래 목록과 내부 기록을 1건씩 비교하고, 다르면 결제 조회로 확정해 `reconciliation_mismatches`에 남김(고치지 않음). 규칙은 [정산 기준 11장](settlement-policy.md). 메트릭 `reconciliation_mismatches_open{type}`·`reconciliation_overdue_dates`
-- **한계·후속**: 정산 합계 대사, `NEEDS_REVIEW`·불일치 관리자 화면(지금은 SQL), 고객 화면의 환불 진행 상태 표시
+- **정산 대사 (V34)**: `settlement-reconciliation` 주기 작업 → `SettlementReconciliationService`가 결제·환불 원장으로 다시 계산한 금액과 정산 기록을 매장별로 비교. 결과 저장은 두 대사가 `ReconciliationRecorder`를 공유. 규칙은 [정산 기준 12장](settlement-policy.md)
+- **운영자 처리 (V34)**: `NEEDS_REVIEW` 승인은 관리자가 다시 확인(복구 작업에 되돌림)하거나 처리 내용을 적고 닫음. 관리자 요청이 직접 결제를 기록·취소하지 않음 → 돈을 움직이는 경로는 복구 작업 하나
+- **한계·후속**: 고객 화면의 환불 진행 상태 표시
 
 ## 요청 처리 흐름
 

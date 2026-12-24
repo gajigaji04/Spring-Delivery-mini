@@ -151,6 +151,12 @@ npm run build             # tsc 타입 검사 + 프로덕션 빌드
 - 사용 중 서버가 잠들어 요청이 연결 실패·502·504를 받으면 깨우기 시작. **GET만** 깨어난 뒤 한 번 다시 보내고, 결제 등 그 밖의 요청은 서버 도착 여부를 알 수 없어 자동으로 다시 보내지 않음(오류 표시)
 - 서버의 503(Redis 장애 등)은 깨우기 신호로 보지 않음 (확인 요청에서만 준비 안 됨으로 봄)
 
+## 관리자 대사 화면 (V34)
+- `/admin/reconciliation` 한 화면에 탭 3개: 불일치 · 확인 필요 결제(`?tab=attempts`) · 실행 기록(`?tab=runs`). 종류별 이름·안내 문장은 `admin/reconciliation.ts`
+- 닫기는 처리 내용 필수, 결제·정산 금액을 바꾸지 않는다고 폼에 안내. 다시 확인은 결과에 따라 고객에게 취소될 수 있다고 목록 위에 안내
+- 체험 관리자는 메뉴를 숨기고, 주소로 들어오면 API를 부르지 않고 안내만 표시(서버도 403)
+- 화면 테스트 도구: 테스트가 끝난 뒤 늦게 나가는 요청이 진짜 `fetch`로 가지 않도록 막음(가끔 실패하던 `OrderDetailPage` 테스트의 원인)
+
 ## 조회·통계·공통코드 화면 (운영 관리 모듈)
 - `/admin/lookup`·`/admin/statistics`·`/admin/codes`는 기존 서버가 아니라 별도 앱 `backoffice`(8092)를 부름. `VITE_BACKOFFICE_ENABLED=true`로 빌드했을 때만 메뉴·화면이 생김
 - `/api/backoffice/*`는 항상 같은 출처로 호출(`request`의 `baseUrl: ''`) → 개발 서버(`vite.config.ts` proxy)나 배포 프록시가 전달. 배포에 추가할 때는 `vercel.json`에서 `/api/:path*`보다 **위에** rewrite를 둬야 함

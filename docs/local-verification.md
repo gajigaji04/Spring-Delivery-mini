@@ -840,6 +840,11 @@ cd frontend && npm run dev                   # http://localhost:5173
 - 자동 테스트: `./gradlew test --tests '*Reconciliation*'`
 - 실제 토스 테스트 키 확인 (아직 — 사용자 확인 항목, 문서에 없는 부분이라 꼭 필요)
   1. `TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`를 넣고 결제 1건, 결제 후 취소 1건
-  2. 다음 날 관리자로 `POST /api/admin/reconciliations?date=<어제>` → `status: COMPLETED`, `mismatchCount: 0`, `pgApprovedAmount`·`pgCanceledAmount`가 실제와 같은지
-  3. `FAILED`면 `error`로 테스트 모드 지원 여부 확인. `pgCanceledAmount`가 0이면 취소 거래의 상태 표기가 예상과 다른 것(판정은 결제 조회로 하므로 불일치는 생기지 않음)
+  2. 다음 날 관리자로 `POST /api/admin/reconciliations?date=<어제>` → `status: COMPLETED`, `mismatchCount: 0`, `comparedApprovedAmount`·`comparedCanceledAmount`가 실제와 같은지
+  3. `FAILED`면 `error`로 테스트 모드 지원 여부 확인. `comparedCanceledAmount`가 0이면 취소 거래의 상태 표기가 예상과 다른 것(판정은 결제 조회로 하므로 불일치는 생기지 않음)
 - 가짜 PG(`TOSS_MODE=fake`)는 관리자 실행만 되고, 서버를 재시작하면 이전 결제가 `INTERNAL_ONLY`로 보임
+
+## 14. 정산 대사·관리자 대사 화면 (V34)
+- 자동 테스트: `./gradlew test --tests '*SettlementReconciliation*'`, 화면은 `frontend`에서 `npm test`
+- 화면: 관리자 로그인 → 대사 → 실행 기록에서 어제 날짜로 정산 대사 실행 → 불일치가 있으면 불일치 탭에 표시
+- 정산 누락 만들기: 배달완료 주문이 있는 날짜에 정산이 없으면 `정산 누락` → 재집계(`POST /api/admin/settlements/reaggregate`) 후 다시 대사하면 자동 해결

@@ -2,11 +2,10 @@ package com.sparta.springdeliverymini.service;
 
 import com.sparta.springdeliverymini.config.ReconciliationProperties;
 import com.sparta.springdeliverymini.config.TossPaymentsProperties;
-import com.sparta.springdeliverymini.entity.ReconciliationMismatch;
-import com.sparta.springdeliverymini.entity.ReconciliationMismatchStatus;
+import com.sparta.springdeliverymini.entity.ReconciliationKind;
+import com.sparta.springdeliverymini.entity.ReconciliationMismatch.Finding;
 import com.sparta.springdeliverymini.entity.ReconciliationMismatchType;
 import com.sparta.springdeliverymini.entity.ReconciliationRun;
-import com.sparta.springdeliverymini.entity.ReconciliationRunStatus;
 import com.sparta.springdeliverymini.lock.DistributedLock;
 import com.sparta.springdeliverymini.lock.LockUnavailableException;
 import com.sparta.springdeliverymini.pg.FakeTossPaymentsClient;
@@ -15,16 +14,12 @@ import com.sparta.springdeliverymini.pg.TossPayment;
 import com.sparta.springdeliverymini.pg.TossPaymentsClient;
 import com.sparta.springdeliverymini.pg.TossTransaction;
 import com.sparta.springdeliverymini.pg.TossUnknownResultException;
-import com.sparta.springdeliverymini.repository.ReconciliationMismatchRepository;
 import com.sparta.springdeliverymini.repository.ReconciliationQueryRepository;
 import com.sparta.springdeliverymini.repository.ReconciliationQueryRepository.InternalState;
-import com.sparta.springdeliverymini.repository.ReconciliationRunRepository;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -32,7 +27,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -60,40 +54,31 @@ public class ReconciliationService {
 
     static final String LOCK_NAME = "toss-reconciliation";
 
+    private static final ReconciliationKind KIND = ReconciliationKind.TOSS;
+
     // 토스 문서의 시작·끝 시각 포함 여부가 불분명 → 앞뒤로 넉넉히 조회하고 거래 시각으로 직접 거름
     private static final Duration QUERY_MARGIN = Duration.ofMinutes(5);
 
     private final TossPaymentsClient tossPaymentsClient;
     private final ReconciliationQueryRepository queryRepository;
-    private final ReconciliationRunRepository runRepository;
-    private final ReconciliationMismatchRepository mismatchRepository;
+    private final ReconciliationRecorder recorder;
     private final DistributedLock distributedLock;
     private final ReconciliationProperties properties;
     private final Clock clock;
-    private final TransactionTemplate transaction;
 
     public ReconciliationService(TossPaymentsClient tossPaymentsClient, ReconciliationQueryRepository queryRepository,
-                                 ReconciliationRunRepository runRepository,
-                                 ReconciliationMismatchRepository mismatchRepository, DistributedLock distributedLock,
-                                 ReconciliationProperties properties, Clock clock, MeterRegistry meterRegistry,
-                                 PlatformTransactionManager transactionManager) {
+                                 ReconciliationRecorder recorder, DistributedLock distributedLock,
+                                 ReconciliationProperties properties, Clock clock, MeterRegistry meterRegistry) {
         this.tossPaymentsClient = tossPaymentsClient;
         this.queryRepository = queryRepository;
-        this.runRepository = runRepository;
-        this.mismatchRepository = mismatchRepository;
+        this.recorder = recorder;
         this.distributedLock = distributedLock;
         this.properties = properties;
         this.clock = clock;
-        this.transaction = new TransactionTemplate(transactionManager);
-        for (ReconciliationMismatchType type : ReconciliationMismatchType.values()) {
-            Gauge.builder("reconciliation.mismatches.open", mismatchRepository,
-                            r -> r.countByStatusAndType(ReconciliationMismatchStatus.OPEN, type))
-                    .tag("type", type.name().toLowerCase())
-                    .description("해결되지 않은 토스 대사 불일치 수")
-                    .register(meterRegistry);
-        }
         // 불일치 0건은 "문제 없음"과 "대사가 돌지 않음"을 구분하지 못하므로 따로 노출
-        Gauge.builder("reconciliation.overdue.dates", this, ReconciliationService::countOverdueDates)
+        Gauge.builder("reconciliation.overdue.dates", this, s -> !s.scheduled() ? 0
+                        : recorder.countOverdueDates(KIND, s.lastClosedDate(), s.properties.catchUpDays()))
+                .tag("kind", "toss")
                 .description("대사할 때가 됐는데 성공한 대사가 없는 날짜 수")
                 .register(meterRegistry);
         // 처음 초과하기 전에도 0으로 노출 (scheduler.SettlementScheduler와 같은 이유)
@@ -106,12 +91,7 @@ public class ReconciliationService {
         if (!scheduled()) {
             return;
         }
-        LocalDate lastClosed = properties.lastClosedDate(LocalDateTime.now(clock));
-        for (int daysAgo = properties.catchUpDays() - 1; daysAgo >= 0; daysAgo--) {
-            LocalDate date = lastClosed.minusDays(daysAgo);
-            if (runRepository.existsByTargetDateAndStatusAndInProgressCount(date, ReconciliationRunStatus.COMPLETED, 0)) {
-                continue;
-            }
+        for (LocalDate date : recorder.pendingDates(KIND, lastClosedDate(), properties.catchUpDays())) {
             try {
                 reconcile(date);
             } catch (LockUnavailableException e) {
@@ -129,18 +109,8 @@ public class ReconciliationService {
         return Optional.ofNullable(result[0]);
     }
 
-    private double countOverdueDates() {
-        if (!scheduled()) {
-            return 0;
-        }
-        LocalDate lastClosed = properties.lastClosedDate(LocalDateTime.now(clock));
-        int overdue = 0;
-        for (int daysAgo = 0; daysAgo < properties.catchUpDays(); daysAgo++) {
-            if (!runRepository.existsByTargetDateAndStatus(lastClosed.minusDays(daysAgo), ReconciliationRunStatus.COMPLETED)) {
-                overdue++;
-            }
-        }
-        return overdue;
+    private LocalDate lastClosedDate() {
+        return properties.lastClosedDate(LocalDateTime.now(clock));
     }
 
     private boolean scheduled() {
@@ -150,23 +120,13 @@ public class ReconciliationService {
 
     private ReconciliationRun run(LocalDate date) {
         LocalDateTime startedAt = LocalDateTime.now(clock);
-        ReconciliationRun run;
+        ReconciliationRecorder.Result result;
         try {
-            run = compare(date, startedAt);
+            result = compare(date);
         } catch (RuntimeException e) {
-            log.error("토스 대사 실패 — 판정하지 않음 date={}", date, e);
-            return transaction.execute(status -> runRepository.save(
-                    ReconciliationRun.failed(date, e.getClass().getSimpleName() + ": " + e.getMessage(), startedAt,
-                            LocalDateTime.now(clock))));
+            return recorder.fail(KIND, date, startedAt, e);
         }
-        if (run.getMismatchCount() > 0) {
-            log.error("토스 대사 불일치 발견 date={}, checked={}, mismatched={}", date, run.getCheckedCount(),
-                    run.getMismatchCount());
-        } else {
-            log.info("토스 대사 완료 date={}, checked={}, inProgress={}", date, run.getCheckedCount(),
-                    run.getInProgressCount());
-        }
-        return run;
+        return recorder.complete(KIND, date, startedAt, result);
     }
 
     // 토스 거래 목록에서 본 결제 1건의 그날 움직임
@@ -185,7 +145,7 @@ public class ReconciliationService {
         static final Verdict IN_PROGRESS = new Verdict(null, true, null, null, null);
     }
 
-    private ReconciliationRun compare(LocalDate date, LocalDateTime startedAt) {
+    private ReconciliationRecorder.Result compare(LocalDate date) {
         LocalDateTime from = date.atStartOfDay();
         LocalDateTime to = date.plusDays(1).atStartOfDay();
 
@@ -204,9 +164,7 @@ public class ReconciliationService {
             pgOrderIds.put(transaction.paymentKey(), transaction.orderId());
         }
 
-        Set<String> openKeys = new HashSet<>();
-        mismatchRepository.findAllByStatusOrderByIdAsc(ReconciliationMismatchStatus.OPEN)
-                .forEach(m -> openKeys.add(m.getPaymentKey()));
+        Set<String> openKeys = recorder.openKeys(KIND);
         Set<String> internalKeys = new LinkedHashSet<>(queryRepository.findKeysMovedBetween(from, to));
         internalKeys.addAll(openKeys);
         internalKeys.removeIf(key -> !issuedByCurrentMode(key));
@@ -230,8 +188,15 @@ public class ReconciliationService {
         ReconciliationRun.Totals totals = new ReconciliationRun.Totals(internalApproved, internalCanceled,
                 pg.values().stream().mapToLong(Movement::approved).sum(),
                 pg.values().stream().mapToLong(Movement::canceled).sum());
-        int ignoredCount = ignored;
-        return transaction.execute(status -> save(date, verdicts, ignoredCount, totals, startedAt));
+        int inProgress = (int) verdicts.values().stream().filter(Verdict::inProgress).count();
+        Map<String, List<Finding>> judged = new LinkedHashMap<>();
+        verdicts.forEach((key, verdict) -> {
+            if (!verdict.inProgress()) {
+                judged.put(key, verdict.type() == null ? List.of() : List.of(new Finding(verdict.type(), key,
+                        verdict.orderId(), null, null, verdict.internalAmount(), verdict.pgAmount(), null)));
+            }
+        });
+        return new ReconciliationRecorder.Result(verdicts.size(), inProgress, ignored, totals, judged);
     }
 
     // 하루치 거래 전부 — 정렬 순서와 "마지막 페이지" 표시가 문서에 없으므로 순서를 가정하지 않고,
@@ -313,38 +278,6 @@ public class ReconciliationService {
             return new Verdict(ReconciliationMismatchType.BALANCE_MISMATCH, false, orderId, state.remaining(), balance);
         }
         return Verdict.MATCHED;
-    }
-
-    private ReconciliationRun save(LocalDate date, Map<String, Verdict> verdicts, int ignored,
-                                   ReconciliationRun.Totals totals, LocalDateTime startedAt) {
-        LocalDateTime now = LocalDateTime.now(clock);
-        int inProgress = (int) verdicts.values().stream().filter(Verdict::inProgress).count();
-        int mismatched = (int) verdicts.values().stream().filter(v -> v.type() != null).count();
-        ReconciliationRun run = runRepository.save(ReconciliationRun.completed(date, verdicts.size(), inProgress,
-                mismatched, ignored, totals, startedAt, now));
-
-        Map<String, List<ReconciliationMismatch>> open = new HashMap<>();
-        mismatchRepository.findAllByStatusOrderByIdAsc(ReconciliationMismatchStatus.OPEN)
-                .forEach(m -> open.computeIfAbsent(m.getPaymentKey(), k -> new ArrayList<>()).add(m));
-        verdicts.forEach((key, verdict) -> {
-            if (verdict.inProgress()) {
-                return;
-            }
-            boolean known = false;
-            for (ReconciliationMismatch mismatch : open.getOrDefault(key, List.of())) {
-                if (mismatch.getType() == verdict.type()) {
-                    mismatch.seenAgain(run, verdict.internalAmount(), verdict.pgAmount());
-                    known = true;
-                } else {
-                    mismatch.resolve(run, now); // 일치하게 됐거나 다른 종류의 불일치로 바뀜
-                }
-            }
-            if (verdict.type() != null && !known) {
-                mismatchRepository.save(new ReconciliationMismatch(run, verdict.type(), key, verdict.orderId(),
-                        verdict.internalAmount(), verdict.pgAmount()));
-            }
-        });
-        return run;
     }
 
     // 가짜 PG와 실제 토스를 오가며 쓴 DB에서, 지금 모드가 모르는 결제를 "토스에 없음"으로 판정하지 않도록

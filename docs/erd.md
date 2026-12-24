@@ -151,6 +151,7 @@ erDiagram
     reconciliation_runs {
         bigint id PK
         date target_date
+        varchar kind "TOSS/SETTLEMENT"
         varchar status "COMPLETED/FAILED"
         int checked_count
         int in_progress_count
@@ -161,10 +162,11 @@ erDiagram
         bigint first_run_id FK
         bigint last_run_id FK
         varchar type
-        varchar status "OPEN/RESOLVED"
-        varchar payment_key "OPEN끼리 type과 UK"
+        varchar status "OPEN/RESOLVED/CLOSED"
+        varchar reference_key "OPEN끼리 type과 UK"
+        bigint handled_by FK
         bigint internal_amount
-        bigint pg_amount
+        bigint compared_amount
     }
     payment_attempts {
         bigint id PK
@@ -328,7 +330,8 @@ erDiagram
 | payments ─ payment_idempotency_keys | 1 : 0..1 | `payment_idempotency_keys.payment_id` → `payments.id` (unique) | 키가 있는 결제만 기록 1건 (V14) |
 | payments ─ pg_cancel_requests | 1 : 0..1 | `pg_cancel_requests.payment_id` → `payments.id` (NULL 허용) | 토스 결제의 취소·환불 때 1건 (V20). 보상 취소는 결제 행 없이 `payment_key`만 |
 | orders ─ payment_attempts | 1 : N | `payment_attempts.order_id` → `orders.id` | 토스 승인 시도, 결제 키마다 1건 (V32). 결제 행과는 `payment_key` = `payments.pg_payment_key`로 대응(FK 없음 — 결제가 기록되지 않은 시도가 목적이므로) |
-| reconciliation_runs ─ reconciliation_mismatches | 1 : N | `first_run_id`·`last_run_id` → `reconciliation_runs.id` | 발견한 대사와 마지막 확인 대사 (V33). 결제·주문과는 FK 없이 `payment_key`로 대응 |
+| reconciliation_runs ─ reconciliation_mismatches | 1 : N | `first_run_id`·`last_run_id` → `reconciliation_runs.id` | 발견한 대사와 마지막 확인 대사 (V33). 결제·정산과는 FK 없이 `reference_key`(결제 키 또는 매장 id:날짜)로 대응 |
+| users ─ reconciliation_mismatches · payment_attempts | 1 : N | `handled_by` → `users.id` | 닫거나 다시 확인한 관리자 (V34) |
 | users ─ refresh_tokens | 1 : N | `refresh_tokens.user_id` → `users.id` | 로그인(계열)마다, 재발급마다 1건 (V15). 같은 `family_id` 행끼리가 한 로그인 |
 | users ─ social_accounts | 1 : N | `social_accounts.user_id` → `users.id` | 공급자별 최대 1개 (V22). 같은 소셜 계정은 한 회원에만 (`(provider, provider_user_id)` UNIQUE) |
 | users ─ owner_applications | 1 : N (신청자), 1 : N (처리자) | `owner_applications.user_id`, `decided_by` → `users.id` | 회원당 여러 번 신청 가능(거절 후 재신청), 대기 중은 1건 (V17 부분 유니크) |

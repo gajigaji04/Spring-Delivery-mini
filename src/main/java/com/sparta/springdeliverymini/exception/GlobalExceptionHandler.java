@@ -87,6 +87,13 @@ public class GlobalExceptionHandler {
         return clientError(HttpStatus.CONFLICT, e.getMessage(), request);
     }
 
+    // 이미 처리된 대사 불일치를 다시 닫으려 할 때 (V34)
+    @ExceptionHandler(InvalidMismatchStatusException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidMismatchStatus(InvalidMismatchStatusException e,
+                                                                           HttpServletRequest request) {
+        return clientError(HttpStatus.CONFLICT, e.getMessage(), request);
+    }
+
     // 사장님 전환 신청의 상태 전이 규칙 위반 (예: 이미 처리된 신청 재승인, 고객이 아닌 회원 전환) → 409
     @ExceptionHandler(InvalidOwnerApplicationStatusException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidOwnerApplicationStatus(

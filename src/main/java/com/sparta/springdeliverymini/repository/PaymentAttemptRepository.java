@@ -3,6 +3,9 @@ package com.sparta.springdeliverymini.repository;
 import com.sparta.springdeliverymini.entity.PaymentAttempt;
 import com.sparta.springdeliverymini.entity.PaymentAttemptStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -44,6 +47,14 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     List<PaymentAttempt> findDueForUpdate(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
     Optional<PaymentAttempt> findByPaymentKey(String paymentKey);
+
+    // 관리자 목록 (V34) — 처리자 아이디를 함께 조회 (N+1 방지)
+    @EntityGraph(attributePaths = "handledBy")
+    Slice<PaymentAttempt> findAllByStatus(PaymentAttemptStatus status, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM PaymentAttempt a WHERE a.id = :id")
+    Optional<PaymentAttempt> findByIdForUpdate(@Param("id") Long id);
 
     long countByStatus(PaymentAttemptStatus status);
 

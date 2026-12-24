@@ -10,6 +10,7 @@ import { isBarePath } from '../routes/layoutPaths';
 import { preloadWhenIdle, type PageName } from '../routes/pages';
 import { DelayedSpinner } from './DelayedSpinner';
 import {
+  IconBalance,
   IconBag,
   IconBell,
   IconCart,
@@ -57,6 +58,7 @@ const NAV: Record<Role | 'ANONYMOUS', NavItem[]> = {
   ],
   ADMIN: [
     { to: '/admin/settlements', label: '정산 관리', page: 'adminSettlements', icon: <IconReceipt size={24} /> },
+    { to: '/admin/reconciliation', label: '대사', page: 'adminReconciliation', icon: <IconBalance size={24} /> },
     { to: '/admin/owner-applications', label: '사장님 승인', page: 'adminOwnerApplications', icon: <IconUserCheck size={24} /> },
     { to: '/admin/outbox', label: '이벤트', page: 'adminOutbox', icon: <IconPulse size={24} /> },
     // 운영 관리 모듈(backoffice)이 없는 배포에서는 API가 없으므로 숨김
@@ -69,6 +71,8 @@ const NAV: Record<Role | 'ANONYMOUS', NavItem[]> = {
       : []),
   ],
 };
+
+const DEMO_ADMIN_HIDDEN = ['/admin/outbox', '/admin/reconciliation'];
 
 export const ROLE_HOME: Record<Role, string> = {
   CUSTOMER: '/stores',
@@ -123,8 +127,8 @@ export function Layout() {
   }
 
   const role: Role | 'ANONYMOUS' = status === 'authenticated' && me ? me.role : 'ANONYMOUS';
-  // 데모 관리자는 시스템 전체 이벤트(Outbox)를 볼 수 없음 (서버 403 DEMO_ADMIN_SCOPE) → 탭도 숨김
-  const nav = me?.demoAccount && role === 'ADMIN' ? NAV.ADMIN.filter((n) => n.to !== '/admin/outbox') : NAV[role];
+  // 데모 관리자는 시스템 전체 이벤트(Outbox)·대사 결과를 볼 수 없음 (서버 403 DEMO_ADMIN_SCOPE) → 탭도 숨김
+  const nav = me?.demoAccount && role === 'ADMIN' ? NAV.ADMIN.filter((n) => !DEMO_ADMIN_HIDDEN.includes(n.to)) : NAV[role];
   const hasTabbar = nav.length > 1;
 
   return (

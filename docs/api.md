@@ -1335,30 +1335,46 @@ Response `201 Created`
 
 ---
 
-## 관리자 — 토스 대사 (V33)
-ADMIN만(데모 관리자는 403 `DEMO_ADMIN_SCOPE` — 다른 방문자의 결제가 섞여 있음). 판정 규칙은 [정산 기준 11장](settlement-policy.md)
+## 관리자 — 대사 (V33 토스, V34 정산)
+ADMIN만(데모 관리자는 403 `DEMO_ADMIN_SCOPE` — 다른 방문자의 결제가 섞여 있음). 판정 규칙은 [정산 기준 11·12장](settlement-policy.md), 화면은 `/admin/reconciliation`
 
-### 대사 실행 `POST /api/admin/reconciliations?date=2026-12-23`
-자동 실행과 같은 처리. 같은 날짜를 여러 번 실행해도 됨. Response `201 Created`
+### 대사 실행 `POST /api/admin/reconciliations?kind=SETTLEMENT&date=2026-12-23`
+`kind`: `TOSS`(기본, 토스 ↔ 결제) / `SETTLEMENT`(결제·환불 ↔ 정산). 자동 실행과 같은 처리이고 같은 날짜를 여러 번 실행해도 됨. Response `201 Created`
 ```json
-{ "id": 3, "targetDate": "2026-12-23", "status": "COMPLETED", "checkedCount": 12, "inProgressCount": 0,
-  "mismatchCount": 1, "ignoredCount": 0, "internalApprovedAmount": 396000, "internalCanceledAmount": 36000,
-  "pgApprovedAmount": 432000, "pgCanceledAmount": 36000, "error": null,
+{ "id": 3, "kind": "SETTLEMENT", "targetDate": "2026-12-23", "status": "COMPLETED", "checkedCount": 12,
+  "inProgressCount": 0, "mismatchCount": 1, "ignoredCount": 0,
+  "internalApprovedAmount": 396000, "internalCanceledAmount": 36000,
+  "comparedApprovedAmount": 377000, "comparedCanceledAmount": 36000, "error": null,
   "startedAt": "2026-12-24T02:10:00", "finishedAt": "2026-12-24T02:10:02" }
 ```
-- 토스 조회에 실패하면 오류 응답이 아니라 `status: "FAILED"`와 `error`인 실행 기록을 돌려줌 (판정한 것 없음)
-- 400: 오늘 이후 날짜 / 409: 다른 대사가 진행 중 / 503: 토스 미설정(`PG_NOT_CONFIGURED`)·Redis 장애
+- `compared*`: 토스 금액 또는 정산에 적힌 판매·환불 금액. `checkedCount`: 결제 수(TOSS) 또는 매장 수(SETTLEMENT)
+- 토스 조회 등에 실패하면 오류 응답이 아니라 `status: "FAILED"`와 `error`인 실행 기록을 돌려줌 (판정한 것 없음)
+- 400: 오늘 이후 날짜, `SETTLEMENT`는 아직 마감되지 않은 날짜(전날은 02:00부터) / 409: 다른 대사가 진행 중 / 503: `TOSS`인데 토스 미설정(`PG_NOT_CONFIGURED`), Redis 장애
 
 ### 실행 목록 `GET /api/admin/reconciliations?page=0&size=20`
 최신순, 다음 페이지 여부는 `X-Has-Next`
 
 ### 불일치 목록 `GET /api/admin/reconciliations/mismatches?status=OPEN&page=0&size=20`
-`status`: `OPEN`(기본) / `RESOLVED`
+`status`: `OPEN`(기본) / `RESOLVED`(다음 대사에서 일치 확인) / `CLOSED`(관리자가 닫음)
 ```json
-[{ "id": 1, "type": "PG_ONLY", "status": "OPEN", "paymentKey": "tgen_...", "orderId": 7,
-   "internalAmount": null, "pgAmount": 36000, "firstFoundDate": "2026-12-23",
-   "firstFoundAt": "2026-12-24T02:10:02", "lastCheckedAt": "2026-12-24T02:40:01", "resolvedAt": null }]
+[{ "id": 1, "kind": "SETTLEMENT", "type": "SALES_MISMATCH", "status": "OPEN", "referenceKey": "7:2026-12-23",
+   "orderId": null, "storeId": 7, "storeName": "치킨집", "settlementDate": "2026-12-23",
+   "internalAmount": 19000, "comparedAmount": 9500, "detail": "판매 원장 2건 20,000원(수수료 1,000원) / 정산 1건 10,000원(수수료 500원)",
+   "firstFoundDate": "2026-12-23", "firstFoundAt": "2026-12-24T02:10:02", "lastCheckedAt": "2026-12-24T02:40:01",
+   "resolvedAt": null, "handledBy": null, "handleNote": null }]
 ```
+`referenceKey`: 토스 결제 키 또는 `매장 id:날짜`
+
+### 불일치 닫기 `PATCH /api/admin/reconciliations/mismatches/{id}/close`
+`{ "note": "9,500원 별도 송금" }` (필수, 500자) → `204`. 결제·정산 금액은 바뀌지 않음. 이미 처리됐으면 409
+
+## 관리자 — 확인 필요 결제 (V34)
+자동 복구(V32)가 판단하지 못한 토스 승인. 권한은 위와 같음
+
+- `GET /api/admin/payment-attempts?status=NEEDS_REVIEW&page=0&size=20` — 최신순
+- `PATCH /api/admin/payment-attempts/{id}/recheck` — 복구 작업에 되돌림(`UNKNOWN`). 다음 주기(1분 이내)에 토스를 조회해 승인된 결제면 기록하고, 기록할 수 없거나 승인 요청 후 30분이 지났으면 **고객에게 취소**. 토스 미설정이면 503
+- `PATCH /api/admin/payment-attempts/{id}/close` `{ "note": "토스에서 취소함" }` — 직접 처리한 뒤 닫음(`CLOSED`). 토스에 돈이 남아 있으면 토스 대사가 `PG_ONLY`로 다시 찾음
+- `NEEDS_REVIEW`가 아니면 409
 
 ---
 
