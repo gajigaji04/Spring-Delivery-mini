@@ -8,6 +8,8 @@
 settlement:
   scheduler:
     lock-at-least-for: 0s
+  reconciliation: # 테스트가 SettlementReconciliationService를 직접 호출
+    enabled: false
 
 # Kafka(#42)는 Kafka 통합 테스트(KafkaTestcontainersConfiguration을 쓰는 클래스)에서만 켬
 # 나머지 테스트는 Kafka 컨테이너 없이 실행 → 기동 시 토픽 생성·Consumer 접속·주기 발행을 끔 (결제 등에서 이벤트 저장은 그대로)
@@ -37,4 +39,8 @@ jwt:
 toss:
   payments:
     cancel:
+      enabled: false
+    recovery: # 테스트가 PaymentRecoveryProcessor를 직접 호출
+      enabled: false
+    reconciliation:
       enabled: false

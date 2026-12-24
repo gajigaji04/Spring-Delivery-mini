@@ -141,3 +141,14 @@
 - 소셜 로그인: `SOCIAL_FRONTEND_CALLBACK_URL`을 Vercel 주소로, 카카오·구글 콘솔에 배포 API 주소의 Redirect URI 추가
 - SPA 새로고침(`/owner/orders` 등 직접 접속) → `vercel.json` rewrite로 `index.html`
 - 공개 데모는 `TOSS_MODE=fake`(prod 프로필 기동 불가 → 데모 전용 프로필 결정 필요) 또는 토스 테스트 키
+
+## 결제 복구·대사 고도화 (2026-12-24, 브랜치 `feat/payment-recovery`)
+
+| 주차 | 작업 | 상태 |
+|---|---|---|
+| 1 | 결과를 모르는 승인 자동 복구 (V32) | 완료 (`8c72b74`) |
+| 2 | 토스 일 대사 (V33) | 완료 (`0ef2232`) |
+| 3 | 정산 대사·관리자 대사 화면 (V34), 부분 환불 정산 누락 버그 수정 | 완료 (`2769f42`) |
+| 4 | 결제 메트릭·Alertmanager·장애 실험·README, DB 커넥션 점유 문제 수정 | 완료 (`f1ee023`) |
+
+- 남은 것: PR·머지·배포, 실제 토스 테스트 키 확인, 실제 Slack 수신 확인, 배포 DB에서 부분 환불 정산 영향 조회(`docs/settlement-policy.md` 12장)

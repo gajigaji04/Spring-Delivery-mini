@@ -27,6 +27,7 @@ const loaders = {
   ownerStores: () => import('../pages/owner/OwnerStoresPage'),
   ownerSettlements: () => import('../pages/owner/OwnerSettlementsPage'),
   adminSettlements: () => import('../pages/admin/AdminSettlementsPage'),
+  adminReconciliation: () => import('../pages/admin/AdminReconciliationPage'),
   adminOutbox: () => import('../pages/admin/AdminOutboxPage'),
   adminOwnerApplications: () => import('../pages/admin/AdminOwnerApplicationsPage'),
   adminLookup: () => import('../pages/admin/AdminLookupPage'),

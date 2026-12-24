@@ -56,6 +56,12 @@ export const IconReceipt = (p: P) => (
     <path d="M9 8h6M9 12h6" />
   </Stroke>
 );
+export const IconBalance = (p: P) => (
+  <Stroke {...p}>
+    <path d="M12 4v16M8 20h8M5 7h14" />
+    <path d="M5 7l-2.5 6a2.7 2.7 0 0 0 5 0L5 7ZM19 7l-2.5 6a2.7 2.7 0 0 0 5 0L19 7Z" />
+  </Stroke>
+);
 export const IconStore = (p: P) => (
   <Stroke {...p}>
     <path d="M4 10l1.5-5h13L20 10" />

@@ -186,6 +186,75 @@ export interface OutboxEvent {
   publishedAt: string | null;
 }
 
+export type ReconciliationKind = 'TOSS' | 'SETTLEMENT';
+export type MismatchStatus = 'OPEN' | 'RESOLVED' | 'CLOSED';
+export type MismatchType =
+  | 'PG_ONLY'
+  | 'INTERNAL_ONLY'
+  | 'AMOUNT_MISMATCH'
+  | 'BALANCE_MISMATCH'
+  | 'SETTLEMENT_MISSING'
+  | 'SALES_MISMATCH'
+  | 'REFUND_MISMATCH'
+  | 'CARRYOVER_MISMATCH'
+  | 'REFUND_NOT_DEDUCTED';
+
+/** 대사 실행 1회 (V33, V34). compared*는 토스 금액 또는 정산에 적힌 금액 */
+export interface ReconciliationRun {
+  id: number;
+  kind: ReconciliationKind;
+  targetDate: string;
+  status: 'COMPLETED' | 'FAILED';
+  checkedCount: number;
+  inProgressCount: number;
+  mismatchCount: number;
+  ignoredCount: number;
+  internalApprovedAmount: number;
+  internalCanceledAmount: number;
+  comparedApprovedAmount: number;
+  comparedCanceledAmount: number;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export interface ReconciliationMismatch {
+  id: number;
+  kind: ReconciliationKind;
+  type: MismatchType;
+  status: MismatchStatus;
+  /** 토스 결제 키 또는 "매장 id:날짜" */
+  referenceKey: string;
+  orderId: number | null;
+  storeId: number | null;
+  storeName: string | null;
+  settlementDate: string | null;
+  internalAmount: number | null;
+  comparedAmount: number | null;
+  detail: string | null;
+  firstFoundDate: string;
+  firstFoundAt: string;
+  lastCheckedAt: string;
+  resolvedAt: string | null;
+  handledBy: string | null;
+  handleNote: string | null;
+}
+
+/** 토스 승인 시도 (V32) — 관리자 화면은 자동으로 판단하지 못한 NEEDS_REVIEW만 조회 */
+export interface PaymentAttempt {
+  id: number;
+  orderId: number;
+  paymentKey: string;
+  amount: number;
+  status: 'REQUESTED' | 'UNKNOWN' | 'RECORDED' | 'REJECTED' | 'COMPENSATED' | 'NEEDS_REVIEW' | 'CLOSED';
+  checkCount: number;
+  lastError: string | null;
+  requestedAt: string;
+  handledBy: string | null;
+  handledAt: string | null;
+  handleNote: string | null;
+}
+
 export type OwnerApplicationStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED';
 
 /** 사장님 전환 신청 (V17 승인제) */

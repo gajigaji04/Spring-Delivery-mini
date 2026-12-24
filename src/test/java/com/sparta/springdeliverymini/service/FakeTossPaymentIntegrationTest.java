@@ -1,5 +1,6 @@
 package com.sparta.springdeliverymini.service;
 
+import java.time.Duration;
 import com.sparta.springdeliverymini.TestAddresses;
 import com.sparta.springdeliverymini.TestcontainersConfiguration;
 import com.sparta.springdeliverymini.entity.*;
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -32,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(TestcontainersConfiguration.class)
 class FakeTossPaymentIntegrationTest {
 
+    @Autowired private PgCancelDispatcher pgCancelDispatcher;
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtProvider jwtProvider;
     @Autowired private ObjectMapper objectMapper;
@@ -46,6 +49,7 @@ class FakeTossPaymentIntegrationTest {
     @Autowired private PaymentRefundRepository paymentRefundRepository;
     @Autowired private PaymentIdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private PgCancelRequestRepository pgCancelRequestRepository;
+    @Autowired private PaymentAttemptRepository paymentAttemptRepository;
 
     private User customer;
     private User owner;
@@ -69,6 +73,7 @@ class FakeTossPaymentIntegrationTest {
         idempotencyKeyRepository.deleteAllInBatch();
         paymentRefundRepository.deleteAllInBatch();
         paymentRepository.deleteAllInBatch();
+        paymentAttemptRepository.deleteAllInBatch(); // orders 참조 (V32)
         orderRepository.deleteAllInBatch();
         menuRepository.deleteAllInBatch();
         storeRepository.deleteAllInBatch();
@@ -123,6 +128,8 @@ class FakeTossPaymentIntegrationTest {
                         .content("{\"amount\": 6000, \"reason\": \"음료 누락\"}"))
                 .andExpect(status().isCreated());
 
+        // 커밋 직후 취소는 전용 스레드에서 함 (PgCancelDispatcher)
+        await().atMost(Duration.ofSeconds(10)).until(() -> pgCancelDispatcher.pending() == 0);
         PgCancelRequest cancel = pgCancelRequestRepository.findAllByPaymentKeyOrderByIdAsc(paymentKey).getFirst();
         assertThat(cancel.getStatus()).isEqualTo(PgCancelStatus.DONE);
         assertThat(cancel.getBalanceAfter()).isEqualTo(30000);

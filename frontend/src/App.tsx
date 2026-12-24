@@ -41,6 +41,7 @@ export function App() {
         <Route path="owner/settlements" element={<RequireRole roles={['OWNER']}><P.ownerSettlements /></RequireRole>} />
 
         <Route path="admin/settlements" element={<RequireRole roles={['ADMIN']}><P.adminSettlements /></RequireRole>} />
+        <Route path="admin/reconciliation" element={<RequireRole roles={['ADMIN']}><P.adminReconciliation /></RequireRole>} />
         <Route path="admin/outbox" element={<RequireRole roles={['ADMIN']}><P.adminOutbox /></RequireRole>} />
         <Route path="admin/owner-applications" element={<RequireRole roles={['ADMIN']}><P.adminOwnerApplications /></RequireRole>} />
         {/* 조회·통계·공통코드 — 운영 관리 모듈(backoffice)이 함께 떠 있는 배포에서만 */}

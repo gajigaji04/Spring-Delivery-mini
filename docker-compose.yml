@@ -1,5 +1,5 @@
 # 애플리케이션 + PostgreSQL + Redis + Kafka 실행: 루트에 .env 작성 후 `docker compose up --build`
-# 모니터링(Prometheus + Grafana)까지 함께 실행: `docker compose --profile monitoring up --build` (.env에 GRAFANA_ADMIN_PASSWORD 필수)
+# 모니터링(Prometheus + Alertmanager + Grafana)까지 함께 실행: `docker compose --profile monitoring up --build` (.env에 GRAFANA_ADMIN_PASSWORD 필수)
 # 화면 + 운영 관리 모듈까지 한 주소(Nginx, http://localhost:8088)로: `docker compose --profile web up --build` (.env에 BACKOFFICE_DB_PASSWORD 필수)
 # 값은 .env(DB_USERNAME·DB_PASSWORD·JWT_SECRET)에서 읽음 → .env.example 참고
 services:
@@ -193,6 +193,32 @@ services:
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
       - "127.0.0.1:9090:9090"   # 로컬 PC에서만 접근 (외부 네트워크에 공개하지 않음)
+
+  # 알림 묶기·Slack 발송 — 앱이 죽어도 알려야 하므로 앱의 Slack 발송기(NOTIFICATION_SENDER)와 별개
+  # ALERTMANAGER_SLACK_WEBHOOK_URL이 없으면 발송 없이 화면에서만 확인
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: ["monitoring"]
+    environment:
+      ALERTMANAGER_SLACK_WEBHOOK_URL: ${ALERTMANAGER_SLACK_WEBHOOK_URL:-}
+    # 웹훅 주소를 명령 인자·설정 파일에 남기지 않고 파일로만 넘김 (Alertmanager는 환경변수를 읽지 못함)
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        umask 077
+        config=ui-only
+        if [ -n "$$ALERTMANAGER_SLACK_WEBHOOK_URL" ]; then
+          printf '%s' "$$ALERTMANAGER_SLACK_WEBHOOK_URL" > /tmp/slack-webhook-url
+          config=alertmanager
+        fi
+        unset ALERTMANAGER_SLACK_WEBHOOK_URL
+        exec /bin/alertmanager --config.file=/etc/alertmanager/$$config.yml --storage.path=/alertmanager \
+          --web.external-url=http://localhost:9093
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "127.0.0.1:9093:9093"   # 로컬 PC에서만 접근
 
   # 대시보드 — Prometheus 데이터 소스·대시보드는 monitoring/grafana에서 자동 등록
   grafana:

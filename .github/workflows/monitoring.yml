@@ -1,0 +1,35 @@
+# 알림 설정 검사 — 규칙 문법·규칙 단위 테스트·Alertmanager 설정 (monitoring/** 이 바뀔 때만)
+# 알림 규칙은 잘못돼도 앱 테스트로는 드러나지 않고, 장애 때 "울리지 않는 것"으로만 드러나므로 따로 확인
+name: Monitoring
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'monitoring/**'
+      - '.github/workflows/monitoring.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'monitoring/**'
+      - '.github/workflows/monitoring.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # docker-compose.yml과 같은 버전으로 확인
+      - name: 알림 규칙 문법·단위 테스트
+        run: |
+          docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 check rules /m/alerts.yml
+          docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /m/alerts.test.yml
+
+      - name: Alertmanager 설정
+        run: |
+          docker run --rm -v "$PWD/monitoring/alertmanager:/m:ro" --entrypoint sh prom/alertmanager:v0.28.1 \
+            -c 'touch /tmp/slack-webhook-url && amtool check-config /m/alertmanager.yml /m/ui-only.yml'

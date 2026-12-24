@@ -7,10 +7,15 @@ import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 // 가짜 PG (toss.payments.mode=fake) — 토스 서버에 접속하지 않고 결제창 인증·승인·조회·취소를 메모리에서 흉내 (V21)
 //
@@ -22,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 // 토스 동작 중 흉내 내는 것
 // - 결제창 인증(authorize)한 금액·주문번호와 승인 요청이 다르면 거절
 // - 같은 멱등 키의 승인 재요청은 처음 결과를 그대로 돌려줌, 키 없이 다시 승인하면 ALREADY_PROCESSED_PAYMENT
+// - 결제창 인증 후 승인하지 않은 결제는 30분 뒤 EXPIRED (V32 복구 작업이 끝을 볼 수 있도록)
 // - 부분 취소는 남은 금액(balanceAmount) 안에서만, 전액 취소된 결제는 ALREADY_CANCELED_PAYMENT
 // 한계: 메모리 보관 → 서버를 재시작하면 기록이 사라짐(재시작 전 결제의 취소는 NOT_FOUND_PAYMENT로 재시도 후 FAILED), 인스턴스 1대 기준
 // prod 프로필에서는 켤 수 없음 (config.ProdProfileGuard)
@@ -40,11 +46,14 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
         PG_DELAYED        // 첫 승인 요청은 처리되지 않고 시간 초과 → 503 PG_RESULT_UNKNOWN, 같은 요청 재시도 때 승인
     }
 
+    private static final Duration AUTHORIZATION_TTL = Duration.ofMinutes(30);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Clock clock;
     private final Map<String, FakePayment> payments = new ConcurrentHashMap<>();
     private final Map<String, Object> confirmResults = new ConcurrentHashMap<>(); // 멱등 키 → TossPayment 또는 TossApiException
+
+    private final List<TossTransaction> transactions = new CopyOnWriteArrayList<>(); // 승인·취소가 일어난 순서
 
     public FakeTossPaymentsClient(Clock clock) {
         this.clock = clock;
@@ -56,17 +65,19 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
         final String orderId;
         final long totalAmount;
         final Scenario scenario;
+        final Instant authorizedAt;
         long balanceAmount;
         String status = "IN_PROGRESS"; // 결제창 인증 완료, 승인 전
         String approvedAt;
         boolean delayedOnce;
 
-        FakePayment(String paymentKey, String orderId, long totalAmount, Scenario scenario) {
+        FakePayment(String paymentKey, String orderId, long totalAmount, Scenario scenario, Instant authorizedAt) {
             this.paymentKey = paymentKey;
             this.orderId = orderId;
             this.totalAmount = totalAmount;
             this.balanceAmount = totalAmount;
             this.scenario = scenario;
+            this.authorizedAt = authorizedAt;
         }
 
         TossPayment snapshot() {
@@ -82,7 +93,8 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
         byte[] bytes = new byte[12];
         RANDOM.nextBytes(bytes);
         String paymentKey = PAYMENT_KEY_PREFIX + HexFormat.of().formatHex(bytes);
-        payments.put(paymentKey, new FakePayment(paymentKey, orderId, amount, scenario == null ? Scenario.SUCCESS : scenario));
+        payments.put(paymentKey, new FakePayment(paymentKey, orderId, amount,
+                scenario == null ? Scenario.SUCCESS : scenario, clock.instant()));
         return paymentKey;
     }
 
@@ -117,6 +129,10 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
             throw new TossApiException(404, "NOT_FOUND_PAYMENT_SESSION", "결제 시간이 만료되어 결제 진행 데이터가 존재하지 않습니다.");
         }
         synchronized (payment) {
+            expireIfStale(payment);
+            if ("EXPIRED".equals(payment.status)) {
+                throw new TossApiException(404, "NOT_FOUND_PAYMENT_SESSION", "결제 시간이 만료되어 결제 진행 데이터가 존재하지 않습니다.");
+            }
             if (!payment.orderId.equals(orderId) || payment.totalAmount != amount) {
                 throw new TossApiException(400, "INVALID_REQUEST", "결제창에서 인증한 주문번호·금액과 다릅니다.");
             }
@@ -157,6 +173,7 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
             throw new TossApiException(404, "NOT_FOUND_PAYMENT", "존재하지 않는 결제 정보 입니다.");
         }
         synchronized (payment) {
+            expireIfStale(payment);
             return payment.snapshot();
         }
     }
@@ -180,14 +197,40 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
             }
             payment.balanceAmount -= amount;
             payment.status = payment.balanceAmount == 0 ? "CANCELED" : "PARTIAL_CANCELED";
+            addTransaction(payment, amount);
             log.info("가짜 PG 취소 amount={}, balance={}", amount, payment.balanceAmount);
             return payment.snapshot();
+        }
+    }
+
+    private void expireIfStale(FakePayment payment) {
+        if ("IN_PROGRESS".equals(payment.status)
+                && clock.instant().isAfter(payment.authorizedAt.plus(AUTHORIZATION_TTL))) {
+            payment.status = "EXPIRED";
         }
     }
 
     private void approve(FakePayment payment) {
         payment.status = "DONE";
         payment.approvedAt = OffsetDateTime.now(clock).toString();
+        addTransaction(payment, payment.totalAmount);
+    }
+
+    private void addTransaction(FakePayment payment, long amount) {
+        transactions.add(new TossTransaction("fake_tx_" + (transactions.size() + 1) + "_" + payment.paymentKey,
+                payment.paymentKey, payment.orderId, payment.status, OffsetDateTime.now(clock).toString(), amount));
+    }
+
+    @Override
+    public List<TossTransaction> getTransactions(LocalDateTime start, LocalDateTime end, String startingAfter,
+                                                 int limit, Duration timeout) {
+        return transactions.stream()
+                .dropWhile(t -> startingAfter != null && !t.transactionKey().equals(startingAfter))
+                .skip(startingAfter == null ? 0 : 1)
+                .filter(t -> !t.transactionAtIn(clock.getZone()).isBefore(start)
+                        && t.transactionAtIn(clock.getZone()).isBefore(end))
+                .limit(limit)
+                .toList();
     }
 
     private void remember(String idempotencyKey, Object result) {

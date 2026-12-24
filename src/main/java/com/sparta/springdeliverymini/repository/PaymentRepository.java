@@ -51,6 +51,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     // 시작 포함·끝 미포함 → 기간을 이어 붙여도 한 건이 두 기간에 들어가거나 빠지지 않음
     // 주문을 함께 조회(fetch join)해 건별 내역에서 배달완료 시각을 읽을 때 추가 쿼리가 나가지 않게 함
     // (store_id, delivered_at) 인덱스 사용 (V6)
+    // 취소를 뺀 모든 상태 — 부분 환불(V21)을 빠뜨리면 판매는 사라지고 환불만 차감됨 (V34에서 수정). 상태를 추가하면 여기도 확인
     // 나중에 환불된 결제도 판매분에는 계속 포함 → 이미 조회·집계된 날짜의 금액이 바뀌지 않음
     //   (환불은 findUnsettledRefunds로 따로 차감. 취소된 결제는 주문이 ORDER_CANCELLED라 원래 대상이 아님)
     @Query("""
@@ -58,6 +59,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             JOIN FETCH p.order o
             WHERE o.store.id = :storeId
               AND p.status IN (com.sparta.springdeliverymini.entity.PaymentStatus.COMPLETED,
+                               com.sparta.springdeliverymini.entity.PaymentStatus.PARTIALLY_REFUNDED,
                                com.sparta.springdeliverymini.entity.PaymentStatus.REFUNDED)
               AND o.status = com.sparta.springdeliverymini.entity.OrderStatus.DELIVERY_COMPLETED
               AND o.deliveredAt >= :start
@@ -76,6 +78,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             SELECT DISTINCT o.store.id FROM Payment p
             JOIN p.order o
             WHERE p.status IN (com.sparta.springdeliverymini.entity.PaymentStatus.COMPLETED,
+                               com.sparta.springdeliverymini.entity.PaymentStatus.PARTIALLY_REFUNDED,
                                com.sparta.springdeliverymini.entity.PaymentStatus.REFUNDED)
               AND o.status = com.sparta.springdeliverymini.entity.OrderStatus.DELIVERY_COMPLETED
               AND o.deliveredAt >= :start

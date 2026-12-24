@@ -1,0 +1,6 @@
+# Slack 웹훅이 없을 때 — 보내지 않고 화면(http://localhost:9093)에서만 확인
+route:
+  receiver: none
+  group_by: [alertname]
+receivers:
+  - name: none

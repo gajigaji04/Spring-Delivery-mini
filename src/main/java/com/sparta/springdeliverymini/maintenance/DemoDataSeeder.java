@@ -298,6 +298,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "DELETE FROM payment_idempotency_keys WHERE payment_id IN (" + payments + ")",
                 "DELETE FROM payment_refunds WHERE payment_id IN (" + payments + ")",
                 "DELETE FROM payments WHERE id IN (" + payments + ")",
+                "DELETE FROM payment_attempts WHERE order_id IN (" + orders + ")",
                 "DELETE FROM notifications WHERE order_id IN (" + orders + ")", // FK는 없지만 사라진 주문 알림이 남지 않도록
                 "DELETE FROM orders WHERE id IN (" + orders + ")", // order_items는 ON DELETE CASCADE
                 "DELETE FROM menus WHERE store_id IN (" + stores + ")",

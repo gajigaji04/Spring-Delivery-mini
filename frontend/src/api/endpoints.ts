@@ -16,6 +16,11 @@ import type {
   OwnerApplication,
   OwnerApplicationStatus,
   Payment,
+  PaymentAttempt,
+  MismatchStatus,
+  ReconciliationKind,
+  ReconciliationMismatch,
+  ReconciliationRun,
   SettlementStatus,
   Settlement,
   Store,
@@ -233,6 +238,21 @@ export const adminApi = {
     getPage<OutboxEvent>('/api/admin/outbox-events', { status, page, size }),
   republish: async (id: number) =>
     (await request<OutboxEvent>(`/api/admin/outbox-events/${id}/republish`, { method: 'POST' })).data,
+  // 대사 (V33 토스, V34 정산)
+  mismatches: (status: MismatchStatus, page: number, size = 20) =>
+    getPage<ReconciliationMismatch>('/api/admin/reconciliations/mismatches', { status, page, size }),
+  closeMismatch: (id: number, note: string) =>
+    request<void>(`/api/admin/reconciliations/mismatches/${id}/close`, { method: 'PATCH', body: { note } }),
+  reconciliationRuns: (page: number, size = 20) =>
+    getPage<ReconciliationRun>('/api/admin/reconciliations', { page, size }),
+  /** 토스 조회 실패는 오류가 아니라 status가 FAILED인 기록으로 옴 */
+  runReconciliation: async (kind: ReconciliationKind, date: string) =>
+    (await request<ReconciliationRun>(`/api/admin/reconciliations?kind=${kind}&date=${date}`, { method: 'POST' })).data,
+  reviewAttempts: (page: number, size = 20) =>
+    getPage<PaymentAttempt>('/api/admin/payment-attempts', { status: 'NEEDS_REVIEW', page, size }),
+  recheckAttempt: (id: number) => request<PaymentAttempt>(`/api/admin/payment-attempts/${id}/recheck`, { method: 'PATCH' }),
+  closeAttempt: (id: number, note: string) =>
+    request<PaymentAttempt>(`/api/admin/payment-attempts/${id}/close`, { method: 'PATCH', body: { note } }),
 };
 
 // 운영 관리 모듈(backoffice, 별도 앱) — 토큰은 기존 앱이 발급한 것을 그대로 씀

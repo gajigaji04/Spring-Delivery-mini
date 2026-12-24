@@ -149,6 +149,21 @@ class PartialRefundIntegrationTest {
         assertThat(payment.getSettlementAmount()).isEqualTo(9500);
     }
 
+    // 부분 환불된 결제를 판매에서 빼면 판매는 사라지고 환불만 차감됨 → 매장이 받을 돈이 줄어듦
+    @Test
+    void 배달완료_당일에_부분_환불해도_판매는_그대로_정산되고_환불만_차감된다() {
+        Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
+        clock.set(LocalDateTime.of(2026, 11, 5, 15, 0));
+        adminPaymentService.partialRefund(paymentId, 2000, "음료 누락", "admin");
+        aggregate(LocalDate.of(2026, 11, 5));
+
+        Settlement settlement = settlement(LocalDate.of(2026, 11, 5));
+        assertThat(settlement.getPaymentCount()).isEqualTo(1);
+        assertThat(settlement.getTotalAmount()).isEqualTo(10000);
+        assertThat(settlement.getSettlementAmount()).isEqualTo(9500 - 1900);
+        assertThat(settlement.getCarriedOutAmount()).isZero();
+    }
+
     @Test
     void 부분_환불을_모두_합쳐_전액이_되면_REFUNDED이고_차감_합계는_전액_환불과_같다() {
         Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));

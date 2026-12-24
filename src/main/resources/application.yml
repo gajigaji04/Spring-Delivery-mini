@@ -123,6 +123,30 @@ toss:
       initial-backoff: 10s
       max-backoff: 10m
       lease: 1m
+    # 결과를 모르는 승인 자동 복구 (V32, config.PaymentRecoveryProperties)
+    # 첫 확인은 승인 요청 1분 뒤, 이후 30초부터 2배씩(최대 10분) 12번 = 약 85분 (토스의 미승인 결제 만료 10~30분보다 길게)
+    # record-within을 넘긴 승인은 주문으로 기록하지 않고 돌려줌
+    recovery:
+      enabled: true
+      fixed-delay: 30s
+      batch-size: 20
+      initial-delay: 1m
+      max-checks: 12
+      initial-backoff: 30s
+      max-backoff: 10m
+      record-within: 30m
+      lease: 5m
+    # 토스 일 대사 (V33, config.ReconciliationProperties) — 30분마다 아직 대사하지 않은 최근 3일을 확인, 전날은 02:00부터
+    # 가짜 PG 모드에서는 자동 실행하지 않음 (관리자 실행만)
+    reconciliation:
+      enabled: true
+      fixed-delay: 30m
+      closing-delay: 2h
+      catch-up-days: 3
+      page-size: 1000
+      max-pages: 100
+      query-timeout: 60s
+      lock-at-most-for: 30m
 
 # 일 정산 자동 확정 — scheduler.SettlementScheduler
 # enabled: false면 스케줄 실행 안 함 (config.SchedulingConfig)
@@ -138,6 +162,14 @@ settlement:
     catch-up-days: 7
     lock-at-most-for: 30m
     lock-at-least-for: 5m
+  # 정산 대사 (V34, config.SettlementReconciliationProperties) — 결제·환불 원장과 정산 기록 비교
+  # closing-delay: 일 정산 집계(01:10)가 끝난 뒤부터 전날을 대사
+  reconciliation:
+    enabled: true
+    fixed-delay: 30m
+    closing-delay: 2h
+    catch-up-days: 3
+    lock-at-most-for: 10m
 
 # Transactional Outbox (#42) — config.OutboxProperties, docs/architecture.md Kafka 장
 # topic: 업무 이벤트 토픽 (DLT는 {topic}-dlt). 파티션 수는 config.KafkaConfig

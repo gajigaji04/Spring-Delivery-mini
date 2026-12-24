@@ -8,14 +8,11 @@ import com.sparta.springdeliverymini.pg.TossPayment;
 import com.sparta.springdeliverymini.pg.TossPaymentsClient;
 import com.sparta.springdeliverymini.pg.TossUnknownResultException;
 import com.sparta.springdeliverymini.repository.PgCancelRequestRepository;
-import com.sparta.springdeliverymini.service.PgCancelService.PgCancelRequested;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -57,7 +54,7 @@ public class PgCancelProcessor {
         this.properties = properties;
         this.clock = clock;
         this.meterRegistry = meterRegistry;
-        // AFTER_COMMIT 리스너 안의 DB 작업은 끝난 트랜잭션에 붙어 커밋되지 않으므로 항상 새 트랜잭션으로
+        // 토스 호출 앞뒤로 짧게 끊어 커밋 — 부르는 쪽 트랜잭션에 붙지 않도록 항상 새 트랜잭션으로
         this.requiresNew = new TransactionTemplate(transactionManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         // 처음 실패하기 전에도 0으로 노출 → 알림 규칙(increase)이 첫 실패부터 잡음
@@ -70,16 +67,7 @@ public class PgCancelProcessor {
     record Claimed(Long id, String paymentKey, String reason, long amount, long balanceAfter, int attempt) {
     }
 
-    // 커밋 직후 바로 1회 시도 — 실패해도 업무 응답(주문 취소 성공)에는 영향 없음, 주기 작업이 다시 시도
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onRequested(PgCancelRequested event) {
-        try {
-            processNow(event.requestId());
-        } catch (RuntimeException e) {
-            log.warn("PG 취소 즉시 시도 실패 — 주기 작업이 다시 시도 requestId={}", event.requestId(), e);
-        }
-    }
-
+    // 커밋 직후 1회 시도 (PgCancelDispatcher의 전용 스레드) — 실패해도 업무 응답에는 영향 없음, 주기 작업이 다시 시도
     public void processNow(Long requestId) {
         List<Claimed> claimed = requiresNew.execute(status -> {
             LocalDateTime now = LocalDateTime.now(clock);

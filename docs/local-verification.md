@@ -238,7 +238,7 @@ SELECT event_id, consumed_at FROM consumed_events WHERE event_id = '11111111-111
 docker compose --profile monitoring up   # Prometheus http://localhost:9090 (.env에 GRAFANA_ADMIN_PASSWORD 필요)
 ```
 
-- Prometheus `/alerts`에서 `monitoring/alerts.yml`의 규칙 9개 상태 확인
+- Prometheus `/alerts`에서 `monitoring/alerts.yml`의 규칙 14개 상태 확인
 - 2-2·2-3에서 Redis·Kafka를 내렸을 때 올라가는 값: `redis_failures_total`, `outbox_events{status="pending"}`, `outbox_oldest_pending_age_seconds`, `outbox_events{status="failed"}`
 - 2-4에서 DLT로 보냈을 때: `outbox_dlt_records_total` (DLT 전송 성공 건수만)
 - 알림 발송 결과: `notification_send_total{result}`
@@ -541,7 +541,7 @@ curl -s -D - -X OPTIONS localhost:8080/api/orders -H "Origin: https://evil.examp
 APP_PORT=8090 docker compose --profile monitoring up -d --build   # Grafana http://localhost:3000 (admin / .env의 GRAFANA_ADMIN_PASSWORD)
 ```
 
-### 5-1. 대시보드 구성 (`monitoring/grafana/dashboards/delivery-app.json`, 패널 18개 + 행 4개)
+### 5-1. 대시보드 구성 (`monitoring/grafana/dashboards/delivery-app.json`, 패널 24개 + 행 5개)
 
 | 행 | 패널 | 대응 규칙 |
 |---|---|---|
@@ -550,6 +550,7 @@ APP_PORT=8090 docker compose --profile monitoring up -d --build   # Grafana http
 | Outbox · Kafka | 발행 대기·실패 건수, 가장 오래된 대기 시간(300초 점선), DLT 유입, Kafka 발행·소비 처리량, Consumer lag(1000 점선), Consumer 평균 처리 시간 | `OutboxPublishDelayed`·`OutboxEventsFailed`·`OutboxDeadLetters`·`NotificationConsumerLag` |
 | 알림 발송 · Redis · 정산 스케줄러 | 알림 발송 결과, Redis 명령 실패(작업별), 스케줄러 실행 결과, 집계 시간 vs 락 TTL 절반, 락 유지 시간 초과 | `NotificationSendFailed`·`RedisCommandFailures`·`SettlementScheduler*`·`DistributedLockOverrun` |
 
+- 2026-12-24 "결제 · 토스 · 대사" 행 추가(패널 6개): 승인 결과·토스 호출 실패·응답 시간·미해결 승인·복구 결과·사람이 확인할 것 ([결제 장애 실험](payment-chaos.md))
 - 패널 설명(ⓘ)에 대응 규칙과 조치(재발행 API, DLT 재처리 CLI 등)를 적어 둠
 - 대시보드 파일을 고치면 Grafana가 약 10초 안에 다시 읽음 (재시작 불필요)
 - 스크린샷(2026-11-22, compose 8091 · 가짜 PG로 결제 몇 건 후): `docs/images/grafana-outbox.png`(최근 30분 — Kafka 발행·소비, Consumer 처리 시간, 알림 발송 누적 12건), `docs/images/grafana.png`(최근 1시간, 결제 직후). Outbox 대기·DLT·Redis 실패 0
@@ -567,7 +568,7 @@ APP_PORT=8090 docker compose --profile monitoring up -d --build   # Grafana http
 
 ### 5-3. 장애 재현 → firing 확인
 
-평가 주기는 Prometheus 기본값 1분(`evaluation_interval` 미지정), 수집 15초 → **발생 후 감지까지 최대 약 1분 15초 + `for`**
+평가·수집 주기 15초 → **발생 후 감지까지 최대 약 30초 + `for`** (아래 2026-11-20 결과는 평가 주기가 1분일 때의 값)
 
 | 단계 | 하는 일 | 기대 결과 |
 |---|---|---|
@@ -827,3 +828,30 @@ cd frontend && npm run dev                   # http://localhost:5173
 ### 11-4. 배포 확인 (재배포 후, 아직)
 - Render 로그 `now at version v25`(Neon에 V25 적용) → 관리자 "데모 데이터 초기화" 1번 → 고객 체험 주문 목록이 최신순(지난 3일 주문이 아래)
 - 실제 재설정 메일 링크 → 새 비밀번호 → 로그인 (10-4). Brevo 발신 도메인 인증·스팸 분류는 별도 운영 작업
+
+## 12. 결과를 모르는 승인 자동 복구 (V32)
+- 자동 테스트: `./gradlew test --tests '*PaymentRecovery*'` (서버 중단·주문 취소·다른 결제·늦은 발견·금액 불일치·동시 실행)
+- 수동 (`TOSS_MODE=fake`, 아직 — 사용자 확인 항목)
+  1. 결제창에서 **PG 지연**을 골라 결제하고, 화면이 재시도하기 전에 탭을 닫음 → `payment_attempts` `UNKNOWN`, 승인되지 않았으므로 약 30분 뒤 확인에서 `REJECTED`
+  2. 승인됐는데 서버가 죽은 상황은 화면만으로 만들기 어려움(응답 유실은 서버가 바로 조회해 기록) → 위 통합 테스트로 확인
+- 상태 확인: `SELECT id, order_id, status, check_count, next_check_at, last_error FROM payment_attempts ORDER BY id DESC;`
+- 가짜 PG는 메모리 보관이라 서버를 재시작하면 조회가 `NOT_FOUND_PAYMENT` → 재확인 끝에 `NEEDS_REVIEW`가 됨 (실제 토스에서는 일어나지 않음)
+
+## 13. 토스 일 대사 (V33)
+- 자동 테스트: `./gradlew test --tests '*Reconciliation*'`
+- 실제 토스 테스트 키 확인 (아직 — 사용자 확인 항목, 문서에 없는 부분이라 꼭 필요)
+  1. `TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`를 넣고 결제 1건, 결제 후 취소 1건
+  2. 다음 날 관리자로 `POST /api/admin/reconciliations?date=<어제>` → `status: COMPLETED`, `mismatchCount: 0`, `comparedApprovedAmount`·`comparedCanceledAmount`가 실제와 같은지
+  3. `FAILED`면 `error`로 테스트 모드 지원 여부 확인. `comparedCanceledAmount`가 0이면 취소 거래의 상태 표기가 예상과 다른 것(판정은 결제 조회로 하므로 불일치는 생기지 않음)
+- 가짜 PG(`TOSS_MODE=fake`)는 관리자 실행만 되고, 서버를 재시작하면 이전 결제가 `INTERNAL_ONLY`로 보임
+
+## 14. 정산 대사·관리자 대사 화면 (V34)
+- 자동 테스트: `./gradlew test --tests '*SettlementReconciliation*'`, 화면은 `frontend`에서 `npm test`
+- 화면: 관리자 로그인 → 대사 → 실행 기록에서 어제 날짜로 정산 대사 실행 → 불일치가 있으면 불일치 탭에 표시
+- 정산 누락 만들기: 배달완료 주문이 있는 날짜에 정산이 없으면 `정산 누락` → 재집계(`POST /api/admin/settlements/reaggregate`) 후 다시 대사하면 자동 해결
+
+## 15. 결제 메트릭·Alertmanager·장애 실험
+- 자동 테스트: `./gradlew test --tests '*TossPayment*'` (메트릭 분류, 토스를 기다리는 동안 DB 커넥션 0)
+- 알림 규칙: `docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /m/alerts.test.yml` (Git Bash는 앞에 `MSYS_NO_PATHCONV=1`, `$PWD` 대신 `$(pwd -W)`)
+- 장애 실험: [결제 장애 실험](payment-chaos.md) — 토스 응답 유실·중단·앱 강제 종료·지연 뒤 금액 대조와 알림 수신까지 (2026-12-24 통과)
+- 실제 Slack 채널 수신 (아직 — 사용자 확인 항목): `.env`에 `ALERTMANAGER_SLACK_WEBHOOK_URL`을 넣고 `docker compose --profile monitoring up -d` → `docker compose stop app` → 약 1분 30초 뒤 `[critical] AppDown`

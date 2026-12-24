@@ -13,11 +13,14 @@ import com.sparta.springdeliverymini.pg.TossPayment;
 import com.sparta.springdeliverymini.pg.TossPaymentsClient;
 import com.sparta.springdeliverymini.pg.TossUnknownResultException;
 import com.sparta.springdeliverymini.service.PaymentIdempotencyService.PaymentResult;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
@@ -48,6 +51,8 @@ class TossPaymentServiceTest {
     @Mock private PaymentService paymentService;
     @Mock private TossPaymentsClient tossPaymentsClient;
     @Mock private PgCancelService pgCancelService;
+    @Mock private PaymentAttemptService paymentAttemptService;
+    @Spy private MeterRegistry meterRegistry = new SimpleMeterRegistry();
     @InjectMocks private TossPaymentService tossPaymentService;
 
     @BeforeEach
@@ -66,6 +71,7 @@ class TossPaymentServiceTest {
         PaymentResult result = tossPaymentService.confirm(REQUEST, "customer1", null, null);
 
         assertThat(result.response()).isEqualTo(RESPONSE);
+        assertThat(confirmCount("approved")).isEqualTo(1);
         verify(pgCancelService, never()).requestCompensation(any(), anyString(), anyLong(), anyString());
     }
 
@@ -79,6 +85,7 @@ class TossPaymentServiceTest {
         assertThatThrownBy(() -> tossPaymentService.confirm(REQUEST, "customer1", null, null))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PG_PAYMENT_REJECTED));
+        assertThat(confirmCount("rejected")).isEqualTo(1);
         verify(paymentService, never()).recordTossPayment(any(), anyString(), any(), any(), any());
     }
 
@@ -93,6 +100,7 @@ class TossPaymentServiceTest {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
                     assertThat(e.getCode()).isEqualTo(ErrorCode.PG_RESULT_UNKNOWN);
                 });
+        assertThat(confirmCount("unknown")).isEqualTo(1);
         verify(pgCancelService, never()).requestCompensation(any(), anyString(), anyLong(), anyString());
     }
 
@@ -106,6 +114,7 @@ class TossPaymentServiceTest {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
                     assertThat(e.getCode()).isEqualTo(ErrorCode.PG_NOT_CONFIGURED);
                 });
+        assertThat(confirmCount("blocked")).isEqualTo(1);
     }
 
     @Test
@@ -115,6 +124,7 @@ class TossPaymentServiceTest {
         assertThatThrownBy(() -> tossPaymentService.confirm(REQUEST, "customer1", null, null))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PAYMENT_AMOUNT_MISMATCH));
+        assertThat(confirmCount("refused")).isEqualTo(1);
         verify(paymentService, never()).recordTossPayment(any(), anyString(), any(), any(), any());
         verify(pgCancelService).requestCompensation(PgProvider.TOSS, PAYMENT_KEY, 36000L, "승인 응답 불일치");
     }
@@ -130,6 +140,7 @@ class TossPaymentServiceTest {
         PaymentResult result = tossPaymentService.confirm(REQUEST, "customer1", null, null);
 
         assertThat(result.replayed()).isTrue();
+        assertThat(confirmCount("replayed")).isEqualTo(1);
         assertThat(result.response()).isEqualTo(RESPONSE);
         verify(pgCancelService, never()).requestCompensation(any(), anyString(), anyLong(), anyString());
     }
@@ -142,7 +153,12 @@ class TossPaymentServiceTest {
 
         assertThatThrownBy(() -> tossPaymentService.confirm(REQUEST, "customer1", null, null))
                 .isInstanceOf(DataAccessResourceFailureException.class);
+        assertThat(confirmCount("error")).isEqualTo(1);
         verify(pgCancelService, never()).requestCompensation(any(), anyString(), anyLong(), anyString());
+    }
+
+    private double confirmCount(String result) {
+        return meterRegistry.get("payment.confirm").tag("result", result).counter().count();
     }
 
     private static TossPayment done(Long amount) {

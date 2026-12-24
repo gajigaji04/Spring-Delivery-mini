@@ -78,7 +78,7 @@ docker run -p 8080:8080 \
 - 프록시 뒤 배포 시 `server.forward-headers-strategy`, TLS 종료 위치, JVM 옵션은 배포 환경이 정해진 뒤 결정
 - 커넥션 풀 크기·타임아웃 값은 기본값 수준의 출발점 — 실제 트래픽·인스턴스 수·DB `max_connections`로 조정 (6장)
 - Flyway 도입 전부터 쓰던 DB를 prod로 올릴 일이 생기면 자동 baseline 대신 `flyway baseline -baselineVersion=1`을 한 번 직접 실행
-- Alertmanager 연동·Redis 고가용성은 기존 후속 과제 그대로
+- Redis 고가용성은 기존 후속 과제 그대로. Alertmanager는 compose `monitoring` 프로필에 연결(무료 배포에는 모니터링 없음)
 
 ## 6. 커넥션 풀 · DB 타임아웃
 

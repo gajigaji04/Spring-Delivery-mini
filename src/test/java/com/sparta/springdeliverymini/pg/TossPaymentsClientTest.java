@@ -34,6 +34,7 @@ class TossPaymentsClientTest {
     private final AtomicReference<String> responseBody = new AtomicReference<>("{}");
     private final AtomicLong responseDelayMs = new AtomicLong(0);
     private final List<Recorded> requests = new ArrayList<>();
+    private final List<String> queries = new ArrayList<>();
 
     record Recorded(String method, String path, String authorization, String idempotencyKey, String body) {
     }
@@ -44,6 +45,7 @@ class TossPaymentsClientTest {
         server.createContext("/", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             synchronized (requests) {
+                queries.add(String.valueOf(exchange.getRequestURI().getRawQuery()));
                 requests.add(new Recorded(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
                         exchange.getRequestHeaders().getFirst("Authorization"),
                         exchange.getRequestHeaders().getFirst("Idempotency-Key"), body));
@@ -180,5 +182,27 @@ class TossPaymentsClientTest {
 
         assertThatThrownBy(() -> client(Duration.ofSeconds(2)).getPayment("pk_1"))
                 .isInstanceOf(TossUnknownResultException.class);
+    }
+
+    @Test
+    void 거래_조회는_기간과_이어보기_키로_요청하고_목록을_해석한다() {
+        responseBody.set("""
+                [{"mId":"tvivarepublica","transactionKey":"t2","paymentKey":"pk_1","orderId":"order-1-0123456789abcdef",
+                  "status":"DONE","transactionAt":"2026-12-23T23:30:00+09:00","currency":"KRW","amount":36000}]
+                """);
+
+        List<TossTransaction> transactions = client(Duration.ofSeconds(2)).getTransactions(
+                java.time.LocalDateTime.of(2026, 12, 22, 23, 55), java.time.LocalDateTime.of(2026, 12, 24, 0, 5),
+                "t1", 1000, Duration.ofSeconds(2));
+
+        assertThat(transactions).singleElement().satisfies(t -> {
+            assertThat(t.isApproval()).isTrue();
+            assertThat(t.absoluteAmount()).isEqualTo(36000);
+            assertThat(t.transactionAtIn(java.time.ZoneId.of("Asia/Seoul")))
+                    .isEqualTo(java.time.LocalDateTime.of(2026, 12, 23, 23, 30));
+        });
+        assertThat(requests.getFirst().path()).isEqualTo("/v1/transactions"); // 쿼리는 아래에서
+        assertThat(queries.getFirst()).isEqualTo("startDate=2026-12-22T23%3A55%3A00&endDate=2026-12-24T00%3A05%3A00"
+                + "&limit=1000&startingAfter=t1");
     }
 }
