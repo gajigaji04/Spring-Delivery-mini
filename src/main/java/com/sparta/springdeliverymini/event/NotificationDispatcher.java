@@ -12,15 +12,11 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 알림 기록 → 발송 (V14, docs/architecture.md Kafka 장)
+// 저장된 알림을 발송한다.
 //
-// - Consumer(NotificationService)는 기록만 저장하고, 발송은 여기서 따로 함
-//   → 발송 채널이 느리거나 실패해도 Kafka 메시지 처리(오프셋 진행)를 막지 않고, 발송 실패가 DLT로 가지 않음
-// - 발송할 행을 FOR UPDATE SKIP LOCKED로 잡고 결과(SENT / 실패 기록)를 같은 트랜잭션에서 저장 (OutboxPublisher와 같은 방식)
-//   → 여러 인스턴스가 함께 돌아도 한 알림은 한 인스턴스만 발송
-// - 최소 한 번 발송: 발송은 됐지만 결과 기록 전에 서버가 죽으면 다음에 다시 발송됨
-// - 실패하면 retry-delay 뒤 재시도, max-attempts번 실패하면 FAILED로 남기고 자동 발송 중단
-// - 메트릭: notification.send{result} = sent / retry / failed
+// - Consumer와 나눴기 때문에 발송이 느리거나 실패해도 Kafka 메시지 처리는 막히지 않는다.
+// - SKIP LOCKED로 행을 잡아 서버가 여러 대여도 한 알림은 한 서버만 보낸다.
+// - 보낸 뒤 결과를 기록하기 전에 서버가 죽으면 같은 알림이 한 번 더 갈 수 있다.
 @Slf4j
 @Component
 public class NotificationDispatcher {
@@ -38,13 +34,12 @@ public class NotificationDispatcher {
         this.properties = properties;
         this.clock = clock;
         this.meterRegistry = meterRegistry;
-        // 처음 실패하기 전에도 0으로 노출 → 알림 규칙(increase)이 첫 실패부터 잡음
+        // 0으로 먼저 등록해야 알림 규칙의 increase()가 첫 번째부터 잡는다
         for (String result : List.of("sent", "retry", "failed")) {
             meterRegistry.counter("notification.send", "result", result);
         }
     }
 
-    // 발송 대상 1 batch를 발송하고 결과 반환
     @Transactional
     public DispatchResult dispatchPending() {
         NotificationProperties.Dispatcher dispatcher = properties.dispatcher();
@@ -60,7 +55,7 @@ public class NotificationDispatcher {
                 notification.markSent(LocalDateTime.now(clock));
                 sent++;
             } catch (RuntimeException e) {
-                // 한 건의 실패가 batch의 나머지 발송을 막지 않도록 건별로 기록
+                // 한 건이 실패해도 나머지는 계속 보낸다
                 notification.recordSendFailure(summary(e), LocalDateTime.now(clock),
                         dispatcher.maxAttempts(), dispatcher.retryDelay());
                 if (notification.isSendPending()) {
@@ -92,7 +87,7 @@ public class NotificationDispatcher {
         return message == null ? e.getClass().getName() : e.getClass().getName() + ": " + message;
     }
 
-    // sent: 발송 성공 / retry: 실패했지만 재시도 예정 / failed: 재시도 한도 초과로 FAILED
+    // retry는 다시 시도할 건수, failed는 한도를 넘겨 끝낸 건수
     public record DispatchResult(int sent, int retry, int failed) {
     }
 }

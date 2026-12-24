@@ -2,6 +2,6 @@ package com.sparta.springdeliverymini.dto;
 
 import java.time.LocalDate;
 
-// 정산이 있는 가장 최근 날짜 (GET /api/admin/settlements/latest-date) — 정산이 하나도 없으면 date: null
+// 정산이 없으면 date는 null
 public record LatestSettlementDateResponse(LocalDate date) {
 }

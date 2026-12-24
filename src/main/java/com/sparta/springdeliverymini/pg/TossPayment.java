@@ -8,9 +8,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 
-// 토스 Payment 객체 중 이 서비스가 쓰는 값만 (나머지 필드는 무시 — 카드 번호 일부 등 개인정보를 들고 다니지 않음)
-// status: READY, IN_PROGRESS, WAITING_FOR_DEPOSIT, DONE, CANCELED, PARTIAL_CANCELED, ABORTED, EXPIRED
-// approvedAt: ISO 8601 (yyyy-MM-dd'T'HH:mm:ss±hh:mm)
+// 토스 응답 중 이 서비스가 쓰는 값만 받는다. 카드 번호 같은 개인정보를 들고 있지 않기 위해서다
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record TossPayment(String paymentKey, String orderId, String status, Long totalAmount, Long balanceAmount,
                           String method, String approvedAt) {
@@ -27,12 +25,12 @@ public record TossPayment(String paymentKey, String orderId, String status, Long
         return CANCELED.equals(status);
     }
 
-    // 한 번이라도 승인됐는지 (이후 취소된 것 포함) — 대사용 (V33)
+    // 승인된 뒤 취소된 결제도 포함한다
     public boolean wasApproved() {
         return isDone() || isCanceled() || PARTIAL_CANCELED.equals(status);
     }
 
-    // 취소하고 남은 금액. 잔액이 없는 응답이면 상태로 알 수 있는 경우만 계산하고, 부분 취소처럼 알 수 없으면 예외
+    // 잔액이 없는 응답이면 상태로 계산하고, 부분 취소처럼 알 수 없으면 예외
     public long remainingAmount() {
         if (balanceAmount != null) {
             return balanceAmount;
@@ -46,13 +44,12 @@ public record TossPayment(String paymentKey, String orderId, String status, Long
         throw new TossUnknownResultException("토스페이먼츠 결제의 남은 금액을 알 수 없음 status=" + status);
     }
 
-    // 승인이 끝나지 않았고 앞으로도 승인될 수 없는 상태 — 결제창을 다시 열어야 함
+    // 앞으로도 승인될 수 없어 결제창을 다시 열어야 한다
     public boolean isClosedWithoutApproval() {
         return "ABORTED".equals(status) || "EXPIRED".equals(status);
     }
 
-    // 승인 시각을 서비스 시간대(Asia/Seoul) LocalDateTime으로 — DB 정밀도(마이크로초)에 맞춰 자름
-    // 형식이 다르거나 없으면 null → 호출하는 쪽이 서버 시각으로 대신함
+    // DB 정밀도(마이크로초)에 맞춰 자른다. 값이 없거나 형식이 다르면 null
     public LocalDateTime approvedAtIn(ZoneId zone) {
         if (approvedAt == null || approvedAt.isBlank()) {
             return null;

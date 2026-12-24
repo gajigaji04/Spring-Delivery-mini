@@ -10,14 +10,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-// Outbox 상태 메트릭 (monitoring/alerts.yml, docs/architecture.md Kafka 장)
-//
-// - outbox.events{status=pending|failed}: 발행 대기·발행 포기 건수
-// - outbox.oldest.pending.age.seconds: 가장 오래 기다린 PENDING 이벤트의 대기 시간 (없으면 0)
-//   → 건수만으로는 "많이 쌓였지만 잘 빠지는 중"과 "발행이 멈춤"을 구분할 수 없어 대기 시간을 함께 봄
-// - 값은 수집(scrape) 때마다 DB에서 셈: 여러 인스턴스가 같은 값을 보고, 재시작해도 값이 이어짐
-//   PENDING·FAILED는 부분 인덱스(V14)로 세므로 PUBLISHED가 쌓여도 비용이 일정
-// - DB 조회가 실패하면 Micrometer가 NaN으로 노출 (수집 자체는 실패하지 않음)
+// Outbox 상태 메트릭. 건수만으로는 발행이 밀린 것과 멈춘 것을 구분할 수 없어 가장 오래 기다린 시간도 함께 본다.
+// 수집할 때마다 DB에서 세므로 어느 서버에서든 같은 값이고 재시작해도 이어진다.
+// PENDING과 FAILED는 부분 인덱스로 세어 발행이 끝난 행이 쌓여도 느려지지 않는다.
 @Component
 public class OutboxMetrics {
 

@@ -24,7 +24,7 @@ public interface ReconciliationMismatchRepository extends JpaRepository<Reconcil
     List<ReconciliationMismatch> findAllByStatusAndTypeIn(ReconciliationMismatchStatus status,
                                                           Collection<ReconciliationMismatchType> types);
 
-    // 대사 결과 저장용 — 행 잠금 (관리자의 닫기와 한 번에 하나씩)
+    // 관리자가 닫는 것과 겹치지 않도록 행을 잠근다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM ReconciliationMismatch m WHERE m.status = :status AND m.type IN :types ORDER BY m.id")
     List<ReconciliationMismatch> findAllForUpdate(@Param("status") ReconciliationMismatchStatus status,

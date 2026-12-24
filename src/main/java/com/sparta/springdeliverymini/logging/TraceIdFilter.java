@@ -40,7 +40,7 @@ public class TraceIdFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String traceId = resolveTraceId(request.getHeader(TRACE_ID_HEADER));
         MDC.put(MDC_KEY, traceId);
-        // 체인 실행 전에 넣어야 Security가 바로 응답을 커밋하는 401/403에도 헤더가 붙음
+        // 체인 실행 전에 넣어야 Security가 바로 응답을 커밋하는 401/403에도 헤더가 붙는다
         response.setHeader(TRACE_ID_HEADER, traceId);
 
         long start = System.nanoTime();

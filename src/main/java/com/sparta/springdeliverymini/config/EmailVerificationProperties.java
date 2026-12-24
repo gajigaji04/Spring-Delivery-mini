@@ -6,10 +6,10 @@ import org.springframework.util.StringUtils;
 import java.net.URI;
 import java.time.Duration;
 
-// application.yml의 email-verification.* — 이메일 인증 링크 (V24, service.EmailVerificationService)
-// url: 메일 링크의 프론트 화면 주소. 토큰은 #token= 조각으로 붙임 (PasswordResetProperties와 같은 이유 — 서버 로그·Referer에 남지 않음)
-// ttl: 링크 유효 시간 / resend-cooldown: 같은 회원에게 인증 메일을 다시 보내기까지의 최소 간격
-//   (로그인한 회원이 아무 주소로나 메일을 반복해 보내 메일 폭탄·발송 한도 소진을 일으키지 않도록)
+// email-verification.*
+//
+// url: 메일에 넣을 프론트 주소. 토큰은 서버 로그에 남지 않도록 # 뒤에 붙인다.
+// resend-cooldown: 로그인한 회원이 아무 주소로나 메일을 반복해서 보내지 못하게 한다.
 @ConfigurationProperties(prefix = "email-verification")
 public record EmailVerificationProperties(String url, Duration ttl, Duration resendCooldown) {
 

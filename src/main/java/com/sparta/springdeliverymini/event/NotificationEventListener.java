@@ -9,11 +9,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-// 업무 이벤트 수신 → 알림 기록 저장 (#42)
-// - 메시지 본문은 문자열로 받아 여기서 JSON 해석 → 형식 오류를 InvalidEventMessageException으로 바꿔 재시도 없이 DLT
-// - 처리 중 예외(DB 장애 등)는 그대로 던짐 → KafkaConfig 오류 처리기가 재시도 후 DLT
-// - 같은 메시지가 다시 와도 NotificationService가 eventId로 걸러냄 (최소 한 번 전달 대비)
-// - 리스너는 spring.kafka.listener.auto-startup으로 켜고 끔 (Kafka 없이 돌리는 테스트에서는 끔)
+// 이벤트를 받아 알림으로 저장한다. 형식 오류는 바로 DLT로 가고, DB 장애 같은 예외는 그대로 던져 재시도하게 한다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -31,7 +27,7 @@ public class NotificationEventListener {
                 saved ? "알림 저장" : "중복 무시");
     }
 
-    // 본문 해석·검증 — outbox.delivery=direct일 때 DirectOutboxSender도 같은 규칙으로 해석하도록 공유
+    // DirectOutboxSender도 함께 쓴다
     static DeliveryEventMessage parse(ObjectMapper objectMapper, String value) {
         if (value == null || value.isBlank()) {
             throw new InvalidEventMessageException("본문이 없는 메시지입니다.");

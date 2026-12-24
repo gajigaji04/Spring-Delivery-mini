@@ -8,10 +8,8 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-// Consumer가 처리한 이벤트 (V13) — event_id 기준 멱등성
-// 저장은 repository.ConsumedEventRepository.insertIfAbsent(ON CONFLICT DO NOTHING)로만 함
-//   → JPA save로 넣다 PK 위반이 나면 PostgreSQL 트랜잭션 전체가 중단되므로, 충돌을 예외 없이 "0행"으로 받기 위함
-// 이 엔티티는 조회·스키마 검사(ddl-auto: validate)용
+// 처리한 이벤트의 기록. 같은 이벤트를 두 번 처리하지 않게 한다.
+// JPA로 저장하다 PK 위반이 나면 트랜잭션 전체가 중단되므로 저장은 insertIfAbsent로만 한다
 @Entity
 @Table(name = "consumed_events")
 @Getter

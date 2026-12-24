@@ -8,9 +8,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
-// 주문 거절 사유 조회 — 공통코드(V26)에서 사용 중인 것만
-// 공통코드를 바꾸는 쪽은 운영 관리 모듈(backoffice)뿐이라 여기서는 엔티티 없이 읽기만 함
-// 캐시하지 않음: 관리자가 숨긴 사유가 바로 빠져야 하고, 거절은 드물며 몇 행짜리 PK 조회라 부담이 없음
+// 공통코드에서 사용 중인 거절 사유를 읽는다. 관리자가 숨긴 사유가 바로 빠지도록 캐시하지 않는다
 @Repository
 @RequiredArgsConstructor
 public class OrderRejectReasonRepository {

@@ -6,10 +6,10 @@ import org.springframework.util.StringUtils;
 import java.net.URI;
 import java.time.Duration;
 
-// application.yml의 password-reset.* — 비밀번호 재설정 링크 (V23, service.PasswordResetService)
-// url: 메일 링크의 프론트 화면 주소. 토큰은 쿼리가 아니라 #token= 조각으로 붙임
-//      → 조각은 서버로 전송되지 않아 Vercel·Render 접근 로그, Referer 헤더에 토큰이 남지 않음
-// ttl: 링크 유효 시간 / resend-cooldown: 같은 회원에게 링크를 다시 보내기까지의 최소 간격(메일 폭탄 방지)
+// password-reset.*
+//
+// url: 메일에 넣을 프론트 주소. 토큰을 # 뒤에 붙이면 서버로 전송되지 않아 접근 로그에 남지 않는다.
+// resend-cooldown: 같은 회원에게 다시 보내기까지의 최소 간격
 @ConfigurationProperties(prefix = "password-reset")
 public record PasswordResetProperties(String url, Duration ttl, Duration resendCooldown) {
 

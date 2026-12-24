@@ -1,8 +1,7 @@
 package com.sparta.springdeliverymini.entity;
 
-// 알림 발송 상태 (V14)
-// PENDING → SENT (발송 성공) / PENDING → FAILED (재시도 한도 초과, 자동 발송 중단)
-// SKIPPED: 발송 기능 도입 전에 저장된 기록 — 발송 대상 아님 (마이그레이션에서만 지정)
+// maxAttempts번 실패하면 FAILED로 끝나고 자동으로 다시 보내지 않는다.
+// SKIPPED는 발송 기능이 생기기 전의 기록이라 보내지 않는다
 public enum NotificationSendStatus {
     PENDING, SENT, FAILED, SKIPPED
 }

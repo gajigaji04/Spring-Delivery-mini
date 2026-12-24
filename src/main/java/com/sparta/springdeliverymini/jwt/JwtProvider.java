@@ -23,7 +23,7 @@ public class JwtProvider {
         this.expirationMs = expirationMs;
     }
 
-    // 로그인·재발급 응답의 expiresIn(초) — 클라이언트가 만료 직전에 미리 재발급할 수 있도록
+    // 초 단위. 클라이언트가 만료되기 전에 재발급하는 데 쓴다
     public long getExpirationSeconds() {
         return expirationMs / 1000;
     }
@@ -39,7 +39,7 @@ public class JwtProvider {
                 .compact();
     }
 
-    // 서명 위조, 만료, 형식 오류 시 JwtException 발생
+    // 위조, 만료, 형식 오류면 JwtException
     public Claims parseClaims(String token) {
         return Jwts.parser()
                 .verifyWith(key)

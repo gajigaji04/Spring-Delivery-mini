@@ -5,12 +5,9 @@ import org.springframework.security.oauth2.client.web.DefaultOAuth2Authorization
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 
-// /oauth2/authorization/{provider}[?mode=link] → 공급자 동의 화면으로 보낼 요청 생성 (V22)
-// 기본 구현에 두 가지를 더함
-// 1. 꺼진(키 없는)·없는 공급자면 null → 필터가 요청을 그냥 넘겨 404 (기본 구현은 예외 → 500)
-// 2. mode=link면 연결 요청 쿠키를 읽어 시작 기록 속성(social_link)에 연결할 회원 id를 넣음
-//    쿠키가 없거나 무효면 "invalid"를 넣어 콜백에서 SOCIAL_LINK_EXPIRED로 끝냄
-//    — 무효라고 일반 로그인으로 진행하면 연결하려던 사용자가 모르는 새 계정으로 로그인됨
+// 기본 구현은 없는 공급자에서 500이 나므로 null을 돌려줘 404가 되게 한다.
+// 연결 요청(mode=link)이면 회원 id를 시작 기록에 넣는다. 쿠키가 무효여도 일반 로그인으로 넘기지 않는다.
+// 넘기면 연결하려던 사용자가 새 계정으로 로그인된다
 public class SocialAuthorizationRequestResolver implements OAuth2AuthorizationRequestResolver {
 
     public static final String BASE_URI = DefaultOAuth2AuthorizationRequestResolver.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI;
@@ -55,7 +52,7 @@ public class SocialAuthorizationRequestResolver implements OAuth2AuthorizationRe
                 .build();
     }
 
-    // 경로 끝의 {provider} — /oauth2/authorization/{provider} 외에는 null
+    // 다른 경로면 null
     private static String registrationIdOf(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         String prefix = BASE_URI + "/";

@@ -6,10 +6,9 @@ import org.springframework.util.StringUtils;
 import java.net.URI;
 import java.time.Duration;
 
-// application.yml의 notification.* — 알림 발송 설정 (event.NotificationDispatcher, docs/architecture.md Kafka 장)
-// 값이 없거나 범위를 벗어나면 바인딩 단계에서 예외 → 애플리케이션 기동 실패
-// sender: 발송 채널 — log(기본, 로그 출력) / slack(운영 채널 1곳으로 Incoming Webhook 발송, #69)
-//   알 수 없는 값은 enum 바인딩에서 실패 → 오타로 조용히 로그 발송기가 쓰이지 않도록
+// notification.*
+//
+// sender: log(기본) 또는 slack. enum이라 오타가 있으면 기동하지 않는다.
 @ConfigurationProperties(prefix = "notification")
 public record NotificationProperties(Dispatcher dispatcher, Sender sender, Slack slack) {
 
@@ -22,8 +21,7 @@ public record NotificationProperties(Dispatcher dispatcher, Sender sender, Slack
         if (sender == null) {
             sender = Sender.LOG;
         }
-        // slack을 골랐는데 URL이 없으면 모든 발송이 실패해 FAILED로 쌓이기만 함 → 프로필과 관계없이 기동 시점에 막음
-        // (prod는 ProdProfileGuard가 빈 생성 전에 SLACK_WEBHOOK_URL 이름으로 한 번 더 알려 줌)
+        // URL이 없으면 모든 발송이 실패해 FAILED로 쌓이기만 하므로 기동할 때 막는다
         if (sender == Sender.SLACK) {
             if (slack == null) {
                 throw new IllegalArgumentException("notification.sender=slack이면 notification.slack 설정이 필요합니다.");
@@ -32,10 +30,8 @@ public record NotificationProperties(Dispatcher dispatcher, Sender sender, Slack
         }
     }
 
-    // enabled: 이 인스턴스에서 주기 발송을 할지 (false여도 알림 기록 저장은 계속됨 → 켜진 인스턴스가 발송)
-    // fixed-delay: 한 번 발송을 마친 뒤 다음 조회까지 쉬는 시간 / batch-size: 한 번에 가져오는 알림 수
-    // max-attempts: 발송 실패가 이 횟수에 닿으면 FAILED (자동 발송 중단)
-    // retry-delay: 실패한 알림을 다시 시도하기까지의 간격 (고정 간격 — 알림은 늦게 도착할수록 가치가 떨어져 오래 재시도하지 않음)
+    // enabled가 false여도 알림 기록은 저장되고, 켜진 서버가 발송한다.
+    // max-attempts번 실패하면 FAILED로 끝낸다. 늦은 알림은 가치가 떨어져 고정 간격으로 짧게만 재시도한다
     public record Dispatcher(boolean enabled, Duration fixedDelay, int batchSize, int maxAttempts,
                              Duration retryDelay) {
 
@@ -48,10 +44,8 @@ public record NotificationProperties(Dispatcher dispatcher, Sender sender, Slack
         }
     }
 
-    // Slack Incoming Webhook (#69) — webhook-url은 기본값 없이 SLACK_WEBHOOK_URL 환경변수로만 받음
-    // URL 자체가 발송 권한(비밀 값)이라 오류 메시지·toString에 값을 넣지 않음
-    // connect-timeout: TCP·TLS 연결 상한 / read-timeout: 요청을 보낸 뒤 응답을 받기까지의 상한
-    //   발송은 알림 행을 잠근 트랜잭션 안에서 하므로, 상한이 없으면 Slack 장애 때 잠금·커넥션을 오래 잡음
+    // URL만 알면 누구나 보낼 수 있으므로 비밀 값으로 다룬다. 오류 메시지와 toString에 넣지 않는다.
+    // 알림 행을 잠근 채 발송하므로 시간 제한이 없으면 Slack 장애 때 커넥션을 오래 잡는다
     public record Slack(String webhookUrl, Duration connectTimeout, Duration readTimeout) {
 
         void validate() {
@@ -77,7 +71,7 @@ public record NotificationProperties(Dispatcher dispatcher, Sender sender, Slack
             }
         }
 
-        // 설정 객체가 로그·디버거·actuator 등에 문자열로 찍혀도 URL이 남지 않도록 가림
+        // 로그에 찍혀도 URL이 남지 않게 한다
         @Override
         public String toString() {
             return "Slack[webhookUrl=" + (StringUtils.hasText(webhookUrl) ? "******" : "(없음)")

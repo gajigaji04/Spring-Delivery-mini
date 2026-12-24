@@ -9,13 +9,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.concurrent.ScheduledFuture;
 
-// Outbox 주기 발행 — fixed-delay마다 OutboxPublisher.publishPending() 호출 (#42)
-//
-// - @Scheduled 대신 전용 스레드를 쓰는 이유: @EnableScheduling은 settlement.scheduler.enabled로 켜고 끔(config.SchedulingConfig)
-//   → 정산 스케줄러를 끈 인스턴스에서 이벤트 발행까지 멈추거나, 발행을 위해 정산 스케줄러 설정을 바꾸지 않도록 분리
-// - outbox.publisher.enabled=false면 빈을 만들지 않음 (이벤트 저장은 계속, 켜진 인스턴스가 발행)
-// - 발행이 예외로 끝나도(DB 장애 등) 로그만 남기고 다음 주기에 다시 시도
-// - 종료 시 진행 중인 발행이 끝나기를 잠시 기다림 → 못 끝낸 이벤트는 PENDING으로 남아 다음 기동 때 발행
+// Outbox를 주기적으로 발행한다.
+// @Scheduled를 쓰면 정산 스케줄러를 끈 서버에서 발행까지 멈추므로 전용 스레드를 쓴다.
+// 예외가 나도 다음 주기에 다시 시도하고, 종료할 때 못 끝낸 이벤트는 PENDING으로 남는다.
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "outbox.publisher.enabled", havingValue = "true", matchIfMissing = true)
@@ -30,7 +26,7 @@ public class OutboxPublishScheduler implements SmartLifecycle {
         this.outboxPublisher = outboxPublisher;
         this.properties = properties;
         this.taskScheduler = new ThreadPoolTaskScheduler();
-        this.taskScheduler.setPoolSize(1); // 한 인스턴스 안에서는 한 번에 하나의 batch만 발행
+        this.taskScheduler.setPoolSize(1); // 한 서버에서는 batch를 하나씩만 발행한다
         this.taskScheduler.setThreadNamePrefix("outbox-publisher-");
         this.taskScheduler.setWaitForTasksToCompleteOnShutdown(true);
         this.taskScheduler.setAwaitTerminationSeconds(10);

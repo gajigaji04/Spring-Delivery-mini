@@ -7,23 +7,13 @@ import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-// open-in-view(요청 단위 EntityManager)를 직접 등록하고, 오래 걸리는 경로만 제외 (#76)
-//
-// 왜: Spring Boot 기본 OSIV는 모든 요청에 EntityManager를 열고 응답이 끝날 때 닫음. 한 번이라도 DB를 조회하면
-// 그 커넥션을 EntityManager가 닫힐 때까지 잡고 있어(Spring의 Hibernate 설정 DELAYED_ACQUISITION_AND_HOLD),
-// SSE처럼 응답이 몇 분씩 열려 있는 요청은 그동안 커넥션을 계속 점유함 → 사장님 수십 명 접속만으로 풀(20)이 바닥남.
-// 트랜잭션을 REQUIRES_NEW로 바꿔도 피할 수 없음: OSIV EntityManager는 "진행 중 트랜잭션"이 아니라서
-// 새 트랜잭션이 같은 EntityManager를 그대로 씀 (OwnerOrderStreamIntegrationTest로 확인한 동작).
-//
-// 그래서 spring.jpa.open-in-view=false로 기본 등록을 끄고, 같은 인터셉터를 SSE 경로만 빼고 다시 등록함.
-// 토스 승인도 같은 이유로 제외: 토스 응답을 최대 15초 기다리는데, 그 전에 주문을 조회하며 얻은 커넥션을 계속 쥐어
-// 토스가 느려지면 결제 몇 건(풀 크기)만으로 앱 전체가 멈춤 (장애 실험에서 발견, docs/payment-chaos.md)
-// 다른 API는 지금과 동작이 같고, 제외 경로는 서비스의 @Transactional이 끝나는 즉시 커넥션을 돌려줌
-// (대신 제외 경로의 컨트롤러에서는 지연 로딩을 쓰면 안 됨 — 필요한 값은 서비스 안에서 꺼내 반환)
+// open-in-view를 쓰되 응답이 오래 걸리는 경로만 뺀다.
+// 기본 설정은 요청이 끝날 때까지 DB 커넥션을 쥐므로, SSE 연결이나 토스 응답 대기가 몰리면 풀이 바닥난다.
+// 서비스에서 REQUIRES_NEW를 써도 같은 EntityManager를 쓰기 때문에 피할 수 없다.
+// 제외한 경로의 컨트롤러에서는 지연 로딩을 쓸 수 없다.
 @Configuration
 public class OpenEntityManagerInViewConfig implements WebMvcConfigurer {
 
-    // 응답이 오래 걸리는 경로 — 요청 단위 EntityManager를 열지 않음
     static final String[] LONG_LIVED_PATHS = {"/api/owner/order-events", "/api/payments/toss/confirm"};
 
     private final ObjectProvider<EntityManagerFactory> entityManagerFactory;
@@ -34,7 +24,7 @@ public class OpenEntityManagerInViewConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        // @WebMvcTest처럼 JPA 없이 웹 계층만 띄우는 경우에는 등록하지 않음
+        // @WebMvcTest처럼 JPA 없이 웹 계층만 띄우는 경우에는 등록하지 않는다
         EntityManagerFactory emf = entityManagerFactory.getIfAvailable();
         if (emf == null) {
             return;

@@ -15,7 +15,7 @@ public interface ReconciliationRunRepository extends JpaRepository<Reconciliatio
 
     boolean existsByKindAndTargetDateAndStatus(ReconciliationKind kind, LocalDate targetDate, ReconciliationRunStatus status);
 
-    // 판정을 미룬 결제 없이 끝난 대사가 있는지 — 없으면 그 날짜를 다시 대사
+    // 판단을 미룬 결제 없이 끝난 대사가 없으면 그 날짜를 다시 대사한다
     boolean existsByKindAndTargetDateAndStatusAndInProgressCount(ReconciliationKind kind, LocalDate targetDate,
                                                                  ReconciliationRunStatus status, int inProgressCount);
 }

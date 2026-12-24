@@ -22,9 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
-// 자동으로 판단하지 못한 승인 시도(NEEDS_REVIEW)의 관리자 처리 (V34)
-// - 다시 확인: 복구 작업(PaymentRecoveryProcessor)에 되돌림. 여기서 결제를 직접 기록·취소하지 않음 → 돈을 움직이는 경로는 하나
-// - 닫기: 토스 관리자 화면에서 직접 처리한 뒤 근거를 남김. 돈이 남아 있으면 토스 대사가 PG_ONLY로 다시 찾음
+// 자동으로 판단하지 못한 승인 시도를 관리자가 처리한다.
+// 다시 확인은 복구 작업에 되돌리기만 하고, 여기서 직접 결제를 기록하거나 취소하지 않는다.
 @Slf4j
 @Service
 @Transactional(readOnly = true)
@@ -48,7 +47,7 @@ public class AdminPaymentAttemptService {
     public PaymentAttemptResponse recheck(Long id, String username) {
         User admin = validateAdmin(username);
         if (!tossPaymentsClient.enabled()) {
-            // 복구 작업이 돌지 않는 상태 → 되돌리면 확인되지 않은 채 확인 필요 목록에서만 사라짐
+            // 복구 작업이 돌지 않으면 되돌려도 확인되지 않고 목록에서만 사라진다
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.PG_NOT_CONFIGURED,
                     "토스페이먼츠 결제가 설정되지 않았습니다.");
         }
@@ -67,13 +66,13 @@ public class AdminPaymentAttemptService {
         return PaymentAttemptResponse.from(attempt);
     }
 
-    // 고객 재시도·복구 작업과 같은 행 잠금 → 동시에 결론이 나면 뒤 요청은 바뀐 상태를 보고 409
+    // 복구 작업이 동시에 결론을 내면 뒤 요청은 409
     private PaymentAttempt findForUpdate(Long id) {
         return repository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "승인 시도가 없습니다."));
     }
 
-    // SecurityConfig에서도 ADMIN만 허용하지만, 토큰 발급 후 역할이 바뀐 경우에 대비해 DB 기준으로 한 번 더 확인
+    // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
     private User validateAdmin(String username) {
         User currentUser = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));

@@ -8,11 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
-// 사장님 전환 신청 (V17) — 가입은 모두 CUSTOMER, 관리자가 승인해야 OWNER (docs/api.md 사장님 전환 신청)
-//
-// - 상태 전이(REQUESTED → APPROVED / REJECTED)는 이 엔티티에서만 판단, 위반은 409
-// - 처리자는 요청 값이 아니라 인증된 관리자(DB에서 조회한 User) — Service가 넘김
-// - 승인 시 신청자 역할 변경(User.promoteToOwner)도 같은 메서드에서 → 신청만 승인되고 역할이 안 바뀌는 일 없음
+// 사장님 전환 신청. 신청만 승인되고 역할이 그대로인 일이 없도록 승인과 역할 변경을 같은 메서드에서 한다
 @Entity
 @Table(name = "owner_applications")
 @Getter
@@ -27,7 +23,7 @@ public class OwnerApplication extends BaseEntity {
     @JoinColumn(name = "user_id", nullable = false, updatable = false)
     private User user;
 
-    // 상호 — 관리자가 승인 여부를 판단하는 근거 (실제 사업자 확인은 범위 밖)
+    // 관리자가 승인할지 판단하는 근거
     @Column(nullable = false, length = 50, updatable = false)
     private String businessName;
 
@@ -57,7 +53,6 @@ public class OwnerApplication extends BaseEntity {
         this.requestedAt = requestedAt;
     }
 
-    // 승인 — 신청자를 OWNER로 전환 (CUSTOMER가 아니면 User가 409)
     public void approve(User admin, LocalDateTime now) {
         requireRequested("승인");
         requireDecider(admin, now);
@@ -67,7 +62,7 @@ public class OwnerApplication extends BaseEntity {
         this.decidedAt = now;
     }
 
-    // 거절 — 사유는 신청자에게 그대로 보이므로 필수
+    // 사유는 신청자에게 그대로 보인다
     public void reject(User admin, String reason, LocalDateTime now) {
         requireRequested("거절");
         requireDecider(admin, now);
@@ -88,7 +83,7 @@ public class OwnerApplication extends BaseEntity {
     }
 
     private static void requireDecider(User admin, LocalDateTime now) {
-        // 처리자 없는 승인·거절은 DB CHECK에서도 막지만, 원인을 바로 알 수 있도록 먼저 검사
+        // DB CHECK도 막지만 원인을 바로 알 수 있게 먼저 확인한다
         if (admin == null || now == null) {
             throw new IllegalArgumentException("처리자와 처리 시각이 필요합니다.");
         }

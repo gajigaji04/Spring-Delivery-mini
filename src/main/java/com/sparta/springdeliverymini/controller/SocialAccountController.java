@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-// 소셜 로그인 보조 API (V22) — 로그인 자체는 /oauth2/authorization/{provider} (Spring Security 필터), docs/api.md 소셜 로그인 장
+// 소셜 로그인 자체는 Spring Security 필터가 처리하고, 여기는 공급자 목록과 계정 연결만 다룬다
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
@@ -27,7 +27,7 @@ public class SocialAccountController {
     private final SocialClientRegistrations registrations;
     private final SocialLinkCookies linkCookies;
 
-    // 사용 가능한 공급자 (키가 설정된 것만) — 로그인 화면 버튼 표시용, 토큰 없이 호출 (SecurityConfig permitAll)
+    // 로그인 화면에 보여 줄 공급자. 키가 설정된 것만 준다
     @GetMapping("/social/providers")
     public List<String> providers() {
         return registrations.enabledIds();
@@ -38,8 +38,7 @@ public class SocialAccountController {
         return socialAccountService.getMine(authentication.getName());
     }
 
-    // 연결 시작 — 연결 요청 쿠키(5분)만 발급, 204. 프론트는 이어서 /oauth2/authorization/{provider}?mode=link 로 이동
-    // 쿠키를 받으려면 프론트가 credentials: 'include'로 호출해야 함
+    // 연결 요청 쿠키만 발급한다. 이어서 프론트가 /oauth2/authorization/{provider}?mode=link로 이동한다
     @PostMapping("/me/social-accounts/{provider}/link")
     public ResponseEntity<Void> startLink(@PathVariable String provider, Authentication authentication) {
         Long userId = socialAccountService.startLink(authentication.getName(), provider);

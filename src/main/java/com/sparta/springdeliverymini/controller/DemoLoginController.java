@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-// 배포 데모 체험 — 토큰 없이 호출 (SecurityConfig permitAll), 데모가 꺼져 있으면 빈 목록·404 (service.DemoLoginService)
+// 토큰 없이 호출한다. 데모가 꺼져 있으면 목록은 비어 있고 관리자 체험은 404
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
@@ -28,7 +28,7 @@ public class DemoLoginController {
         return demoLoginService.getAccounts();
     }
 
-    // 응답은 일반 로그인과 같음: Access Token(본문) + Refresh Token(HttpOnly 쿠키)
+    // 응답은 일반 로그인과 같다
     @PostMapping("/demo-login/admin")
     public ResponseEntity<LoginResponse> loginAsDemoAdmin() {
         IssuedTokens tokens = demoLoginService.loginAsDemoAdmin();

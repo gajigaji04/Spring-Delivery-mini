@@ -6,8 +6,7 @@ import com.sparta.springdeliverymini.entity.User;
 
 import java.time.LocalDateTime;
 
-// 사장님 전환 신청 응답 — 신청자 본인·관리자 공통
-// 처리자는 아이디만 (관리자 내부 id는 신청자에게 필요 없음)
+// 신청자에게도 보이므로 처리자는 아이디만 준다
 public record OwnerApplicationResponse(
         Long id,
         Long userId,

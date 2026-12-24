@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDateTime;
 import java.util.Map;
 
-// 배포 데모 데이터 초기화 — ADMIN (SecurityConfig /api/admin/**), 데모가 꺼진 배포는 404 (service.DemoDataResetService)
+// 데모가 꺼진 배포에서는 404
 @RestController
 @RequestMapping("/api/admin/demo-data")
 @RequiredArgsConstructor

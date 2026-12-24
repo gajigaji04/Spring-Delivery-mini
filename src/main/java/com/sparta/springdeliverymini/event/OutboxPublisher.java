@@ -17,23 +17,17 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-// Outbox → Kafka 발행 (#42, docs/architecture.md Kafka 장)
-// 실제 전달은 OutboxSender — 기본은 Kafka(KafkaOutboxSender), 무료 배포(prod-free)는 같은 프로세스 직접 호출(DirectOutboxSender)
+// 저장된 이벤트를 업무 트랜잭션과 따로 발행한다. 실제 전달은 OutboxSender가 한다.
 //
-// - 업무 트랜잭션과 분리된 별도 트랜잭션에서 실행 (OutboxPublishScheduler가 주기 호출)
-//   → Kafka 장애·지연은 이 발행만 늦출 뿐 결제·환불·배달완료 처리에는 영향 없음
-// - 발행할 행을 FOR UPDATE SKIP LOCKED로 잡고, 발행 결과(PUBLISHED / 실패 기록)를 같은 트랜잭션에서 저장
-//   → 여러 인스턴스가 함께 돌아도 한 이벤트는 한 인스턴스만 발행
-// - 최소 한 번 발행: Kafka 저장은 성공했지만 결과 기록 전에 서버가 죽거나 응답이 시간 초과되면 다음에 다시 발행됨
-//   → 같은 eventId가 두 번 갈 수 있고, Consumer가 eventId로 중복을 걸러냄 (consumed_events)
-// - 실패 시 지수 백오프로 재시도, max-attempts번 실패하면 FAILED로 남기고 자동 재시도 중단
-//   (Kafka에 보낼 수 없는 상황이라 DLT 대신 DB에 남김 → 원인 확인 후 운영자가 처리)
+// - SKIP LOCKED로 행을 잡아 서버가 여러 대여도 한 이벤트는 한 서버만 발행한다.
+// - Kafka에 저장된 뒤 결과를 기록하지 못하면 같은 이벤트가 다시 간다. Consumer가 eventId로 거른다.
+// - 재시도 한도를 넘으면 FAILED로 남긴다. Kafka에 보낼 수 없는 상황이라 DLT 대신 DB에 둔다.
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class OutboxPublisher {
 
-    // Kafka 헤더 — Consumer·DLT에서 본문을 열지 않고 이벤트를 식별하기 위함
+    // 본문을 열지 않고도 어떤 이벤트인지 알 수 있게 한다
     public static final String HEADER_EVENT_ID = "eventId";
     public static final String HEADER_EVENT_TYPE = "eventType";
 
@@ -42,7 +36,6 @@ public class OutboxPublisher {
     private final OutboxProperties properties;
     private final Clock clock;
 
-    // 발행 대상 1 batch를 발행하고 결과 반환
     @Transactional
     public PublishResult publishPending() {
         OutboxProperties.Publisher publisher = properties.publisher();
@@ -52,10 +45,9 @@ public class OutboxPublisher {
             return new PublishResult(0, 0, 0);
         }
 
-        // 먼저 모두 보내 놓고 결과를 기다림 — 건별로 기다리면 batch 크기 × 왕복 시간이 걸림
-        // send가 바로 실패하면(Kafka 접속 불가 → 메타데이터를 max.block.ms 동안 기다린 뒤 예외) 나머지는 이번 주기에 보내지 않음
-        //   → 건마다 max.block.ms씩 묶여 batch 크기 × 5초 동안 행 잠금을 쥐는 일을 막음
-        //   보내지 않은 이벤트는 그대로 PENDING(시도 횟수 증가 없음) → 다음 주기에 다시 시도
+        // 모두 보낸 뒤에 결과를 기다린다. 건마다 기다리면 왕복 시간이 건수만큼 쌓인다.
+        // Kafka에 접속할 수 없으면 send마다 max.block.ms씩 막히므로, 바로 실패하면 나머지는 다음 주기로 미룬다.
+        // 미룬 이벤트는 시도 횟수를 늘리지 않는다.
         List<CompletableFuture<?>> futures = new ArrayList<>(events.size());
         for (OutboxEvent event : events) {
             CompletableFuture<?> future = outboxSender.send(event);
@@ -65,7 +57,7 @@ public class OutboxPublisher {
             }
         }
 
-        // batch 전체에 send-timeout 한 번만 적용 (건마다 적용하면 최악의 경우 batch 크기 × timeout 동안 행 잠금 유지)
+        // 행을 잠근 채 기다리므로 시간 제한은 건마다가 아니라 batch 전체에 한 번 건다
         long deadline = System.nanoTime() + publisher.sendTimeout().toNanos();
         int published = 0;
         int retry = 0;
@@ -77,7 +69,7 @@ public class OutboxPublisher {
                 event.markPublished(LocalDateTime.now(clock));
                 published++;
             } catch (InterruptedException e) {
-                // 종료 중 — 이번 batch의 남은 결과는 기록하지 않음(PENDING 유지 → 다음에 재발행, Consumer가 중복 제거)
+                // 종료 중이면 남은 결과를 기록하지 않는다. PENDING으로 남아 다음에 다시 발행한다
                 Thread.currentThread().interrupt();
                 break;
             } catch (ExecutionException | TimeoutException | RuntimeException e) {
@@ -108,7 +100,7 @@ public class OutboxPublisher {
         return message == null ? e.getClass().getName() : e.getClass().getName() + ": " + message;
     }
 
-    // published: 발행 성공 / retry: 실패했지만 재시도 예정 / failed: 재시도 한도 초과로 FAILED
+    // retry는 다시 시도할 건수, failed는 한도를 넘겨 끝낸 건수
     public record PublishResult(int published, int retry, int failed) {
     }
 }

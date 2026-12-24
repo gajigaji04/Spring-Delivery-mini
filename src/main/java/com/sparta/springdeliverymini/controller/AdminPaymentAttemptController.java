@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-// 자동으로 판단하지 못한 토스 승인의 관리자 처리 (V34) — ADMIN만 (SecurityConfig의 /api/admin/**, Service에서도 확인)
+// 자동으로 판단하지 못한 토스 승인을 관리자가 처리한다
 @RestController
 @RequestMapping("/api/admin/payment-attempts")
 @RequiredArgsConstructor
@@ -31,7 +31,7 @@ public class AdminPaymentAttemptController {
                 authentication.getName()));
     }
 
-    // 토스에 다시 확인 — 결과는 다음 복구 주기에 반영
+    // 결과는 다음 복구 주기에 반영된다
     @PatchMapping("/{id}/recheck")
     public PaymentAttemptResponse recheck(@PathVariable Long id, Authentication authentication) {
         return adminPaymentAttemptService.recheck(id, authentication.getName());

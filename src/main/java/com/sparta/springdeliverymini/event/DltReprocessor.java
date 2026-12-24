@@ -26,31 +26,23 @@ import java.util.Properties;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
-// DLT 메시지를 원래 토픽으로 다시 발행하는 수동 재처리 도구 (#52, docs/architecture.md Kafka 장)
-// 실행은 DltReprocessRunner(CLI, dlt-reprocess 프로필) — 원인을 고친 뒤 운영자가 직접 실행
+// DLT 메시지를 원래 토픽으로 다시 보낸다. 원인을 고친 뒤 운영자가 DltReprocessRunner로 실행한다.
 //
-// - 재발행: 키·본문·업무 헤더(eventId·eventType 등)는 그대로, DLT가 붙인 kafka_dlt-* 헤더만 제거
-//   → 다시 실패하면 오류 처리기가 새 원인으로 헤더를 다시 붙여 DLT로 보냄
-// - 중복 알림 방지의 최종 근거는 Consumer의 consumed_events(eventId PK): 같은 메시지를 여러 번 재발행해도 알림은 한 번
-// - 전체 재처리(reprocessAll): 진행 위치를 Consumer 그룹(GROUP_ID) 오프셋으로 기록
-//   · 한 건 재발행 성공(브로커 저장 확인) 뒤에만 그 건의 오프셋을 커밋 → 다시 실행하면 처리한 건은 건너뛰고 이어서 처리
-//   · 재발행이 실패하면 그 건에서 멈춤(뒤 건도 보내지 않음) → 같은 파티션 순서를 지키고, 다시 실행하면 실패한 건부터
-//   · 전송 성공 후 커밋 전에 죽으면 다음 실행에서 한 번 더 보냄 → Consumer 멱등성이 걸러냄
-//   · 시작 시점의 끝 오프셋까지만 읽음 → 재처리 중 다시 실패해 DLT로 돌아온 메시지를 같은 실행에서 또 보내는 반복을 막음
-// - 지정 재처리(reprocessOne): 한 건만 보냄. 그룹 오프셋은 바꾸지 않음(앞 건을 처리한 것으로 만들지 않도록)
-// - 재발행해도 결과가 같은 메시지는 보내지 않고 건너뜀: 형식 오류(InvalidEventMessageException), 원래 토픽이 업무 토픽이 아닌 메시지
-// - 여러 실행이 동시에 돌지 않도록 하는 락은 DltReprocessRunner가 잡음
+// - 한 건을 보낸 것이 확인된 뒤에 그 오프셋을 커밋한다. 실패하면 거기서 멈춰 순서를 지키고, 다시 실행하면 이어서 처리한다.
+// - 보낸 뒤 커밋하기 전에 죽으면 한 번 더 보내지만 Consumer가 eventId로 거른다.
+// - 시작할 때의 끝 오프셋까지만 읽는다. 다시 실패해 DLT로 돌아온 메시지를 계속 보내지 않기 위해서다.
+// - 형식 오류처럼 다시 보내도 결과가 같은 메시지는 건너뛴다.
 @Slf4j
 @Component
 public class DltReprocessor {
 
-    // 재처리 진행 위치를 기록하는 Consumer 그룹 (알림 Consumer 그룹 notification과 별개)
+    // 알림 Consumer 그룹과 따로 진행 위치를 기록한다
     public static final String GROUP_ID = "dlt-reprocessor";
-    // DeadLetterPublishingRecoverer가 붙이는 헤더 (원래 토픽·파티션·오프셋·예외 정보)
+    // DeadLetterPublishingRecoverer가 붙이는 헤더
     static final String DLT_HEADER_PREFIX = KafkaHeaders.PREFIX + "dlt-";
 
     private static final Duration POLL_TIMEOUT = Duration.ofMillis(500);
-    // 끝 오프셋 전인데 이 시간 동안 아무것도 읽지 못하면 실패로 끝냄 (브로커 장애에서 무한 대기하지 않도록)
+    // 브로커 장애 때 끝없이 기다리지 않게 한다
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(30);
 
     private final ConsumerFactory<String, String> consumerFactory;
@@ -64,7 +56,7 @@ public class DltReprocessor {
         this.properties = properties;
     }
 
-    // republished: 재발행 성공 / skipped: 보내지 않고 건너뜀 / failure: 멈춘 지점(없으면 null → 전부 처리)
+    // failure는 멈춘 지점이고, 모두 처리했으면 null
     public record Result(int republished, int skipped, Failure failure) {
 
         public boolean succeeded() {
@@ -75,7 +67,6 @@ public class DltReprocessor {
     public record Failure(int partition, long offset, String reason) {
     }
 
-    // DLT 전체 중 아직 처리하지 않은 메시지(그룹 커밋 오프셋 ~ 시작 시점 끝 오프셋)를 파티션 순서대로 재발행
     public Result reprocessAll() {
         try (Consumer<String, String> consumer = createConsumer()) {
             List<TopicPartition> partitions = partitionsOf(consumer);
@@ -118,11 +109,11 @@ public class DltReprocessor {
                         } else {
                             skipped++;
                         }
-                        // 재발행이 확인된(또는 건너뛴) 건만 진행 위치로 기록
+                        // 보냈거나 건너뛴 건만 기록한다
                         try {
                             consumer.commitSync(Map.of(partition, new OffsetAndMetadata(record.offset() + 1)));
                         } catch (RuntimeException e) {
-                            // 이미 보낸 건이라 다시 실행하면 한 번 더 보냄 → Consumer 멱등성이 걸러냄
+                            // 이미 보낸 건이라 다시 실행하면 한 번 더 가지만 Consumer가 거른다
                             return new Result(republished, skipped, new Failure(record.partition(), record.offset(),
                                     "재발행 후 진행 위치 기록 실패: " + describe(e)));
                         }
@@ -133,7 +124,7 @@ public class DltReprocessor {
         }
     }
 
-    // DLT의 partition·offset 한 건만 재발행 (그룹 오프셋은 바꾸지 않음)
+    // 앞 메시지까지 처리한 것으로 보이지 않도록 그룹 오프셋은 바꾸지 않는다
     public Result reprocessOne(int partitionNumber, long offset) {
         try (Consumer<String, String> consumer = createConsumer()) {
             TopicPartition partition = new TopicPartition(properties.deadLetterTopic(), partitionNumber);
@@ -153,7 +144,7 @@ public class DltReprocessor {
             while (System.nanoTime() < deadline) {
                 for (ConsumerRecord<String, String> record : consumer.poll(POLL_TIMEOUT).records(partition)) {
                     if (record.offset() != offset) {
-                        // 지정한 오프셋 자리에 메시지가 없음 (트랜잭션 마커 등) → 다음 메시지를 대신 보내지 않음
+                        // 그 자리에 메시지가 없으면 다음 메시지를 대신 보내지 않는다
                         throw new IllegalArgumentException("DLT 파티션 " + partitionNumber + " 오프셋 " + offset
                                 + "에 메시지가 없습니다.");
                     }
@@ -167,7 +158,6 @@ public class DltReprocessor {
         }
     }
 
-    // 한 건 처리 결과: 재발행 / 건너뜀 / 실패
     private record Outcome(boolean republished, Failure failure) {
     }
 
@@ -184,7 +174,7 @@ public class DltReprocessor {
             return new Outcome(false, null);
         }
 
-        // 파티션은 지정하지 않음 → 키(주문 id)로 정해져 같은 주문의 이벤트가 원래처럼 한 파티션에 모임
+        // 파티션을 지정하지 않아야 키(주문 id)로 원래 파티션에 들어간다
         ProducerRecord<String, String> republish = new ProducerRecord<>(
                 originalTopic, null, record.key(), record.value(), businessHeaders(record));
         try {
@@ -201,7 +191,7 @@ public class DltReprocessor {
         return new Outcome(true, null);
     }
 
-    // kafka_dlt-* 를 뺀 나머지 헤더 (업무 헤더 eventId·eventType 등)
+    // eventId 같은 업무 헤더만 남긴다. 다시 실패하면 DLT 헤더는 새로 붙는다
     static RecordHeaders businessHeaders(ConsumerRecord<?, ?> record) {
         RecordHeaders headers = new RecordHeaders();
         for (Header header : record.headers()) {
@@ -212,7 +202,7 @@ public class DltReprocessor {
         return headers;
     }
 
-    // 리스너 예외는 ListenerExecutionFailedException으로 감싸여 오므로 예외·원인 클래스를 모두 확인
+    // 리스너 예외는 ListenerExecutionFailedException으로 감싸여 와서 원인 클래스도 확인한다
     private static boolean isInvalidMessage(ConsumerRecord<?, ?> record) {
         String invalid = InvalidEventMessageException.class.getName();
         return invalid.equals(header(record, KafkaHeaders.DLT_EXCEPTION_FQCN))
@@ -221,16 +211,15 @@ public class DltReprocessor {
 
     private Consumer<String, String> createConsumer() {
         Properties overrides = new Properties();
-        // 진행 위치는 재발행 성공 후 직접 커밋 (자동 커밋이면 보내기 전에 처리한 것으로 기록될 수 있음)
+        // 자동 커밋이면 보내기 전에 처리한 것으로 기록될 수 있다
         overrides.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
         overrides.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        // DLT가 아직 없을 때 조회만으로 브로커가 기본 설정(파티션 1)으로 만들지 않도록
-        // → 원래 토픽과 파티션 수가 다른 DLT가 생기면 오류 처리기가 원래 파티션 번호로 보내지 못함 (KafkaConfig)
+        // 조회만으로 DLT가 만들어지면 파티션 수가 원래 토픽과 달라질 수 있다
         overrides.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, "false");
         return consumerFactory.createConsumer(GROUP_ID, null, null, overrides);
     }
 
-    // 파티션 번호 순서로 정렬 (실행마다 같은 순서로 처리·기록)
+    // 실행할 때마다 같은 순서로 처리한다
     private List<TopicPartition> partitionsOf(Consumer<String, String> consumer) {
         List<PartitionInfo> infos = consumer.partitionsFor(properties.deadLetterTopic());
         if (infos == null || infos.isEmpty()) {

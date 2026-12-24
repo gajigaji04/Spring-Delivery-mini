@@ -15,9 +15,8 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
-// PG 승인 시도 기록 (V32) — 토스 승인 호출 앞뒤의 짧은 트랜잭션
-// RECORDED·COMPENSATED는 여기서 바꾸지 않음: 결제 행·보상 취소 요청과 같은 트랜잭션이어야 하므로
-// PaymentService·PgCancelService가 직접 바꿈
+// 토스 승인을 부르기 전후로 승인 시도를 저장한다.
+// RECORDED와 COMPENSATED는 결제나 취소 요청과 같은 트랜잭션이어야 해서 PaymentService, PgCancelService가 바꾼다.
 @Service
 @RequiredArgsConstructor
 public class PaymentAttemptService {
@@ -26,8 +25,7 @@ public class PaymentAttemptService {
     private final PaymentRecoveryProperties properties;
     private final Clock clock;
 
-    // 승인 호출 직전 — 반환되면 이미 커밋된 상태라 이후 서버가 죽어도 복구 작업이 찾을 수 있음
-    // 저장에 실패하면 예외 → 토스 승인을 부르지 않음 (기록 없는 승인을 만들지 않기 위해)
+    // 저장에 실패하면 예외가 나서 토스 승인도 부르지 않는다
     @Transactional
     public void begin(TossConfirmRequest request) {
         LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
@@ -42,15 +40,14 @@ public class PaymentAttemptService {
                     "이 주문의 결제가 아닙니다. 결제를 다시 시작해 주세요.");
         }
         if (attempt.isCompensated()) {
-            // 토스는 같은 멱등 키에 처음 승인 응답을 그대로 돌려줌 → 막지 않으면 취소된 결제를 승인된 것으로 기록하게 됨
+            // 토스는 같은 멱등 키에 처음 승인 응답을 돌려주므로, 막지 않으면 취소된 결제를 기록하게 된다
             throw alreadyCompensated();
         }
-        if (!attempt.isRecorded()) { // 동시에 온 같은 요청이 방금 기록했다면 그대로 둠 (기록 단계에서 처음 결과를 돌려줌)
+        if (!attempt.isRecorded()) {
             attempt.reopen(nextCheckAt);
         }
     }
 
-    // 토스가 명확히 거절 — 동시에 온 같은 요청이 먼저 결론을 냈으면 그대로 둠
     @Transactional
     public void rejected(String paymentKey, String error) {
         repository.findByPaymentKeyForUpdate(paymentKey).filter(PaymentAttempt::isOpen)

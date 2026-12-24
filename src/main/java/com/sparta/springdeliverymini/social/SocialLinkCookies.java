@@ -13,15 +13,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
-// 기존 회원의 소셜 계정 연결 요청 쿠키 (V22) — "이 브라우저의 로그인한 회원 X가 공급자 P를 연결하려 함"
-//
-// 흐름: POST /api/users/me/social-accounts/{provider}/link (Bearer 인증) → 이 쿠키 발급
-//      → 프론트가 /oauth2/authorization/{provider}?mode=link 로 이동 → 쿠키를 읽어 로그인 시작 기록에 회원 id를 넣고 쿠키는 지움
-// 왜 쿠키인가: 공급자로 가는 이동은 페이지 전체 이동이라 Authorization 헤더(메모리의 Access Token)를 실을 수 없음
-//   - URL에 연결 티켓을 넣으면 기록·로그에 남고, 그 티켓을 얻은 사람이 자기 소셜 계정을 남의 회원에 연결할 수 있음
-//   - HttpOnly 쿠키는 연결 요청을 만든 브라우저에만 있고 JS로 읽거나 옮길 수 없음
-// 서명(SocialCookieSigner)으로 회원 id 변조를 막고, 5분 지나면 무효
-// SameSite·Secure는 Refresh 쿠키와 같은 설정 — 프론트(5173)와 API(8090)가 같은 사이트일 때 Strict로도 전송됨
+// 로그인한 회원이 소셜 계정을 연결하려 한다는 것을 담는 쿠키. 5분 뒤 만료되고 서명으로 회원 id 변조를 막는다.
+// 공급자로 갈 때는 페이지 전체가 이동해 Authorization 헤더를 실을 수 없다.
+// URL에 넣으면 그 값을 얻은 사람이 자기 소셜 계정을 남의 회원에 연결할 수 있어 쿠키를 쓴다.
 @Component
 @RequiredArgsConstructor
 public class SocialLinkCookies {
@@ -43,7 +37,7 @@ public class SocialLinkCookies {
         return base("").maxAge(Duration.ZERO).build();
     }
 
-    // 연결할 회원 id — 쿠키가 없거나 서명 불일치·만료·다른 공급자면 empty
+    // 서명이 다르거나 만료됐거나 다른 공급자면 비어 있다
     public Optional<Long> read(HttpServletRequest request, String provider) {
         Cookie cookie = WebUtils.getCookie(request, NAME);
         if (cookie == null) {

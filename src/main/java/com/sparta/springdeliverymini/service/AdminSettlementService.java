@@ -37,16 +37,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-// 관리자 정산 관리 — 조회, 확정(PENDING → CONFIRMED), 지급(CONFIRMED → PAID), 누락·실패분 재집계
-// 상태 전이 규칙은 Settlement 엔티티가 판단 (위반 시 InvalidSettlementStatusException → 409)
-//
-// 감사 기록 (#39, docs/settlement-policy.md 10장)
-// - 확정·지급할 때마다 상태 변경 이력(SettlementStatusHistory)을 같은 트랜잭션에서 저장
-// - 처리자는 요청 값이 아니라 validateAdmin이 DB에서 조회한 인증된 관리자 → 다른 사람 이름으로 기록할 방법이 없음
+// 관리자의 정산 조회, 확정, 지급, 재집계.
+// 확정과 지급을 할 때마다 같은 트랜잭션에서 이력을 남긴다. 처리자는 요청 값이 아니라 인증된 관리자다.
 @Slf4j
 @Service
 @Transactional(readOnly = true)
-@RequiredArgsConstructor // final 필드를 받는 생성자 자동 생성 (생성자 주입)
+@RequiredArgsConstructor
 public class AdminSettlementService {
 
     private final SettlementRepository settlementRepository;
@@ -55,10 +51,9 @@ public class AdminSettlementService {
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
     private final SettlementAggregationService settlementAggregationService;
-    private final DemoAdminScope demoAdminScope; // 데모 관리자는 데모 매장 정산만
-    private final Clock clock; // 확정·지급 시각 기준 (config.TimeConfig, Asia/Seoul)
+    private final DemoAdminScope demoAdminScope;
+    private final Clock clock;
 
-    // 날짜별 정산 목록 — status가 있으면 그 상태만
     public List<SettlementResponse> getSettlements(LocalDate date, SettlementStatus status, String username) {
         User admin = validateAdmin(username);
         List<Settlement> settlements = demoAdminScope.filterByStore(admin, (status == null)
@@ -66,7 +61,7 @@ public class AdminSettlementService {
                 : settlementRepository.findAllBySettlementDateAndStatusOrderById(date, status),
                 settlement -> settlement.getStore().getId());
 
-        // 이력은 정산마다 따로 조회하지 않고 한 번에 가져와 정산별로 묶음 (N+1 방지)
+        // 정산마다 이력을 따로 조회하지 않는다
         Map<Long, List<SettlementStatusHistory>> histories = settlements.isEmpty() ? Map.of()
                 : settlementStatusHistoryRepository
                 .findAllWithActor(settlements.stream().map(Settlement::getId).toList()).stream()
@@ -76,8 +71,7 @@ public class AdminSettlementService {
                 .toList();
     }
 
-    // 정산이 있는 가장 최근 날짜 — 관리자 화면이 날짜를 하드코딩하지 않고 데이터가 있는 날로 열리도록
-    // 데모 관리자는 데모 매장 정산 기준(다른 매장 날짜로 열리면 빈 목록이 보임). 정산이 하나도 없으면 빈 값 → 화면은 어제로
+    // 관리자 화면이 데이터가 있는 날짜로 열리게 한다. 데모 관리자는 데모 매장 기준
     public Optional<LocalDate> getLatestSettlementDate(String username) {
         User admin = validateAdmin(username);
         if (!demoAdminScope.isDemoAdmin(admin)) {
@@ -87,7 +81,7 @@ public class AdminSettlementService {
         return storeIds.isEmpty() ? Optional.empty() : settlementRepository.findLatestSettlementDateByStoreIds(storeIds);
     }
 
-    // 정산 1건의 상태 변경 이력 (기록 순) — V11 전에 일어난 전이는 이력이 없음
+    // V11 전에 바뀐 상태는 이력이 없다
     public List<SettlementStatusHistoryResponse> getHistories(Long settlementId, String username) {
         User admin = validateAdmin(username);
         Settlement settlement = settlementRepository.findById(settlementId)
@@ -98,7 +92,6 @@ public class AdminSettlementService {
                 .toList();
     }
 
-    // 집계 실패 기록 목록 (최근 실패 순) — status가 있으면 그 상태만 (FAILED = 재집계 대상)
     public List<SettlementAggregationFailureResponse> getAggregationFailures(
             SettlementAggregationFailureStatus status, String username) {
         User admin = validateAdmin(username);
@@ -109,7 +102,6 @@ public class AdminSettlementService {
         return failures.stream().map(SettlementAggregationFailureResponse::from).toList();
     }
 
-    // 정산 확정 — PENDING → CONFIRMED, 확정 시각·처리자 기록
     @Transactional
     public SettlementResponse confirm(Long settlementId, String username) {
         User admin = validateAdmin(username);
@@ -124,8 +116,7 @@ public class AdminSettlementService {
         return toResponse(settlement);
     }
 
-    // 정산 지급 — CONFIRMED → PAID, 지급 시각·처리자 기록
-    // 이미 지급된 정산이면 409 (지급 시각·이력은 처음 값 유지)
+    // 이미 지급된 정산이면 409
     @Transactional
     public SettlementResponse pay(Long settlementId, String username) {
         User admin = validateAdmin(username);
@@ -134,24 +125,18 @@ public class AdminSettlementService {
         SettlementStatus before = settlement.getStatus();
         settlement.markPaid(LocalDateTime.now(clock));
         settlementStatusHistoryRepository.save(SettlementStatusHistory.paid(settlement, admin));
-        // 지급 상태 변경 로그 — 송금 연동 전이라 지급 이력 추적의 보조 근거 (계좌 등 개인정보는 다루지 않음)
         log.info("정산 지급 settlementId={}, storeId={}, settlementDate={}, settlementAmount={}, status={}->{}, actorId={}",
                 settlement.getId(), settlement.getStore().getId(), settlement.getSettlementDate(),
                 settlement.getSettlementAmount(), before, settlement.getStatus(), admin.getId());
         return toResponse(settlement);
     }
 
-    // 누락·실패분 재집계 — 정산이 없는 매장·날짜만 새로 집계 (기존 정산은 상태와 관계없이 다시 계산하지 않음)
-    // - storeId 없음: 그 날짜의 집계 대상 매장 전체. 이미 정산이 있는 매장은 건너뜀 → 여러 번 요청해도 결과가 같음
-    // - storeId 있음: 그 매장만. 이미 정산이 있으면 409 (PENDING·CONFIRMED·PAID 모두 재집계 불가)
-    // - 실제 집계는 스케줄러와 같은 SettlementAggregationService → 매장 행 잠금·UNIQUE로 동시 실행에도 중복 없음
-    //
-    // 트랜잭션을 걸지 않음(NOT_SUPPORTED): 집계는 매장마다 따로 커밋해야 하는데,
-    // 여기서 트랜잭션을 열면 그 안에 합쳐져 한 매장의 실패가 전체를 롤백시키고 클래스 기본값(readOnly)도 물려받음
+    // 정산이 없는 매장만 새로 집계한다. 매장을 지정했는데 이미 정산이 있으면 409.
+    // 집계는 매장마다 따로 커밋해야 하므로 여기서 트랜잭션을 열지 않는다
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SettlementReaggregationResponse reaggregate(LocalDate date, Long storeId, String username) {
         User admin = validateAdmin(username);
-        // 데모 관리자는 데모 매장을 지정해야 함 (매장 없이 요청하면 다른 방문자 매장까지 집계되므로)
+        // 매장 없이 요청하면 다른 방문자의 매장까지 집계된다
         if (demoAdminScope.isDemoAdmin(admin)) {
             demoAdminScope.requireStore(admin, storeId);
         }
@@ -167,7 +152,7 @@ public class AdminSettlementService {
 
         List<StoreResult> results = settlementAggregationService.reaggregate(date, storeId, admin);
 
-        // 매장을 지정했는데 이미 정산이 있으면 잘못된 대상 → 조용히 건너뛰지 않고 현재 상태와 함께 거부
+        // 매장을 지정한 요청은 조용히 건너뛰지 않고 이유를 알려 준다
         if (storeId != null && results.stream().anyMatch(result -> result.outcome() == Outcome.ALREADY_EXISTS)) {
             String status = settlementRepository.findByStoreIdAndSettlementDate(storeId, date)
                     .map(settlement -> settlement.getStatus().name())
@@ -182,10 +167,8 @@ public class AdminSettlementService {
         return response;
     }
 
-    // SecurityConfig에서도 ADMIN만 허용하지만, 토큰 발급 후 역할이 바뀐 경우에 대비해 DB 기준으로 한 번 더 확인
-    // 확인한 관리자를 돌려줌 → 감사 기록의 처리자로 사용
+    // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
     private User validateAdmin(String username) {
-        // 토큰은 유효하지만 그 사이 회원이 삭제된 경우 → 401
         User currentUser = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
         if (currentUser.getRole() != Role.ADMIN) {
@@ -194,13 +177,13 @@ public class AdminSettlementService {
         return currentUser;
     }
 
-    // 상태를 바꿀 정산은 행 잠금으로 조회 → 동시에 같은 정산을 확정·지급해도 한 번만 성공
+    // 동시에 확정하거나 지급해도 한 번만 성공하도록 행을 잠근다
     private Settlement findForUpdate(Long settlementId) {
         return settlementRepository.findByIdForUpdate(settlementId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "정산이 없습니다."));
     }
 
-    // 방금 저장한 이력까지 포함해 응답 (조회 전에 자동 flush되어 새 이력도 함께 읽힘)
+    // 방금 저장한 이력도 조회 전에 flush되어 함께 나온다
     private SettlementResponse toResponse(Settlement settlement) {
         return SettlementResponse.from(settlement,
                 settlementStatusHistoryRepository.findAllWithActor(List.of(settlement.getId())));

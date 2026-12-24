@@ -22,24 +22,19 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
-@RequiredArgsConstructor // final 필드를 받는 생성자 자동 생성 (생성자 주입)
+@RequiredArgsConstructor
 public class OrderController {
 
     private final OrderService orderService;
 
-    // COSTOMER만 주문 생성 가능
-    // CUSTOMER 권한 확인은 SecurityConfig에서 토큰의 role로 처리 (OWNER → 403)
-    // Idempotency-Key(선택, V28): 같은 키로 다시 보내면 새로 만들지 않고 이미 만든 주문을 201로 돌려줌 (없으면 매번 새 주문)
+    // 같은 Idempotency-Key로 다시 보내면 이미 만든 주문을 돌려준다. 키가 없으면 매번 새 주문
     @PostMapping("/orders")
     public ResponseEntity<OrderResponse> createOrder(
             @Valid @RequestBody OrderCreateRequest request,
             @RequestHeader(name = PaymentController.IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             Authentication authentication) {
-
-        // 주문자는 토큰에서 꺼낸 아이디로 Service에서 조회
         CreatedOrder created = orderService.createOrder(request, authentication.getName(), idempotencyKey);
 
-        // 주문 생성 성공 시 201 Created와 생성된 주문 정보 반환
         ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
         if (created.replayed()) {
             response.header(PaymentController.REPLAYED_HEADER, "true");
@@ -47,10 +42,8 @@ public class OrderController {
         return response.body(created.order());
     }
 
-    // 주문 목록 — 페이지 단위 (?page=0&size=20, size 최대 100), 본문은 배열 그대로이고 페이지 정보는 응답 헤더
-    // ?afterId=를 주면 keyset 페이징 (#54): 마지막으로 받은 주문 id 다음부터 조회 → 뒤쪽 페이지도 응답 시간이 일정
-    //   다음 요청 위치는 응답 헤더 X-Next-After-Id (다음 페이지가 있을 때만). page와 함께 주면 어느 쪽 기준인지 모호해 400
-    //   page 방식은 기존 클라이언트 호환을 위해 그대로 유지
+    // 본문은 배열이고 페이지 정보는 응답 헤더로 준다.
+    // afterId를 주면 그 주문 다음부터 조회한다. page와 함께 주면 어느 쪽 기준인지 알 수 없어 400
     @GetMapping("/orders")
     public ResponseEntity<List<OrderResponse>> getOrders(
             @RequestParam(required = false) Integer page,
@@ -58,7 +51,6 @@ public class OrderController {
             @RequestParam(required = false) Long afterId,
             Authentication authentication
     ) {
-        // JWT에서 현재 로그인한 사용자의 username을 가져와 주문 조회
         if (afterId != null) {
             if (page != null) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "page와 afterId는 함께 사용할 수 없습니다.");
@@ -73,14 +65,11 @@ public class OrderController {
                 OrderResponse::id);
     }
 
-    // 주문 단건 조회 (#62) — CUSTOMER·OWNER만(SecurityConfig), 본인 주문·본인 매장 주문인지는 Service에서 DB 기준으로 확인
-    // 목록 응답 필드 + 결제 정보(결제 전이면 null)
     @GetMapping("/orders/{id}")
     public OrderDetailResponse getOrder(@PathVariable Long id, Authentication authentication) {
         return orderService.getOrder(id, authentication.getName());
     }
 
-    // Patch: 주문 삭제가 아닌 주문요청 -> 주문취소로 상태 변경 위함
     @PatchMapping("/orders/{id}/cancel")
     public ResponseEntity<Void> cancelOrder(
             @PathVariable Long id,
@@ -91,13 +80,12 @@ public class OrderController {
         return ResponseEntity.noContent().build();
     }
 
-    // 고를 수 있는 주문 거절 사유 (사장님 거절 화면용)
     @GetMapping("/order-reject-reasons")
     public List<OrderRejectReasonResponse> getRejectReasons() {
         return orderService.getRejectReasons();
     }
 
-    // OWNER의 주문 거절 — 수락 대기 주문만, 결제는 전액 자동 취소 (V27)
+    // 수락 대기 주문만 거절할 수 있고 결제는 전액 취소된다
     @PatchMapping("/orders/{id}/reject")
     public ResponseEntity<Void> rejectOrder(
             @PathVariable Long id,
@@ -108,8 +96,7 @@ public class OrderController {
         return ResponseEntity.noContent().build();
     }
 
-    // OWNER만 주문 상태 변경 가능 (결제완료 → 주문수락, 주문수락 → 배달완료)
-    // 권한·본인 메뉴 여부·상태 전이 검증은 Service에서 처리
+    // 수락, 조리 시작, 배달 시작, 배달 완료. 순서는 Order가 확인한다
     @PatchMapping("/orders/{id}/status")
     public ResponseEntity<Void> statusOrder(
             @PathVariable Long id,
@@ -122,7 +109,6 @@ public class OrderController {
                 request.status()
         );
 
-        // 상태 변경 성공 시 204 No Content
         return ResponseEntity.noContent().build();
     }
 }

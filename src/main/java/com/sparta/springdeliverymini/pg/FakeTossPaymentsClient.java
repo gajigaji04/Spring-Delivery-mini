@@ -17,20 +17,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-// 가짜 PG (toss.payments.mode=fake) — 토스 서버에 접속하지 않고 결제창 인증·승인·조회·취소를 메모리에서 흉내 (V21)
-//
-// 왜 두는지
-// - 토스 테스트 키도 실제 돈은 오가지 않지만, 키 없이·인터넷 없이 전체 결제 흐름을 시연하고
-//   실제 토스에서는 일부러 만들기 어려운 장애(승인됐는데 응답 유실, PG 지연)를 버튼 하나로 재현하기 위함
-// - 서버 코드(TossPaymentService·PgCancelProcessor)는 실제 토스와 똑같이 동작 — 이 클래스만 바뀜
-//
-// 토스 동작 중 흉내 내는 것
-// - 결제창 인증(authorize)한 금액·주문번호와 승인 요청이 다르면 거절
-// - 같은 멱등 키의 승인 재요청은 처음 결과를 그대로 돌려줌, 키 없이 다시 승인하면 ALREADY_PROCESSED_PAYMENT
-// - 결제창 인증 후 승인하지 않은 결제는 30분 뒤 EXPIRED (V32 복구 작업이 끝을 볼 수 있도록)
-// - 부분 취소는 남은 금액(balanceAmount) 안에서만, 전액 취소된 결제는 ALREADY_CANCELED_PAYMENT
-// 한계: 메모리 보관 → 서버를 재시작하면 기록이 사라짐(재시작 전 결제의 취소는 NOT_FOUND_PAYMENT로 재시도 후 FAILED), 인스턴스 1대 기준
-// prod 프로필에서는 켤 수 없음 (config.ProdProfileGuard)
+// 토스에 접속하지 않고 결제창 인증, 승인, 조회, 취소를 메모리에서 흉내 낸다.
+// 키나 인터넷 없이 시연하고, 응답 유실처럼 실제 토스에서 만들기 어려운 장애를 재현하려고 만들었다.
+// 서버를 재시작하면 기록이 사라지고 서버 1대에서만 쓸 수 있다.
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "toss.payments.mode", havingValue = "fake")
@@ -38,12 +27,11 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
 
     public static final String PAYMENT_KEY_PREFIX = "fake_";
 
-    // 결제창에서 고르는 결과 — 승인 요청 때 적용
     public enum Scenario {
-        SUCCESS,          // 정상 승인
-        CARD_REJECTED,    // 카드사 거절 (REJECT_CARD_COMPANY) — 승인되지 않음
-        RESPONSE_LOST,    // 승인은 됐는데 응답이 유실됨(시간 초과) → 서버가 조회로 확인해 기록해야 함
-        PG_DELAYED        // 첫 승인 요청은 처리되지 않고 시간 초과 → 503 PG_RESULT_UNKNOWN, 같은 요청 재시도 때 승인
+        SUCCESS,
+        CARD_REJECTED, // 카드사 거절
+        RESPONSE_LOST, // 승인은 됐는데 응답이 유실됨
+        PG_DELAYED // 첫 요청은 처리되지 않고 시간 초과, 다시 보내면 승인
     }
 
     private static final Duration AUTHORIZATION_TTL = Duration.ofMinutes(30);
@@ -51,9 +39,9 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
 
     private final Clock clock;
     private final Map<String, FakePayment> payments = new ConcurrentHashMap<>();
-    private final Map<String, Object> confirmResults = new ConcurrentHashMap<>(); // 멱등 키 → TossPayment 또는 TossApiException
+    private final Map<String, Object> confirmResults = new ConcurrentHashMap<>(); // 값은 TossPayment 또는 TossApiException
 
-    private final List<TossTransaction> transactions = new CopyOnWriteArrayList<>(); // 승인·취소가 일어난 순서
+    private final List<TossTransaction> transactions = new CopyOnWriteArrayList<>(); // 일어난 순서대로
 
     public FakeTossPaymentsClient(Clock clock) {
         this.clock = clock;
@@ -67,7 +55,7 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
         final Scenario scenario;
         final Instant authorizedAt;
         long balanceAmount;
-        String status = "IN_PROGRESS"; // 결제창 인증 완료, 승인 전
+        String status = "IN_PROGRESS";
         String approvedAt;
         boolean delayedOnce;
 
@@ -85,7 +73,7 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
         }
     }
 
-    // 결제창 인증 — 실제로는 토스 결제창이 하는 일. 결제 키를 발급해 successUrl로 넘기게 함 (FakeTossCheckoutController)
+    // 실제로는 토스 결제창이 하는 일
     public String authorize(String orderId, long amount, Scenario scenario) {
         if (orderId == null || orderId.length() < 6 || orderId.length() > 64 || amount <= 0) {
             throw new IllegalArgumentException("주문번호(6~64자)와 양수 금액이 필요합니다.");
@@ -148,7 +136,7 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
                 }
                 case PG_DELAYED -> {
                     if (!payment.delayedOnce) {
-                        payment.delayedOnce = true; // 이번 요청은 처리하지 않음 (상태 IN_PROGRESS 그대로)
+                        payment.delayedOnce = true; // 이번 요청은 처리하지 않는다
                         throw new TossUnknownResultException("가짜 PG 응답 시간 초과 operation=confirm (처리 안 됨)");
                     }
                 }
@@ -159,7 +147,7 @@ public class FakeTossPaymentsClient implements TossPaymentsClient {
             TossPayment result = payment.snapshot();
             remember(idempotencyKey, result);
             if (payment.scenario == Scenario.RESPONSE_LOST) {
-                // 승인은 끝났지만 응답이 도착하지 않은 상황 — 같은 멱등 키 재시도는 승인 결과를 받음
+                // 승인은 끝났지만 응답이 오지 않은 상황
                 throw new TossUnknownResultException("가짜 PG 응답 시간 초과 operation=confirm (승인은 됨)");
             }
             return result;

@@ -20,7 +20,7 @@ import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
-@RequiredArgsConstructor // final 필드를 받는 생성자 자동 생성 (생성자 주입)
+@RequiredArgsConstructor
 public class StoreService {
 
     private final StoreRepository storeRepository;
@@ -28,24 +28,19 @@ public class StoreService {
 
     @Transactional
     public StoreResponse createStore(StoreCreateRequest request, String username) {
-        // 1. 점주는 요청 본문이 아니라 토큰의 아이디로 찾음
-        // 토큰은 유효하지만 그 사이 회원이 삭제된 경우 → 401
         User owner = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
 
-        // 2. OWNER인지 확인 (SecurityConfig에서도 막지만, 토큰 발급 후 역할 변경에 대비해 한 번 더 확인)
+        // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
         if (owner.getRole() != Role.OWNER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "OWNER만 매장을 생성할 수 있습니다.");
         }
 
-        // 3. 매장 생성 후 저장
         Store store = new Store(request.name(), owner);
         return StoreResponse.from(storeRepository.save(store));
     }
 
-    // 가게 정보 수정 (V30) — 이름·소개. 본인 매장만 (없으면 404, 다른 점주의 매장이면 403)
-    // 행 잠금으로 조회: JPA가 매장 행의 모든 컬럼을 UPDATE하므로, 잠그지 않으면 같은 순간 관리자가 바꾼
-    //   수수료율을 이전 값으로 되돌릴 수 있음 (AdminStoreService도 같은 잠금을 씀)
+    // JPA는 매장 행의 모든 컬럼을 UPDATE한다. 잠그지 않으면 관리자가 동시에 바꾼 수수료율을 이전 값으로 되돌릴 수 있다
     @Transactional
     public StoreResponse updateStore(Long storeId, StoreUpdateRequest request, String username) {
         User owner = userRepository.findByUsername(username)
@@ -55,23 +50,20 @@ public class StoreService {
         }
         Store store = requireOwned(storeRepository.findByIdForUpdate(storeId), owner);
         store.updateInfo(request.name(), request.description());
-        storeRepository.flush(); // updatedAt은 UPDATE할 때 정해짐 → 응답에 새 수정 시각을 담기 위해 먼저 반영
+        storeRepository.flush(); // 응답에 새 수정 시각이 들어가도록 먼저 반영한다
         return StoreResponse.from(store);
     }
 
-    // 매장 목록 (로그인 없이 조회 가능) — 페이지 단위, id 오름차순 (#40)
     public Slice<StoreResponse> getStores(PageQuery pageQuery) {
         return storeRepository.findAllBy(pageQuery.toPageable())
                 .map(StoreResponse::from);
     }
 
-    // 매장 상세 조회 — 존재하지 않으면 404
     public StoreResponse getStore(Long id) {
         return StoreResponse.from(findStore(id));
     }
 
-    // 매장 조회 + 소유권 검증 — 매장 소유권이 필요한 다른 Service(메뉴 등록, 매장별 주문 조회)에서 공통으로 사용
-    // 매장이 없으면 404, 다른 점주의 매장이면 403
+    // 매장이 없으면 404, 다른 사장님의 매장이면 403
     public Store getOwnedStore(Long storeId, User user) {
         return requireOwned(storeRepository.findById(storeId), user);
     }

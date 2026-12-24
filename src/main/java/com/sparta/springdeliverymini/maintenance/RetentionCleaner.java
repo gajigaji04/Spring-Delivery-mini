@@ -14,15 +14,9 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.function.IntUnaryOperator;
 
-// 보관 기간이 지난 기록 정리 (V14, docs/architecture.md Kafka 장) — config.BackgroundTaskConfig가 주기 호출
-//
-// 대상: 발행이 끝난 Outbox 이벤트(PUBLISHED), Consumer 처리 기록, DB 결제 멱등성 기록, 만료된 Refresh Token(V16, expires_at 기준)
-// - 모두 업무 기록이 아닌 처리용 보조 기록 → 결제·정산·알림 기록은 지우지 않음
-// - PENDING·FAILED 이벤트는 기간과 관계없이 남김 (아직 발행되지 않은 이벤트)
-// - batch-size건씩 나눠 삭제 (DELETE마다 별도 트랜잭션): 한 문장으로 지우면 긴 트랜잭션·큰 WAL이 생김
-// - 대상 행을 SKIP LOCKED로 잡으므로 여러 인스턴스가 함께 돌아도 서로 기다리지 않음
-// - 한 테이블 정리가 실패해도 나머지 테이블은 계속 정리
-// - 메트릭: retention.deleted{table}
+// 보관 기간이 지난 보조 기록을 지운다. 결제, 정산, 알림 기록은 지우지 않는다.
+// 한 번에 모두 지우면 트랜잭션이 길어지므로 batch-size건씩 나누고, 한 테이블이 실패해도 나머지는 계속한다.
+// SKIP LOCKED로 잡아 여러 서버가 함께 돌아도 서로 기다리지 않는다.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -54,7 +48,7 @@ public class RetentionCleaner {
         return new CleanupResult(outbox, consumed, keys, refreshTokens);
     }
 
-    // batch-size보다 적게 지워지면 더 지울 것이 없으므로 끝냄. max-batches-per-run에 닿으면 나머지는 다음 주기에
+    // max-batches-per-run에 닿으면 나머지는 다음 주기에 지운다
     private long deleteInBatches(String table, IntUnaryOperator deleteBatch) {
         long total = 0;
         try {

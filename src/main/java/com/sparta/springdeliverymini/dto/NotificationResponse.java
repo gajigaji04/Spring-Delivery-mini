@@ -6,8 +6,7 @@ import com.sparta.springdeliverymini.entity.OutboxEventType;
 
 import java.time.LocalDateTime;
 
-// 내 알림 목록 응답 — 받는 사람 본인에게만 보이므로 받는 사람 id는 넣지 않음
-// read·readAt(V15): 읽음 여부·처음 읽은 시각 (안 읽었으면 false·null) — 필드 추가만, 기존 필드 유지
+// 안 읽었으면 readAt은 null
 public record NotificationResponse(
         Long id,
         OutboxEventType eventType,

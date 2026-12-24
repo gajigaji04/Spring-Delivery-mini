@@ -16,24 +16,21 @@ import java.util.Optional;
 
 public interface OwnerApplicationRepository extends JpaRepository<OwnerApplication, Long> {
 
-    // 대기 중 신청 여부 — 중복 신청에 구체적인 메시지를 주기 위한 사전 검사 (최종 근거는 부분 유니크 인덱스)
+    // 중복 신청을 알기 쉬운 메시지로 알려 주기 위한 확인이고, 최종으로는 UNIQUE가 막는다
     boolean existsByUserIdAndStatus(Long userId, OwnerApplicationStatus status);
 
-    // 내 최근 신청 1건 — 인덱스 idx_owner_applications_user_id_id
     Optional<OwnerApplication> findFirstByUserIdOrderByIdDesc(Long userId);
 
-    // 관리자 목록 — 응답에 신청자·처리자 아이디가 들어가므로 함께 조회 (행마다 회원을 따로 읽지 않음)
-    // 인덱스 idx_owner_applications_status_id, 정렬·크기는 PageQuery.toPageable()
+    // 응답에 신청자와 처리자 아이디가 들어가므로 함께 조회한다
     @EntityGraph(attributePaths = {"user", "decidedBy"})
     Slice<OwnerApplication> findAllByStatus(OwnerApplicationStatus status, Pageable pageable);
 
-    // 데모 관리자 목록 — 데모 회원의 신청만 (service.DemoAdminScope)
+    // 데모 관리자용
     @EntityGraph(attributePaths = {"user", "decidedBy"})
     Slice<OwnerApplication> findAllByStatusAndUserUsernameIn(OwnerApplicationStatus status, Collection<String> usernames,
                                                              Pageable pageable);
 
-    // 승인·거절용 조회 — 행 잠금. 같은 신청에 승인·거절이 동시에 와도 뒤 요청은 바뀐 상태를 읽고 409
-    // (신청자 users 행은 JOIN하지 않음 — 함께 잠그지 않도록, 역할 변경은 dirty checking으로 UPDATE)
+    // 승인과 거절이 동시에 와도 한쪽만 성공하도록 행을 잠근다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM OwnerApplication a WHERE a.id = :id")
     Optional<OwnerApplication> findByIdForUpdate(@Param("id") Long id);

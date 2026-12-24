@@ -15,45 +15,30 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
-    // 해당 주문에 이미 결제 내역이 있는지 확인 (중복 결제 방지)
-    // 취소·환불된 결제도 같은 행에 남으므로 상태와 관계없이 확인 (취소된 주문은 다시 결제할 수 없음)
-    // TODO(@ManyToOne 전환): 재결제를 허용하게 되면 완료된 결제만 확인하도록 변경
+    // 취소된 주문은 다시 결제할 수 없으므로 상태와 관계없이 확인한다
     boolean existsByOrderId(Long orderId);
 
-    // 주문의 결제 (결제완료 주문을 취소할 때 결제도 함께 취소)
     Optional<Payment> findByOrderId(Long orderId);
 
-    // 결제 단건 조회용 (#53) — 응답에 주문 id·주문 상태가 들어가므로 주문을 함께 조회(fetch join)
-    // 소유권 확인(order.user.id)도 추가 쿼리 없이 처리됨
+    // 응답과 소유권 확인에 주문이 필요하다
     @Query("SELECT p FROM Payment p JOIN FETCH p.order WHERE p.id = :id")
     Optional<Payment> findWithOrderById(@Param("id") Long id);
 
-    // PG 결제 키로 결제 조회 (V20) — 같은 키의 승인 요청이 다시 왔을 때 처음 결과를 돌려주기 위함
-    // 응답·소유권 확인에 주문이 필요해 함께 조회 (uk_payments_pg_payment_key 인덱스 사용)
+    // 같은 결제 키의 승인 요청이 다시 왔을 때 처음 결과를 찾는다
     @Query("SELECT p FROM Payment p JOIN FETCH p.order WHERE p.pgPaymentKey = :paymentKey")
     Optional<Payment> findWithOrderByPgPaymentKey(@Param("paymentKey") String paymentKey);
 
-    // 내 결제 목록 (#62) — 주문자 기준(결제자 = 주문자), id 오름차순 페이지 (PageQuery.toPageable())
-    // 응답에 주문 id·주문 상태가 들어가므로 주문을 같은 쿼리에서 함께 조회(@EntityGraph) → 결제마다 주문을 따로 조회하지 않음
-    // 실행 계획: 고객 주문 인덱스(V12 idx_orders_user_id_id → V25 idx_orders_user_id_created_at_id, 앞부분 user_id)로 본인 주문 → payments.order_id UNIQUE 인덱스로 결제 → id 정렬
-    //   결제 테이블에 user_id가 없어 새 인덱스로 정렬까지 해결할 수 없음 (근거는 docs/performance.md 10장)
+    // 응답에 주문 상태가 들어가므로 주문을 함께 조회한다. 실행 계획은 docs/performance.md 10장
     @EntityGraph(attributePaths = "order")
     Slice<Payment> findAllByOrderUserId(Long userId, Pageable pageable);
 
-    // 환불용 조회 — 행 잠금(SELECT ... FOR UPDATE)
-    // 같은 결제를 동시에 환불하면 뒤 요청은 앞 요청이 커밋될 때까지 기다린 뒤 REFUNDED를 읽고 409 → 환불은 한 번만 성공
-    // (주문은 함께 조회하지 않음 — JOIN하면 orders 행까지 잠기므로. 배달완료 주문은 최종 상태라 잠글 필요 없음)
+    // 동시에 환불해도 한 번만 성공하도록 행을 잠근다. JOIN하면 주문 행까지 잠기므로 주문은 함께 조회하지 않는다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Payment p WHERE p.id = :id")
     Optional<Payment> findByIdForUpdate(@Param("id") Long id);
 
-    // 매장의 정산 대상 결제(판매) — 배달완료 시각이 [start, end) 구간인 배달완료 주문의 결제
-    // 시작 포함·끝 미포함 → 기간을 이어 붙여도 한 건이 두 기간에 들어가거나 빠지지 않음
-    // 주문을 함께 조회(fetch join)해 건별 내역에서 배달완료 시각을 읽을 때 추가 쿼리가 나가지 않게 함
-    // (store_id, delivered_at) 인덱스 사용 (V6)
-    // 취소를 뺀 모든 상태 — 부분 환불(V21)을 빠뜨리면 판매는 사라지고 환불만 차감됨 (V34에서 수정). 상태를 추가하면 여기도 확인
-    // 나중에 환불된 결제도 판매분에는 계속 포함 → 이미 조회·집계된 날짜의 금액이 바뀌지 않음
-    //   (환불은 findUnsettledRefunds로 따로 차감. 취소된 결제는 주문이 ORDER_CANCELLED라 원래 대상이 아님)
+    // 배달완료 시각이 [start, end)인 결제. 나중에 환불된 결제도 넣어야 이미 집계한 날짜의 금액이 바뀌지 않는다.
+    // 결제 상태를 추가하면 아래 조건도 확인해야 한다. PARTIALLY_REFUNDED를 빠뜨려 판매가 누락된 적이 있다
     @Query("""
             SELECT p FROM Payment p
             JOIN FETCH p.order o
@@ -71,9 +56,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             @Param("start") LocalDateTime start,
             @Param("end") LocalDateTime end);
 
-    // [start, end) 구간에 정산 대상 결제(판매)가 있는 매장 id — 정산 집계 배치가 집계할 매장을 고를 때 사용
-    // 조건은 findSettlementTargets와 같음 (매장 조건만 없음)
-    // 미차감 환불만 있는 매장은 findUnsettledRefundStoreIds로 따로 찾아 합침
+    // 조건은 findSettlementTargets와 같아야 한다
     @Query("""
             SELECT DISTINCT o.store.id FROM Payment p
             JOIN p.order o
@@ -89,5 +72,4 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             @Param("start") LocalDateTime start,
             @Param("end") LocalDateTime end);
 
-    // 환불 조회(미차감 환불·기간별 환불)는 PaymentRefundRepository (V21 — 환불 1건 단위)
 }

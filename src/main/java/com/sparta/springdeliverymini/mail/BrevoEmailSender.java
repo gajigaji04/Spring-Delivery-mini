@@ -16,12 +16,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-// Brevo 트랜잭션 메일 API 발송기 (mail.sender=brevo, V23 비밀번호 재설정)
-//
-// SMTP가 아니라 HTTPS API를 쓰는 이유: 무료 배포(Render Free)는 SMTP 포트(25·465·587)로 나가는 연결을 막음
-// Brevo는 도메인 없이 발신 주소 1개 인증만으로 보낼 수 있고 무료 한도(하루 300통)가 데모에 충분함
-// - 실패(연결·응답 시간 초과, 비 2xx)는 EmailSendException — 재시도하지 않음 (사용자가 링크를 다시 요청하면 됨)
-// - 예외 메시지·로그에 API 키·수신 주소를 넣지 않음
+// Brevo의 HTTPS API로 보낸다. Render 무료 배포는 SMTP 포트를 막는다.
+// 예외 메시지와 로그에 API 키와 받는 주소를 넣지 않는다
 @Slf4j
 public class BrevoEmailSender implements EmailSender {
 
@@ -50,7 +46,7 @@ public class BrevoEmailSender implements EmailSender {
         MailProperties.Brevo brevo = properties.brevo();
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(brevo.connectTimeout())
-                // API는 리다이렉트하지 않음 — 따라가면 API 키 헤더가 예상하지 못한 곳으로 갈 수 있음
+                // API 키 헤더가 다른 곳으로 가지 않게 한다
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
         log.info("메일 발송기: Brevo API (connectTimeout={}, readTimeout={})", brevo.connectTimeout(), brevo.readTimeout());
@@ -84,7 +80,7 @@ public class BrevoEmailSender implements EmailSender {
 
         int status = response.statusCode();
         if (status < 200 || status >= 300) {
-            // 오류 본문은 {"code":"unauthorized","message":"..."} 형태 — 원인 파악용으로 앞부분만
+            // 원인을 알 수 있게 앞부분만 남긴다
             String body = response.body() == null ? "" : response.body();
             throw new EmailSendException("Brevo 응답 " + status + ": "
                     + body.substring(0, Math.min(body.length(), MAX_ERROR_BODY_LENGTH)));

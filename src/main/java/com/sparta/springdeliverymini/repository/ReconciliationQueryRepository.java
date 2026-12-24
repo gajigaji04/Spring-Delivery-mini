@@ -12,30 +12,30 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-// 대사용 내부 기록 조회 (V33) — 결제·취소 요청·승인 시도를 결제 키 하나로 모아 봄
-// 엔티티가 아니라 SQL인 이유: 세 테이블이 FK 없이 결제 키로만 이어지는 행(결제가 없는 보상 취소·시도)까지 함께 봐야 함
+// 대사할 결제의 내부 기록을 결제 키로 모은다.
+// 결제 행 없이 취소 요청이나 승인 시도만 있는 경우도 봐야 해서 엔티티 대신 SQL을 쓴다.
 @Repository
 @RequiredArgsConstructor
 public class ReconciliationQueryRepository {
 
-    private static final int CHUNK = 1000; // IN 목록이 커져 PostgreSQL 파라미터 한도를 넘지 않도록 나눔
+    private static final int CHUNK = 1000; // IN 목록이 PostgreSQL 파라미터 한도를 넘지 않게 나눈다
 
     private final NamedParameterJdbcTemplate jdbc;
 
     // 결제 키 하나의 내부 상태
-    //   amount·remaining : 결제 금액 · 취소·환불 뒤 남아야 할 금액 (결제가 없으면 null)
-    //   canceledInDay    : 대사 날짜에 끝난 토스 취소 금액 / canceledTotal: 지금까지 끝난 토스 취소 금액
-    //   inProgress       : 승인 복구 또는 토스 취소가 아직 진행 중
-    //   cancelFailed     : 토스 취소가 최종 실패
+    //
+    // amount, remaining: 결제 금액과 취소한 뒤 남아야 할 금액. 결제가 없으면 null
+    // canceledInDay, canceledTotal: 그날 끝난 토스 취소 금액과 전체 취소 금액
+    // inProgress: 승인 복구나 토스 취소가 진행 중
+    // cancelFailed: 토스 취소가 최종 실패
     public record InternalState(Long orderId, Long amount, Long remaining, LocalDateTime approvedAt,
                                 long canceledInDay, long canceledTotal, boolean inProgress, boolean cancelFailed) {
-
         public boolean hasPayment() {
             return amount != null;
         }
     }
 
-    // 그 날짜에 내부에서 움직인 결제 키 — 토스 목록에 없는 결제(INTERNAL_ONLY)를 찾으려면 내부 쪽에서도 출발해야 함
+    // 토스 목록에 없는 결제를 찾으려면 내부 기록에서도 출발해야 한다
     public List<String> findKeysMovedBetween(LocalDateTime from, LocalDateTime to) {
         return jdbc.queryForList("""
                 SELECT pg_payment_key FROM payments WHERE pg_approved_at >= :from AND pg_approved_at < :to
@@ -45,7 +45,7 @@ public class ReconciliationQueryRepository {
                 """, new MapSqlParameterSource().addValue("from", from).addValue("to", to), String.class);
     }
 
-    // 기록이 하나도 없는 키는 결과에 없음
+    // 기록이 없는 키는 결과에 없다
     public Map<String, InternalState> findStates(Collection<String> keys, LocalDateTime from, LocalDateTime to) {
         Map<String, InternalState> result = new HashMap<>();
         List<String> all = new ArrayList<>(keys);

@@ -15,15 +15,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByUsername(String username);
 
-    // 이메일(V23)은 User.normalizeEmail로 정규화한 값으로만 조회 — 저장 값도 같은 규칙이라 대소문자 무시 비교가 필요 없음
+    // User.normalizeEmail을 거친 값으로 조회해야 한다
     boolean existsByEmail(String email);
 
-    // 비밀번호 재설정 요청 — 같은 회원의 요청이 동시에 와도 재요청 간격 검사·링크 발급이 하나씩 진행되도록 행 잠금
+    // 동시에 요청해도 재요청 간격 검사를 함께 통과하지 못하도록 행을 잠근다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.email = :email")
     Optional<User> findByEmailForUpdate(@Param("email") String email);
 
-    // 소셜 계정 해제 (V22) — 같은 회원의 해제 요청이 동시에 와도 "마지막 로그인 수단" 검사가 하나씩 진행되도록
+    // 동시에 해제해도 마지막 로그인 수단이 남도록 행을 잠근다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.username = :username")
     Optional<User> findByUsernameForUpdate(@Param("username") String username);

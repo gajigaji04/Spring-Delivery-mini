@@ -7,13 +7,8 @@ import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
 
-// DB 기반 결제 멱등성 기록 (V14) — docs/architecture.md Redis 장
-//
-// - 결제와 같은 트랜잭션에 저장 → 결제가 커밋되면 기록도 반드시 남고, 롤백되면 남지 않음
-// - Redis 기록(service.PaymentIdempotencyService)이 TTL 만료·유실됐거나 Redis가 내려가 있어도
-//   같은 Idempotency-Key 재시도에 처음 응답을 돌려주는 근거
-// - 응답 본문은 저장하지 않음: 결제 직후 응답은 결제 행의 불변 값으로 다시 만듦 (dto.PaymentResponse.atPayment)
-// - 생성 후 변경하지 않음. 보관 기간이 지나면 삭제 (maintenance.RetentionCleaner)
+// 결제 멱등성 기록. 결제와 같은 트랜잭션에 저장하므로 Redis 기록이 사라져도 처음 응답을 돌려줄 수 있다.
+// 응답 본문은 저장하지 않고 결제 행으로 다시 만든다
 @Entity
 @Table(name = "payment_idempotency_keys",
         uniqueConstraints = @UniqueConstraint(
@@ -33,7 +28,7 @@ public class PaymentIdempotencyKey {
     @Column(nullable = false, updatable = false, length = 64)
     private String idempotencyKey;
 
-    // 요청 본문(orderId·paymentMethod)의 SHA-256 — 같은 키에 다른 요청이면 422
+    // 요청 본문의 SHA-256. 같은 키에 다른 요청이면 422
     @Column(nullable = false, updatable = false, length = 64)
     private String fingerprint;
 
