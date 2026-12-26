@@ -127,7 +127,7 @@ class SettlementSchedulerLockTest {
     @Test
     void Redis_응답이_타임아웃되면_집계하지_않는다() {
         SettlementScheduler scheduler = instance(RedisTestSupport.template(Duration.ofMillis(300)), Duration.ZERO);
-        RedisTestSupport.pause(Duration.ofSeconds(1));
+        RedisTestSupport.pause();
 
         scheduler.aggregateDailySettlements();
 

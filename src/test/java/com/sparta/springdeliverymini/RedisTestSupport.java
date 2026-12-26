@@ -18,6 +18,8 @@ public final class RedisTestSupport {
     private static final GenericContainer<?> REDIS =
             new GenericContainer<>(DockerImageName.parse("redis:8.2")).withExposedPorts(6379);
 
+    private static boolean paused;
+
     private RedisTestSupport() {
     }
 
@@ -30,7 +32,7 @@ public final class RedisTestSupport {
 
     // 부를 때마다 새로 연결하므로 서로 다른 인스턴스를 흉내 낼 때도 쓴다
     public static StringRedisTemplate template(Duration commandTimeout) {
-        return template(redis().getHost(), redis().getMappedPort(6379), commandTimeout);
+        return template(redis().getHost(), redis().getMappedPort(6379), commandTimeout, true);
     }
 
     // 아무도 듣지 않는 포트라 연결에 실패한다
@@ -41,35 +43,40 @@ public final class RedisTestSupport {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
-        return template("localhost", port, Duration.ofMillis(500));
+        return template("localhost", port, Duration.ofMillis(500), false);
     }
 
-    // 모든 명령을 잠시 멈춰 타임아웃을 재현한다. 멈춘 동안 보낸 명령은 풀린 뒤에 실행된다
-    public static void pause(Duration duration) {
-        try {
-            var result = redis().execInContainer("redis-cli", "CLIENT", "PAUSE", String.valueOf(duration.toMillis()), "ALL");
-            if (result.getExitCode() != 0) {
-                throw new IllegalStateException("CLIENT PAUSE 실패: " + result.getStderr());
-            }
-        } catch (IOException | InterruptedException e) {
-            throw new IllegalStateException(e);
+    // Redis를 멈춰 타임아웃을 재현한다. 멈춘 동안 보낸 명령은 풀린 뒤에 실행된다.
+    // 시간을 정해 멈추면(CLIENT PAUSE) PC가 바쁠 때 테스트가 명령을 보내기도 전에 풀리므로, resume()을 부를 때까지 멈춘다
+    public static synchronized void pause() {
+        REDIS.getDockerClient().pauseContainerCmd(redis().getContainerId()).exec();
+        paused = true;
+    }
+
+    public static synchronized void resume() {
+        if (paused) {
+            REDIS.getDockerClient().unpauseContainerCmd(REDIS.getContainerId()).exec();
+            paused = false;
         }
     }
 
-    // 멈춤이 풀리기를 기다렸다가 모든 키를 지운다
+    // 멈춤을 풀고 모든 키를 지운다
     public static void resetAfterPause() {
-        StringRedisTemplate admin = template(Duration.ofSeconds(30)); // 멈춘 동안에는 PING이 기다린다
+        resume();
+        StringRedisTemplate admin = template(Duration.ofSeconds(30));
         admin.execute(connection -> {
             connection.serverCommands().flushAll();
             return null;
         }, true);
     }
 
-    private static StringRedisTemplate template(String host, int port, Duration commandTimeout) {
+    private static StringRedisTemplate template(String host, int port, Duration commandTimeout, boolean connectNow) {
         LettuceClientConfiguration clientConfig = LettuceClientConfiguration.builder()
                 .commandTimeout(commandTimeout)
                 .build();
         LettuceConnectionFactory factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(host, port), clientConfig);
+        // 미리 연결해야 멈춘 뒤의 실패가 연결 실패가 아니라 명령 타임아웃이 된다
+        factory.setEagerInitialization(connectNow);
         factory.afterPropertiesSet();
         factory.start();
         return new StringRedisTemplate(factory);

@@ -77,7 +77,7 @@ class PaymentIdempotencyRedisFailureTest {
     @Test
     void Redis_응답이_타임아웃되면_결제하지_않고_503() {
         PaymentIdempotencyService service = serviceWithRunningRedis();
-        RedisTestSupport.pause(Duration.ofSeconds(1));
+        RedisTestSupport.pause();
 
         assertThatThrownBy(() -> service.pay(REQUEST, "customer1", "key-1"))
                 .isInstanceOfSatisfying(ApiException.class,
@@ -100,7 +100,7 @@ class PaymentIdempotencyRedisFailureTest {
     void 결제_후_완료_기록이_타임아웃돼도_결제_응답은_그대로_돌려준다() {
         // 결제는 커밋됐는데 그 직후 Redis가 멈춘다
         given(paymentService.pay(REQUEST, "customer1", "key-1", FINGERPRINT)).willAnswer(inv -> {
-            RedisTestSupport.pause(Duration.ofSeconds(1));
+            RedisTestSupport.pause();
             return RESPONSE;
         });
 
@@ -113,7 +113,7 @@ class PaymentIdempotencyRedisFailureTest {
     @Test
     void 결제가_실패한_뒤_기록_삭제가_타임아웃돼도_원래_결제_오류를_그대로_던진다() {
         given(paymentService.pay(any(), anyString(), anyString(), anyString())).willAnswer(inv -> {
-            RedisTestSupport.pause(Duration.ofSeconds(1));
+            RedisTestSupport.pause();
             throw new ApiException(HttpStatus.NOT_FOUND, "주문이 없습니다.");
         });
 
@@ -126,7 +126,7 @@ class PaymentIdempotencyRedisFailureTest {
     @Test
     void 결제_후_완료_기록이_타임아웃된_키로_재시도해도_결제를_다시_실행하지_않는다() {
         given(paymentService.pay(REQUEST, "customer1", "key-1", FINGERPRINT)).willAnswer(inv -> {
-            RedisTestSupport.pause(Duration.ofSeconds(1));
+            RedisTestSupport.pause();
             return RESPONSE;
         });
         PaymentIdempotencyService service = serviceWithRunningRedis();
@@ -186,6 +186,7 @@ class PaymentIdempotencyRedisFailureTest {
 
     // 키는 지우지 않고 멈춤이 풀리기만 기다린다
     private static void awaitRedis() {
+        RedisTestSupport.resume();
         RedisTestSupport.template(Duration.ofSeconds(30)).execute(connection -> connection.ping(), true);
     }
 }

@@ -168,7 +168,7 @@ class RedisDistributedLockTest {
     @Test
     void Redis_응답이_타임아웃되면_작업을_실행하지_않고_LockUnavailableException() {
         AtomicInteger runs = new AtomicInteger();
-        RedisTestSupport.pause(Duration.ofSeconds(1));
+        RedisTestSupport.pause();
 
         assertThatThrownBy(() -> lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, runs::incrementAndGet))
                 .isInstanceOf(LockUnavailableException.class);
@@ -182,7 +182,7 @@ class RedisDistributedLockTest {
         // 해제 명령은 타임아웃되고 락은 TTL로 풀린다
         boolean executed = lock.executeIfAcquired(NAME, AT_MOST, Duration.ZERO, () -> {
             runs.incrementAndGet();
-            RedisTestSupport.pause(Duration.ofSeconds(1));
+            RedisTestSupport.pause();
         });
 
         assertThat(executed).isTrue();
