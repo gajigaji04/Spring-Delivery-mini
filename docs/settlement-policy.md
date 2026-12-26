@@ -134,7 +134,7 @@ ORDER BY o.delivered_at, p.id;
 | 일 정산 기록·상태 전이 (PENDING → CONFIRMED → PAID) | `entity.Settlement`, `entity.SettlementStatus` |
 | 매장별 집계, 중복 정산 방지 | `SettlementAggregationService.aggregateDaily` |
 | 정산 대상 매장 조회 | `PaymentRepository.findSettlementStoreIds` |
-| 자동 집계 | `scheduler.SettlementScheduler` (활성화: `config.SchedulingConfig`) |
+| 자동 집계 | `scheduler.SettlementScheduler` (활성화: `config.SchedulingConfig`), 기동 직후 보충 `scheduler.SettlementStartupCatchUp` |
 | 관리자 확정·지급, 관리자 확인, 행 잠금 | `AdminSettlementService` ← `AdminSettlementController` |
 | 상태 변경 이력 (처리자·시각) | `entity.SettlementStatusHistory` — 집계는 `SettlementAggregationService`, 확정·지급은 `AdminSettlementService`가 저장 |
 | 집계 실패 기록, 누락·실패분 재집계 | `entity.SettlementAggregationFailure`, `SettlementAggregationService.reaggregate` ← `AdminSettlementService.reaggregate` |
@@ -218,10 +218,12 @@ PENDING(확정 대기) ── confirm(confirmedAt) ──▶ CONFIRMED(확정) �
 | `settlement.scheduler.enabled` | `true` | `false`면 스케줄 실행 안 함 |
 | `settlement.scheduler.cron` | `0 10 1 * * *` | 매일 01:10 (Asia/Seoul) — 집계 가능 시각 01:00에 10분 여유 |
 | `settlement.scheduler.catch-up-days` | `7` | 실행마다 최근 N일을 오래된 날짜부터 집계 |
+| `settlement.scheduler.run-on-startup` | `false` (`prod-free`는 `true`) | 기동 직후에도 한 번 집계 (`scheduler.SettlementStartupCatchUp`). 절전으로 01:10을 놓치는 무료 배포용 |
 | `settlement.scheduler.lock-at-most-for` | `30m` | 분산 락 최대 유지 시간(TTL) — 실행 중 서버가 죽어도 이 시간 뒤 풀림. 집계 최대 실행 시간보다 넉넉하게 |
 | `settlement.scheduler.lock-at-least-for` | `5m` | 빨리 끝나도 이 시간까지 락 유지 — 시계가 조금 늦은 서버가 끝난 작업을 다시 실행하지 않도록 |
 
 - 실행할 때마다 마지막 집계 가능 날짜부터 거슬러 N일을 집계 → 서버가 내려가 실행을 놓친 날도 N일 안이면 다음 실행에서 채워짐
+- 무료 배포는 기동이 끝나면 같은 집계를 한 번 더 실행(Redis 예열 뒤, 스케줄러 스레드). N일 넘게 한 번도 켜지지 않았다면 그 앞 날짜는 관리자 재집계로 채움
 - 이미 정산이 있는 매장·날짜는 건너뛰므로 같은 날짜를 여러 번 처리해도 결과가 같음
 - 한 날짜·한 매장의 오류는 로그와 실패 기록(`settlement_aggregation_failures`, 10장)을 남기고 나머지를 계속 처리 → catch-up 기간 안에 해결되지 않으면 관리자가 재집계
 
@@ -458,6 +460,7 @@ GROUP BY 1, 2 ORDER BY 2;
 
 ### 규칙
 - 30분마다 최근 3일 중 끝나지 않은 날짜를 대사. 전날은 02:00부터(일 정산 집계 01:10 뒤). 토스 설정과 무관하게 동작
+- 무료 배포에서 02:00 이후에 깨어나면 대사가 기동 직후 보충 집계보다 먼저 돌 수 있음 → 전날이 `SETTLEMENT_MISSING`으로 남았다가, 다음 대사(보통 다음 날짜) 때 해결로 바뀜
 - 열린 불일치가 있는 날짜는 대사할 때마다 함께 다시 확인
 - **닫기(`CLOSED`)**: 관리자가 처리 내용을 남기고 닫음(처리자·메모 필수, 결제·정산 금액은 바뀌지 않음). 같은 금액·내용이면 다시 열리지 않고, 달라지면 새 불일치로 기록
 - 관리자 화면 `/admin/reconciliation`: 불일치 · 확인 필요 결제(`NEEDS_REVIEW`) · 실행 기록. 데모 관리자에게는 열지 않음

@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,9 @@ public class RedisWarmup {
 
     private final StringRedisTemplate redisTemplate;
 
+    // 기동 후 정산 집계(scheduler.SettlementStartupCatchUp)가 Redis 락을 쓰므로 먼저 연결한다
     @EventListener(ApplicationReadyEvent.class)
+    @Order(0)
     public void warmUp() {
         long started = System.nanoTime();
         try {
