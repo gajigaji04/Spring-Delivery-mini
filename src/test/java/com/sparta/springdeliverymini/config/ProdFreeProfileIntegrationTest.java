@@ -12,6 +12,7 @@ import com.sparta.springdeliverymini.service.MenuService;
 import com.sparta.springdeliverymini.service.OrderService;
 import com.sparta.springdeliverymini.service.PaymentService;
 import com.sparta.springdeliverymini.service.StoreService;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,9 +33,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 // 무료 배포 프로필로 띄워 Kafka 없이 이벤트가 처리되는지 확인한다.
 // 실제 배포처럼 PORT 하나로 서비스와 관리 포트를 정한다. RANDOM_PORT는 서비스 포트만 바꾸므로 빈 포트를 골라 직접 넘긴다.
@@ -69,6 +72,7 @@ class ProdFreeProfileIntegrationTest {
     @Autowired private List<OutboxSender> senders;
     @Autowired private List<ScheduledTaskHolder> scheduledTaskHolders;
     @Autowired private OutboxPublisher outboxPublisher;
+    @Autowired private MeterRegistry meterRegistry;
     @Autowired private StoreService storeService;
     @Autowired private MenuService menuService;
     @Autowired private OrderService orderService;
@@ -171,5 +175,11 @@ class ProdFreeProfileIntegrationTest {
 
         assertThat(settlementTasks).singleElement()
                 .extracting(CronTask::getExpression).isEqualTo("0 10 1 * * *");
+    }
+
+    @Test
+    void 기동_직후_정산_집계가_한_번_실행된다() {
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(
+                meterRegistry.get("settlement.scheduler.runs").tag("result", "executed").counter().count()).isEqualTo(1));
     }
 }

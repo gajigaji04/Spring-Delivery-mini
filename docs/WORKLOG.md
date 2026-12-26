@@ -50,11 +50,21 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
     - #98 다음: 로컬 브라우저 확인(`docs/local-verification.md` 11-3, 로컬 앱 8091·프론트 5173, 로컬 DB V25 적용됨) → 커밋·머지 → 재배포(Neon V25) → 데모 데이터 초기화 → 11-4 배포 확인
     - G 일반 회원: 소셜 가입 회원 전환 신청 저장(Neon `owner_applications` 조회), 가입 이메일 인증 메일 → 인증 → 비밀번호 찾기(네트워크 오류 없이 안내) → 메일(스팸함 포함) → 재설정 → 새 비밀번호 로그인
 
+- 2026-12-26 **무료 배포 일 정산 집계 보충** (브랜치 `fix/settlement-startup-catch-up`, 미커밋, 마이그레이션 없음)
+  - 원인: 01:10 cron에만 집계가 있는데 Render가 절전(12-25 로그: 마지막 요청 15분 뒤 종료, 기동 후 집계 기록 없음. 01:10 시점의 로그는 직접 보지 못함)
+  - 수정: `scheduler.SettlementStartupCatchUp`이 기동 직후 같은 집계를 한 번 실행(`settlement.scheduler.run-on-startup`, `prod-free`만 `true`), `RedisWarmup` 뒤에 실행
+  - 불안정한 테스트 수정: `Redis_응답이_타임아웃되면_집계하지_않는다`가 변경 전 코드에서도 3회 중 2회 실패. 1초짜리 `CLIENT PAUSE`는 명령을 보내는 데만 0.3~0.5초가 걸려 먼저 풀릴 수 있음 → `RedisTestSupport`가 컨테이너를 일시 정지하고 테스트가 직접 풀도록 변경
+  - 테스트: 백엔드 130클래스 1,152건 모두 통과, Redis 장애 테스트 3개 클래스(25건) 5회 반복 통과
+  - 배포 후 확인: Render 로그 `일 정산 자동 집계 종료`, 12-23 정산 생성. 12-23은 12-30까지 집계가 돌아야 7일 범위 안
+- 2026-12-25 **주석 정리·결제 코드 간소화 머지·배포** (PR #104, `main` = `74f99c8`, 마이그레이션 없음)
+  - 백엔드·테스트·`backoffice`·프론트 주석 정리. 코드 변경은 `src/main`의 11개 파일뿐이고 API·동작은 그대로. 일부 로그 문구가 바뀜
+  - CI: PR·`main` 모두 통과(CI·Backoffice·Frontend의 build·image). Vercel 배포 완료, Render 헬스 체크 `UP`. Render가 `74f99c8`로 바뀌었는지는 응답으로 구분할 수 없어 미확인(대시보드 Events에서 확인)
+  - 배포 브라우저 확인(고객 체험 계정, 데모 치킨 후라이드치킨 18,000원): #128 주문 → 모의 결제 → 취소, 결제 내역 "결제 취소"까지 정상. 주문 #128은 취소 상태로 남아 있음. 배포는 모의 결제라 이번에 고친 토스 코드는 자동 테스트로만 확인됨
 - 2026-12-24 **결제 복구·대사 고도화 머지·배포** (이슈 #102 · PR #103, `main` = `f20cb7b`, 브랜치 이름은 `feat/payment-recovery` → `feat/102-payment-recovery`)
   - CI: PR·`main` 모두 통과(CI·Backoffice·Frontend·Monitoring). Render·Vercel 새 버전 확인(대사 API가 데모 관리자에게 403 `DEMO_ADMIN_SCOPE`), 전환 중 헬스 체크가 잠깐 `OUT_OF_SERVICE`였다가 `UP`
-  - 배포 브라우저 확인(고객 체험 계정, 데모 치킨 콜라 2,500원): #127 주문 → 가짜 PG 결제 → 취소, 결제 내역 "결제 취소"까지 정상. 결제가 됐으므로 `payment_attempts`(V32) 저장도 동작. V33·V34는 새 버전이 기동한 것으로 판단(Render 로그·DB로 직접 보지는 않음). 주문 #127은 취소 상태로 남아 있음
+  - 배포 브라우저 확인(고객 체험 계정, 데모 치킨 콜라 2,500원): #127 주문 → 모의 결제 → 취소, 결제 내역 "결제 취소"까지 정상. (2026-12-25 정정: 처음에 "가짜 PG 결제"로 적었으나, 배포에는 토스 키가 없고 `ProdProfileGuard`가 가짜 PG를 막으므로 모의 결제로 판단. 모의 결제는 `payment_attempts`·`pg_cancel_requests`를 남기지 않아 V32의 배포 동작은 확인된 것이 아님.) V33·V34는 새 버전이 기동한 것으로 판단(Render 로그·DB로 직접 보지는 않음). 주문 #127은 취소 상태로 남아 있음
   - 발견: #124를 12-23에 배달 완료했는데 데모 관리자에게 보이는 최근 정산일이 11-23 → 01:10에 서버가 절전이라 일 정산 집계가 안 돈 것으로 추정(Render 로그 확인 필요, `docs/operations.md` 9-5)
-  - 남음: Neon에서 #127의 `pg_cancel_requests`가 `DONE`인지, 부분 환불 버그의 영향을 받은 정산이 있는지(`docs/settlement-policy.md` 12장 SQL), Render 로그의 정산 집계·정산 대사 실행 기록
+  - 남음: 토스 승인·자동 복구·PG 취소의 배포 확인(Render에 토스 테스트 키 필요), Neon에서 부분 환불 버그의 영향을 받은 정산이 있는지(`docs/settlement-policy.md` 12장 SQL), Render 로그의 정산 집계·정산 대사 실행 기록
 - 2026-12-24 **결제 메트릭·Alertmanager·장애 실험·README** (브랜치 `feat/payment-recovery`, 마이그레이션 없음, 커밋 `f1ee023`)
   - 메트릭 `pg.requests`(`pg.MeteredTossPaymentsClient`)·`payment.confirm`, 알림 규칙 5개 추가(총 19개)와 규칙 테스트, Alertmanager → Slack, CI `monitoring.yml`
   - 장애 실험 `perf/chaos/` — 결제 160건 금액 일치. 실험에서 토스를 기다리는 동안 DB 커넥션을 쥐는 문제 발견·수정(승인은 open-in-view 제외, 취소는 `PgCancelDispatcher`). 상세 `docs/payment-chaos.md`

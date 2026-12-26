@@ -5,6 +5,7 @@
 #   1. Kafka 없이 Outbox 이벤트를 같은 프로세스에서 알림 처리로 직접 전달 (무료로 상시 운영할 Kafka가 없음)
 #   2. 공개 포트가 하나뿐인 플랫폼에 맞춰 서비스 포트를 PORT 환경변수로, Actuator는 같은 포트에서 health만
 #   3. 무료 DB의 작은 연결 한도에 맞춰 커넥션 풀 축소
+#   4. 절전으로 01:10 정산 집계를 놓치므로 기동 직후에도 집계
 # 필수 환경변수는 prod와 같되 KAFKA_BOOTSTRAP_SERVERS는 필요 없음
 # Redis TLS·비밀번호(Upstash 등)는 Spring Boot 표준 환경변수: SPRING_DATA_REDIS_SSL_ENABLED=true, SPRING_DATA_REDIS_PASSWORD
 spring:
@@ -39,6 +40,11 @@ server:
 # Outbox 이벤트 전달 방법 (event.OutboxSender) — direct: Kafka 대신 NotificationService를 별도 트랜잭션으로 직접 호출
 outbox:
   delivery: direct
+
+# 접속이 15분 없으면 서버가 꺼져 01:10 집계가 돌지 않는다. 깨어날 때 최근 catch-up-days일을 채운다
+settlement:
+  scheduler:
+    run-on-startup: true
 
 # Actuator — 관리 포트를 따로 열 수 없는 플랫폼이라 서비스 포트와 같은 값(PORT)으로 둠 → Boot가 서비스 서버에서 함께 제공
 #   (prod의 관리 포트 8081을 덮어씀. 빈 값으로 지우는 방식은 바인딩에서 지워지지 않아 별도 포트가 열림 — 테스트로 확인)
