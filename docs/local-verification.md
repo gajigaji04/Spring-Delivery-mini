@@ -670,15 +670,15 @@ APP_PORT=8091 NOTIFICATION_SENDER=log docker compose up -d --build app
 - `TossPaymentsClientTest`(로컬 HTTP 서버): Basic 인증·멱등 키·경로 인코딩, 4xx 확정 거절 / 5xx·처리 중 409·시간 초과·해석 불가 = 결과 불명
 - `TossPaymentServiceTest`·`PgCancelRequestTest`·`TossPaymentsPropertiesTest`, 프론트 `payments/tossConfirm.test.ts`
 
-### 8-2. 실제 테스트 결제창 확인 (아직 — 사용자 확인 항목)
-준비: 루트 `.env`에 공식 문서의 공개 테스트 키 "API 개별 연동 키"(`TOSS_CLIENT_KEY=test_ck_…`, `TOSS_SECRET_KEY=test_sk_…`) → 앱 재시작(compose면 `docker compose up -d --build app`, 빌드 시 V20 적용). 기동 로그 `토스페이먼츠 결제: 켜짐(테스트 모드)`
+### 8-2. 실제 테스트 결제창 확인 (2026-12-27, 1 ~ 6 통과, 4는 버그 수정 후 확인, 5는 API로 확인. 결과 `docs/WORKLOG.md`)
+준비: 루트 `.env`에 개발자센터 체험 상점의 "API 개별 연동 키"(이메일 가입만으로 발급, 결제위젯 키 `test_gck_`는 쓸 수 없음)(`TOSS_CLIENT_KEY=test_ck_…`, `TOSS_SECRET_KEY=test_sk_…`) → 앱 재시작(compose면 `docker compose up -d --build app`, 빌드 시 V20 적용). 기동 로그 `토스페이먼츠 결제: 켜짐(테스트 모드)`
 
 | # | 시나리오 | 기대 결과 |
 |---|---|---|
 | 1 | 고객 로그인 → 주문 → 주문 상세 | '토스페이먼츠로 결제 (테스트)' 버튼 (키가 없으면 '카드 결제' 모의 결제) |
 | 2 | 버튼 → 결제창에서 카드 결제 | `/payments/toss/success` → '결제가 완료되었습니다', 주문 상세 결제완료. DB `payments.pg_payment_key`·`pg_order_id` 채워짐 |
 | 3 | 2의 성공 화면에서 새로 고침 | 같은 결제 결과(재전송), 결제 1건 그대로 |
-| 4 | 결제창을 닫음 | `/payments/toss/fail` → '결제를 취소했습니다', 주문은 결제 전 |
+| 4 | 결제창을 닫음 | PC는 주문 상세에 머문 채 '결제를 취소했습니다', 주문은 결제 전 (실패 주소로 이동하는 경우는 `/payments/toss/fail`에서 같은 문구) |
 | 5 | 성공 주소의 `amount`를 바꿔 직접 열기 | 400 금액 불일치 안내, 결제 기록 없음 (10분 뒤 토스 쪽 만료) |
 | 6 | 결제완료 주문 취소 | 주문 취소 → `pg_cancel_requests` DONE, 토스 개발자센터 테스트 결제 내역에서 취소 확인 |
 | 7 | (선택) 앱의 `toss.payments.base-url`을 응답 없는 주소로 바꾸고 승인 | 503 `PG_RESULT_UNKNOWN` 안내 + '다시 확인' 버튼, 결제창을 다시 열지 않음 |
