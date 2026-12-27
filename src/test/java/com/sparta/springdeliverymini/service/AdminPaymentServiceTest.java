@@ -2,6 +2,7 @@ package com.sparta.springdeliverymini.service;
 
 import com.sparta.springdeliverymini.TestAddresses;
 import com.sparta.springdeliverymini.config.TimeConfig;
+import com.sparta.springdeliverymini.dto.PageQuery;
 import com.sparta.springdeliverymini.dto.PaymentRefundResponse;
 import com.sparta.springdeliverymini.dto.PaymentResponse;
 import com.sparta.springdeliverymini.entity.*;
@@ -21,20 +22,26 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -155,6 +162,35 @@ class AdminPaymentServiceTest {
         assertThatThrownBy(() -> service.refund(1L, "admin")).isInstanceOf(InvalidPaymentStatusException.class);
         assertThat(payment.getRefundedAt()).isEqualTo(NOW.minusDays(1)); // 처음 환불 시각 유지
         verify(outboxEventRecorder, never()).paymentRefunded(any());
+    }
+
+    // 조회한 뒤에 거르면 페이지가 비거나 다음 페이지 표시가 틀릴 수 있다
+    @Test
+    void 데모_관리자의_결제_목록은_데모_매장을_조회_조건으로_넘긴다() {
+        DemoAdminScope scope = mock(DemoAdminScope.class);
+        AdminPaymentService demoService = new AdminPaymentService(paymentRepository, userRepository, Clock.systemUTC(),
+                outboxEventRecorder, pgCancelService, paymentRefundRepository, scope);
+        givenUser("demoadmin", Role.ADMIN);
+        given(scope.isDemoAdmin(any())).willReturn(true);
+        given(scope.demoStoreIds()).willReturn(Set.of(1L), Set.of());
+        given(paymentRepository.findAllByStatusInAndOrderStoreIdIn(any(), any(), any()))
+                .willReturn(new SliceImpl<>(List.of(payment(OrderStatus.DELIVERY_COMPLETED))));
+
+        assertThat(demoService.getPayments(null, PageQuery.of(0, 20), "demoadmin")).hasSize(1);
+        assertThat(demoService.getPayments(null, PageQuery.of(0, 20), "demoadmin")).isEmpty(); // 데모 매장이 없을 때
+
+        verify(paymentRepository).findAllByStatusInAndOrderStoreIdIn(
+                eq(EnumSet.allOf(PaymentStatus.class)), eq(Set.of(1L)), any());
+        verify(paymentRepository, never()).findAllByStatusIn(any(), any());
+    }
+
+    @Test
+    void 결제_목록도_DB의_역할이_관리자가_아니면_403() {
+        givenUser("owner1", Role.OWNER);
+
+        assertThatThrownBy(() -> service.getPayments(null, PageQuery.of(0, 20), "owner1"))
+                .isInstanceOf(ApiException.class).extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(paymentRepository, never()).findAllByStatusIn(any(), any());
     }
 
     // 부분 환불

@@ -133,6 +133,32 @@ export interface Payment {
   refundedAmount: number;
 }
 
+/** 고객 정보는 서버가 주지 않는다 */
+export interface AdminPayment {
+  id: number;
+  orderId: number;
+  storeId: number;
+  storeName: string;
+  orderStatus: OrderStatus;
+  status: PaymentStatus;
+  amount: number;
+  refundedAmount: number;
+  /** 배달 전이거나 이미 끝난 결제면 0 */
+  refundableAmount: number;
+  /** 토스를 거친 결제인지. 환불하면 토스 취소가 이어진다 */
+  gatewayPayment: boolean;
+  paidAt: string;
+}
+
+export interface PaymentRefund {
+  refundId: number;
+  paymentId: number;
+  amount: number;
+  paymentStatus: PaymentStatus;
+  refundedAmount: number;
+  refundableAmount: number;
+}
+
 export interface Notification {
   id: number;
   eventType: string;

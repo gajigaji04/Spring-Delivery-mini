@@ -201,6 +201,26 @@ class DemoDataSeederIntegrationTest {
     }
 
     @Test
+    void 데모_관리자는_데모_매장_결제만_보고_다른_매장_결제는_환불할_수_없다() throws Exception {
+        String bearer = "Bearer " + jwtProvider.createToken("demoadmin", Role.ADMIN);
+        Long demoPayments = jdbcTemplate.queryForObject("SELECT count(*) FROM payments", Long.class);
+        jdbcTemplate.update("INSERT INTO users (id, password, role, username) VALUES (9001, 'pw', 'OWNER', 'otherowner')");
+        jdbcTemplate.update("INSERT INTO stores (id, name, owner_id) VALUES (9001, '다른 매장', 9001)");
+        jdbcTemplate.update("INSERT INTO orders (id, delivery_address, status, total_price, user_id, store_id, delivered_at) "
+                + "VALUES (9001, '서울시', 'DELIVERY_COMPLETED', 10000, 9001, 9001, now())");
+        jdbcTemplate.update("INSERT INTO payments (id, order_id, amount, fee_rate, fee_amount, settlement_amount, payment_method, "
+                + "paid_at, status) VALUES (9001, 9001, 10000, 0, 0, 10000, 'CARD', now(), 'COMPLETED')");
+
+        mockMvc.perform(get("/api/admin/payments").param("size", "100").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(demoPayments))
+                .andExpect(jsonPath("$[?(@.id == 9001)]").isEmpty());
+        mockMvc.perform(patch("/api/admin/payments/9001/refund").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("DEMO_ADMIN_SCOPE"));
+    }
+
+    @Test
     void 초기화하면_방문자가_처리한_정산_신청_주문이_처음_상태로_돌아오고_데모_회원은_남는다() throws Exception {
         String bearer = "Bearer " + jwtProvider.createToken("demoadmin", Role.ADMIN);
         Long adminId = userRepository.findByUsername("demoadmin").orElseThrow().getId();

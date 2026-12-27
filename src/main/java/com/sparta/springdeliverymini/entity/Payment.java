@@ -162,6 +162,12 @@ public class Payment extends BaseEntity {
                 refundedAt, refundedBy);
     }
 
+    // 배달 전 결제는 환불이 아니라 주문 취소로 처리한다
+    public boolean isRefundable() {
+        return (status == PaymentStatus.COMPLETED || status == PaymentStatus.PARTIALLY_REFUNDED)
+                && order.getStatus() == OrderStatus.DELIVERY_COMPLETED;
+    }
+
     public long refundableAmount() {
         return amount - refundedAmount;
     }

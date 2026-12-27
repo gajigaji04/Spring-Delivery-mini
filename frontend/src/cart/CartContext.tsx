@@ -11,7 +11,6 @@ export interface CartLine {
 interface CartContextValue {
   lines: CartLine[];
   storeId: number | null;
-  total: number;
   add: (menu: Menu) => void;
   setQuantity: (menuId: number, quantity: number) => void;
   /** 판매 종료 메뉴 빼기 + 남은 메뉴의 이름·가격을 서버 최신 값으로 (cart/cartValidation 결과) */
@@ -74,11 +73,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => setLines(() => []), [setLines]);
 
-  const value = useMemo(() => {
-    // 화면 표시용이고 결제 금액은 서버가 계산한다
-    const total = lines.reduce((sum, l) => sum + l.menu.price * l.quantity, 0);
-    return { lines, storeId: lines[0]?.menu.storeId ?? null, total, add, setQuantity, applyCheck, clear };
-  }, [lines, add, setQuantity, applyCheck, clear]);
+  const value = useMemo(
+    () => ({ lines, storeId: lines[0]?.menu.storeId ?? null, add, setQuantity, applyCheck, clear }),
+    [lines, add, setQuantity, applyCheck, clear],
+  );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

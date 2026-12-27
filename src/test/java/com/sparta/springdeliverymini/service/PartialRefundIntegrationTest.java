@@ -18,6 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -26,7 +27,9 @@ import java.util.List;
 import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -221,6 +224,108 @@ class PartialRefundIntegrationTest {
         assertThat(paymentRepository.findById(paymentId).orElseThrow().getRefundedAmount()).isEqualTo(9000);
         assertThat(jdbc.queryForObject("SELECT sum(amount) FROM payment_refunds WHERE payment_id = ?", Long.class, paymentId))
                 .isEqualTo(9000);
+    }
+
+    @Test
+    void 같은_키의_부분_환불이_동시에_여러_번_와도_한_번만_환불된다() throws Exception {
+        Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
+        clock.set(LocalDateTime.of(2026, 11, 6, 10, 0));
+        int threads = 5; // 남은 금액이 충분해 키가 없으면 3건이 환불된다
+
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<AdminPaymentService.RefundResult>> futures = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            futures.add(executor.submit(() -> {
+                start.await();
+                return adminPaymentService.partialRefund(paymentId, 3000, "음료 누락", "admin", "refund-key-1");
+            }));
+        }
+        start.countDown();
+        List<AdminPaymentService.RefundResult> results = new ArrayList<>();
+        for (Future<AdminPaymentService.RefundResult> future : futures) {
+            results.add(future.get(30, TimeUnit.SECONDS));
+        }
+        executor.shutdown();
+
+        assertThat(results).filteredOn(result -> !result.replayed()).hasSize(1);
+        assertThat(results).extracting(result -> result.refund().refundId()).containsOnly(results.get(0).refund().refundId());
+        assertThat(paymentRepository.findById(paymentId).orElseThrow().getRefundedAmount()).isEqualTo(3000);
+        assertThat(paymentRefundRepository.findAllByPaymentIdOrderByIdAsc(paymentId)).hasSize(1);
+    }
+
+    @Test
+    void 같은_키를_다시_보내면_처음_환불을_돌려주고_내용이_다르면_422() throws Exception {
+        Long paymentId = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
+        clock.set(LocalDateTime.of(2026, 11, 6, 10, 0));
+        String all = "{\"amount\": 10000, \"reason\": \"음식 바뀜\"}";
+
+        refund(paymentId, "key-1", all).andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        // 전액이 환불돼 남은 금액이 없어도 재시도는 성공한다
+        refund(paymentId, "key-1", all).andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.amount").value(10000))
+                .andExpect(jsonPath("$.paymentStatus").value("REFUNDED"));
+        refund(paymentId, "key-1", "{\"amount\": 5000, \"reason\": \"음식 바뀜\"}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        refund(paymentId, "잘못된 키", all).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_IDEMPOTENCY_KEY"));
+
+        assertThat(paymentRefundRepository.findAllByPaymentIdOrderByIdAsc(paymentId)).hasSize(1);
+    }
+
+    @Test
+    void 키는_결제별로_구분하고_키가_없으면_매번_새로_환불한다() {
+        Long first = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
+        Long second = delivered(LocalDateTime.of(2026, 11, 5, 13, 0));
+        clock.set(LocalDateTime.of(2026, 11, 6, 10, 0));
+
+        adminPaymentService.partialRefund(first, 1000, "누락", "admin", "same-key");
+        assertThat(adminPaymentService.partialRefund(second, 1000, "누락", "admin", "same-key").replayed()).isFalse();
+        adminPaymentService.partialRefund(first, 1000, "누락", "admin");
+        adminPaymentService.partialRefund(first, 1000, "누락", "admin");
+
+        assertThat(paymentRepository.findById(first).orElseThrow().getRefundedAmount()).isEqualTo(3000);
+        assertThat(paymentRepository.findById(second).orElseThrow().getRefundedAmount()).isEqualTo(1000);
+    }
+
+    @Test
+    void 결제_목록은_최근_결제부터_보여_주고_환불할_수_있는_금액을_알려_준다() throws Exception {
+        Long delivered = delivered(LocalDateTime.of(2026, 11, 5, 12, 0));
+        clock.set(LocalDateTime.of(2026, 11, 6, 10, 0));
+        adminPaymentService.partialRefund(delivered, 4000, "음료 누락", "admin");
+        OrderResponse waiting = orderService.createOrder(new OrderCreateRequest(
+                List.of(new OrderItemRequest(menu.id(), 1)), "06236", "서울 강남구 테헤란로 152", "101호"), "customer1");
+        Long paid = paymentService.pay(new PaymentRequest(waiting.id(), "CARD"), "customer1").id();
+
+        payments("?size=1").andExpect(status().isOk())
+                .andExpect(header().string("X-Has-Next", "true"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(paid))
+                .andExpect(jsonPath("$[0].refundableAmount").value(0)); // 배달 전
+        payments("?status=PARTIALLY_REFUNDED").andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(delivered))
+                .andExpect(jsonPath("$[0].storeName").value("치킨집"))
+                .andExpect(jsonPath("$[0].refundedAmount").value(4000))
+                .andExpect(jsonPath("$[0].refundableAmount").value(6000))
+                .andExpect(jsonPath("$[0].gatewayPayment").value(false));
+        payments("?status=UNKNOWN").andExpect(status().isBadRequest());
+    }
+
+    private ResultActions refund(Long paymentId, String key, String body) throws Exception {
+        return mockMvc.perform(post("/api/admin/payments/" + paymentId + "/refunds")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createToken("admin", Role.ADMIN))
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private ResultActions payments(String query) throws Exception {
+        return mockMvc.perform(get("/api/admin/payments" + query)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createToken("admin", Role.ADMIN)));
     }
 
     @Test
