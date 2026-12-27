@@ -5,6 +5,7 @@ import { ApiError, get, getPage, request } from './client';
 import type {
   CodeGroup,
   CommonCode,
+  AdminPayment,
   AdminSettlement,
   Menu,
   MyInfo,
@@ -17,6 +18,8 @@ import type {
   OwnerApplicationStatus,
   Payment,
   PaymentAttempt,
+  PaymentRefund,
+  PaymentStatus,
   MismatchStatus,
   ReconciliationKind,
   ReconciliationMismatch,
@@ -221,6 +224,20 @@ export const adminApi = {
   rejectOwner: async (id: number, reason: string) =>
     (await request<OwnerApplication>(`/api/admin/owner-applications/${id}/reject`, { method: 'PATCH', body: { reason } }))
       .data,
+  payments: (status: PaymentStatus | undefined, page: number, size = 20) =>
+    getPage<AdminPayment>('/api/admin/payments', { status, page, size }),
+  /** 남은 금액을 모두 환불한다. 두 번 보내면 서버가 409로 막는다 */
+  refundAll: async (id: number) =>
+    (await request<Payment>(`/api/admin/payments/${id}/refund`, { method: 'PATCH' })).data,
+  /** 같은 idempotencyKey로 다시 보내면 서버가 이미 처리한 환불을 돌려준다 */
+  refundPart: async (id: number, amount: number, reason: string, idempotencyKey: string) =>
+    (
+      await request<PaymentRefund>(`/api/admin/payments/${id}/refunds`, {
+        method: 'POST',
+        body: { amount, reason: reason || undefined },
+        headers: { 'Idempotency-Key': idempotencyKey },
+      })
+    ).data,
   settlements: (date: string, status?: SettlementStatus) =>
     get<AdminSettlement[]>('/api/admin/settlements', { date, status }),
   /** 정산이 없으면 null */

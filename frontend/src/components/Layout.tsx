@@ -58,6 +58,7 @@ const NAV: Record<Role | 'ANONYMOUS', NavItem[]> = {
   ],
   ADMIN: [
     { to: '/admin/settlements', label: '정산 관리', page: 'adminSettlements', icon: <IconReceipt size={24} /> },
+    { to: '/admin/payments', label: '결제', page: 'adminPayments', icon: <IconWallet size={24} /> },
     { to: '/admin/reconciliation', label: '대사', page: 'adminReconciliation', icon: <IconBalance size={24} /> },
     { to: '/admin/owner-applications', label: '사장님 승인', page: 'adminOwnerApplications', icon: <IconUserCheck size={24} /> },
     { to: '/admin/outbox', label: '이벤트', page: 'adminOutbox', icon: <IconPulse size={24} /> },
@@ -87,7 +88,7 @@ const ROLE_INITIAL: Record<Role, string> = { CUSTOMER: '고', OWNER: '사', ADMI
 const IDLE_PRELOAD: Record<Role, PageName[]> = {
   CUSTOMER: ['storeDetail', 'cart', 'orders', 'orderDetail'],
   OWNER: ['ownerHome', 'ownerOrders', 'ownerSettlements', 'orderDetail'],
-  ADMIN: ['adminSettlements', 'adminOwnerApplications', 'adminOutbox'],
+  ADMIN: ['adminSettlements', 'adminPayments', 'adminOwnerApplications', 'adminOutbox'],
 };
 
 /** 바깥 클릭·Esc로 닫히는 팝오버 상태 */
@@ -306,8 +307,13 @@ function AccountMenu() {
             className="menu__item"
             onClick={async () => {
               setOpen(false);
-              await logout();
-              notify('로그아웃되었습니다');
+              try {
+                await logout();
+                notify('로그아웃되었습니다');
+              } catch {
+                // 화면의 토큰은 지웠지만 서버의 재발급 토큰은 남아 있어 성공으로 안내하지 않는다
+                notify('서버에 로그아웃을 알리지 못했습니다. 새로 고치면 다시 로그인될 수 있으니 그때 한 번 더 로그아웃해 주세요.', 'error');
+              }
               navigate('/login');
             }}
           >

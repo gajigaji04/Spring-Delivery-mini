@@ -219,7 +219,7 @@ public class OrderService {
         return new CreatedOrder(OrderResponse.from(orderRepository.save(order)), false);
     }
 
-    private static void requireValidKey(String idempotencyKey) {
+    static void requireValidKey(String idempotencyKey) {
         if (!IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_IDEMPOTENCY_KEY,
                     "Idempotency-Key는 영문·숫자·'-'·'_'로 1~64자여야 합니다.");

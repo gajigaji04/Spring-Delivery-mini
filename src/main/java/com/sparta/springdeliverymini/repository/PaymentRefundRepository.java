@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface PaymentRefundRepository extends JpaRepository<PaymentRefund, Long> {
 
@@ -49,4 +50,7 @@ public interface PaymentRefundRepository extends JpaRepository<PaymentRefund, Lo
                                             @Param("end") LocalDateTime end);
 
     List<PaymentRefund> findAllByPaymentIdOrderByIdAsc(Long paymentId);
+
+    // 결제 행을 잠근 뒤에 불러야 동시에 온 같은 요청을 찾을 수 있다
+    Optional<PaymentRefund> findByPaymentIdAndIdempotencyKey(Long paymentId, String idempotencyKey);
 }

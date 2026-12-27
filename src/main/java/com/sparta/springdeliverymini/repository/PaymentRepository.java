@@ -1,6 +1,7 @@
 package com.sparta.springdeliverymini.repository;
 
 import com.sparta.springdeliverymini.entity.Payment;
+import com.sparta.springdeliverymini.entity.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -11,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,6 +33,15 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     // 응답에 주문 상태가 들어가므로 주문을 함께 조회한다. 실행 계획은 docs/performance.md 10장
     @EntityGraph(attributePaths = "order")
     Slice<Payment> findAllByOrderUserId(Long userId, Pageable pageable);
+
+    // 관리자 결제 목록
+    @EntityGraph(attributePaths = {"order", "order.store"})
+    Slice<Payment> findAllByStatusIn(Collection<PaymentStatus> statuses, Pageable pageable);
+
+    // 조회한 뒤에 거르면 페이지마다 건수가 달라지므로 매장을 조건으로 넘긴다
+    @EntityGraph(attributePaths = {"order", "order.store"})
+    Slice<Payment> findAllByStatusInAndOrderStoreIdIn(Collection<PaymentStatus> statuses, Collection<Long> storeIds,
+                                                      Pageable pageable);
 
     // 동시에 환불해도 한 번만 성공하도록 행을 잠근다. JOIN하면 주문 행까지 잠기므로 주문은 함께 조회하지 않는다
     @Lock(LockModeType.PESSIMISTIC_WRITE)

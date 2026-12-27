@@ -36,6 +36,10 @@ export default function CartPage() {
     [menuKey],
   );
   const staleIds = check.data?.staleIds ?? [];
+  // 주문할 수 없는 메뉴는 합계에서 뺀다. 화면 표시용이고 결제 금액은 서버가 계산한다
+  const total = cart.lines
+    .filter((l) => !staleIds.includes(l.menu.id))
+    .reduce((sum, l) => sum + l.menu.price * l.quantity, 0);
   const staleNames = cart.lines.filter((l) => staleIds.includes(l.menu.id)).map((l) => l.menu.name);
 
   if (cart.lines.length === 0) {
@@ -109,7 +113,7 @@ export default function CartPage() {
         ))}
       </ul>
       <p>
-        합계 <Money value={cart.total} /> <span className="muted">(최종 금액은 서버가 계산)</span>
+        합계 <Money value={total} /> <span className="muted">(최종 금액은 서버가 계산)</span>
       </p>
       <form className="form" onSubmit={onSubmit}>
         <div className="amode">

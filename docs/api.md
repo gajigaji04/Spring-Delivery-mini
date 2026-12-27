@@ -164,6 +164,7 @@
 | 정산 상태 변경 이력 (관리자) | GET | `/api/admin/settlements/{id}/histories` | O | ADMIN | 200 |
 | 정산 재집계 (관리자) | POST | `/api/admin/settlements/reaggregate?date=&storeId=` | O | ADMIN | 200 |
 | 정산 집계 실패 기록 (관리자) | GET | `/api/admin/settlements/aggregation-failures?status=` | O | ADMIN | 200 |
+| 결제 목록 (관리자) | GET | `/api/admin/payments` | O | ADMIN | 200 |
 | 결제 환불 (관리자) | PATCH | `/api/admin/payments/{id}/refund` | O | ADMIN | 200 |
 | 결제 부분 환불 (관리자, V21) | POST | `/api/admin/payments/{id}/refunds` | O | ADMIN | 201 |
 | Outbox 이벤트 목록 (관리자) | GET | `/api/admin/outbox-events?status=&page=&size=` | O | ADMIN | 200 |
@@ -1282,6 +1283,22 @@ Response `200 OK` — 최근 실패 순, 없으면 빈 배열
 
 ## 관리자 — 결제
 
+### 결제 목록 `GET /api/admin/payments?status=&page=0&size=20`
+최근 결제부터(id 내림차순). `status`: `COMPLETED`·`PARTIALLY_REFUNDED`·`REFUNDED`·`CANCELLED`(선택, 없으면 전체). 본문은 배열, 페이지 정보는 헤더(`X-Has-Next` 등). 화면은 `/admin/payments`
+```json
+[{ "id": 1, "orderId": 1, "storeId": 4, "storeName": "치킨집", "orderStatus": "DELIVERY_COMPLETED",
+   "status": "PARTIALLY_REFUNDED", "amount": 36000, "refundedAmount": 3000, "refundableAmount": 33000,
+   "gatewayPayment": false, "paidAt": "2026-11-05T12:00:00" }]
+```
+- `refundableAmount`: 지금 환불할 수 있는 금액. 배달 전이거나 이미 환불·취소된 결제면 0
+- 고객 정보는 주지 않음
+- 데모 관리자는 데모 매장 결제만 조회. 조회한 뒤 거르지 않고 매장을 조회 조건으로 넘겨 페이지 건수와 `X-Has-Next`가 맞음
+
+| 코드 | 상황 |
+|---|---|
+| 400 | 없는 상태 값, 잘못된 `page`·`size` |
+| 401 · 403 | 토큰 없음 · ADMIN 아님 |
+
 ### 결제 환불 `PATCH /api/admin/payments/{id}/refund`
 배달완료 주문의 결제에서 **남은 금액 전부** 환불 — `COMPLETED`·`PARTIALLY_REFUNDED` → `REFUNDED`, 환불 시각(`refundedAt`)을 서버 시각으로 기록. 요청 본문 없음
 - 부분 환불이 없던 결제면 결제 금액 전부 = V21 이전 전액 환불과 같은 금액·수수료
@@ -1310,6 +1327,8 @@ Request
 { "amount": 3000, "reason": "음료 누락" }
 ```
 - `amount`: 양수 원 단위(필수), `reason`: 200자 이하(선택, 없으면 "환불")
+- 선택 헤더 `Idempotency-Key`(영문·숫자·`-`·`_` 1~64자): 같은 결제에 같은 키로 다시 보내면 새로 환불하지 않고 처음 환불을 201 + `Idempotent-Replayed: true`로 돌려줌. 결제 상태와 남은 금액은 현재 값. 키가 없으면 보낼 때마다 새 환불
+  - 행 잠금은 결제액을 넘는 환불만 막고, 남은 금액 안에서 같은 환불이 두 번 되는 것은 막지 못해서 추가함(V35). Redis 없이 결제 행 잠금 + `(payment_id, idempotency_key)` UNIQUE
 
 Response `201 Created`
 ```json
@@ -1327,9 +1346,10 @@ Response `201 Created`
 
 | 코드 | 상황 |
 |---|---|
-| 400 | 금액 없음·0 이하, 사유 200자 초과 / `INVALID_REFUND_AMOUNT` 남은 금액 초과 |
+| 400 | 금액 없음·0 이하, 사유 200자 초과 / `INVALID_REFUND_AMOUNT` 남은 금액 초과 / `INVALID_IDEMPOTENCY_KEY` 키 형식 |
 | 401 · 403 · 404 | 토큰 없음 · ADMIN 아님 · 결제 없음 |
 | 409 | 배달완료 전 주문(`PAYMENT_NOT_REFUNDABLE`), 이미 전액 환불·취소된 결제 |
+| 422 | `IDEMPOTENCY_KEY_REUSED` 같은 키로 금액이나 사유가 다른 요청 |
 
 - 같은 결제에 부분 환불이 동시에 들어와도 결제 행 잠금으로 순서대로 처리 → 누적 환불액이 결제액을 넘는 요청만 400
 

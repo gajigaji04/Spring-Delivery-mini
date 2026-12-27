@@ -48,6 +48,10 @@ public class PaymentRefund extends BaseEntity {
     @JoinColumn(name = "refunded_by", updatable = false)
     private User refundedBy;
 
+    // 키 없이 보낸 환불과 전액 환불은 null
+    @Column(length = 64, updatable = false)
+    private String idempotencyKey;
+
     PaymentRefund(Payment payment, long amount, long feeAmount, long settlementAmount, String reason,
                   LocalDateTime refundedAt, User refundedBy) {
         if (payment == null || refundedAt == null || refundedBy == null) {
@@ -57,13 +61,27 @@ public class PaymentRefund extends BaseEntity {
             throw new IllegalArgumentException("환불 금액이 올바르지 않습니다: " + amount + " = " + feeAmount + " + "
                     + settlementAmount);
         }
-        String trimmed = reason == null ? "" : reason.strip();
         this.payment = payment;
         this.amount = amount;
         this.feeAmount = feeAmount;
         this.settlementAmount = settlementAmount;
-        this.reason = trimmed.isEmpty() ? "환불" : trimmed.substring(0, Math.min(trimmed.length(), MAX_REASON_LENGTH));
+        this.reason = normalize(reason);
         this.refundedAt = refundedAt;
         this.refundedBy = refundedBy;
+    }
+
+    // 저장하기 전에만 부른다
+    public void identifyRequest(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+    }
+
+    // 같은 키로 다시 온 요청이 처음과 같은 내용인지
+    public boolean isSameRequest(long amount, String reason) {
+        return this.amount == amount && this.reason.equals(normalize(reason));
+    }
+
+    private static String normalize(String reason) {
+        String trimmed = reason == null ? "" : reason.strip();
+        return trimmed.isEmpty() ? "환불" : trimmed.substring(0, Math.min(trimmed.length(), MAX_REASON_LENGTH));
     }
 }

@@ -42,6 +42,7 @@
 | `V32__add_payment_attempts.sql` | PG 승인 시도 `payment_attempts`: 토스 승인을 부르기 **전에** 저장 → 결과를 모르는 승인을 복구 작업이 찾음. `payment_key` UNIQUE, 상태·완료 시각 CHECK, 열린 행·확인 필요 행 부분 인덱스. 기존 결제에는 만들지 않음 |
 | `V33__add_reconciliation.sql` | 토스 일 대사: 실행 결과 `reconciliation_runs`, 불일치 `reconciliation_mismatches`(열린 행은 결제 키·종류당 1건, 부분 UNIQUE), `payments.pg_approved_at` 부분 인덱스 |
 | `V34__add_settlement_reconciliation.sql` | 정산 대사: `reconciliation_runs.kind`, 불일치에 매장·날짜·상세·관리자 처리(`CLOSED`). `payment_key`→`reference_key`, `pg_*`→`compared_*` 이름 변경. `payment_attempts`에 운영자 처리 기록 |
+| `V35__add_refund_idempotency_key.sql` | 부분 환불 중복 방지: `payment_refunds.idempotency_key varchar(64)`(기존 환불은 NULL), `(payment_id, idempotency_key)` 부분 UNIQUE |
 | `V18__split_order_delivery_address.sql` | 배송 주소 분리(#77): `orders.zip_code varchar(5)`·`road_address varchar(150)`·`detail_address varchar(100)` 추가(NULL 허용, 기본값 없음 → 기존 행 재작성 없음) + `orders_address_parts_check`(셋 다 NULL이거나, 우편번호 숫자 5자리 + 도로명 있음). 기존 주문은 `delivery_address`만 유지하고 세 컬럼은 NULL(백필 안 함 — 한 줄 주소를 안전하게 나눌 수 없음) |
 
 - **빈 DB**: 애플리케이션 기동 시 V1부터 순서대로 실행
@@ -414,6 +415,7 @@
 | reason | varchar(200) | NOT NULL | 환불 사유 (백필 행은 "전액 환불 (V21 이전 기록)") |
 | refunded_at | timestamp(6) | NOT NULL | 정산 차감 기준 시각 |
 | refunded_by | bigint | FK → users.id, NULL 허용 | 환불한 관리자 (V29). V29 이전 환불만 NULL, 새 환불은 애플리케이션이 항상 채움 |
+| idempotency_key | varchar(64) | NULL 허용, `(payment_id, idempotency_key)` 부분 UNIQUE | 부분 환불 재전송 구분 (V35). 전액 환불과 키 없는 요청은 NULL. 금액·사유가 이 행에 있어 요청 해시는 두지 않음 |
 | created_at · updated_at | timestamp(6) | | BaseEntity |
 
 > 생성 후 바뀌지 않음. 같은 결제의 합계 ≤ 결제액은 결제 행 잠금 + `payments.refunded_amount` CHECK로 보장

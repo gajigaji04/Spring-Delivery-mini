@@ -139,6 +139,7 @@ erDiagram
         bigint settlement_amount
         timestamp refunded_at "정산 차감 기준"
         bigint refunded_by FK "V29, 이전 환불 NULL"
+        varchar idempotency_key "V35, 결제별 UNIQUE"
     }
     store_fee_rate_histories {
         bigint id PK

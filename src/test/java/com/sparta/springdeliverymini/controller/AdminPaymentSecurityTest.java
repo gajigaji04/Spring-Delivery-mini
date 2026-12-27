@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -53,6 +54,16 @@ class AdminPaymentSecurityTest {
                             .header(HttpHeaders.AUTHORIZATION, bearer("user1", role)))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.message").value("권한이 없습니다."));
+        }
+        verifyNoInteractions(adminPaymentService);
+    }
+
+    @Test
+    void 결제_목록도_ADMIN만_볼_수_있다() throws Exception {
+        mockMvc.perform(get("/api/admin/payments")).andExpect(status().isUnauthorized());
+        for (Role role : new Role[]{Role.OWNER, Role.CUSTOMER}) {
+            mockMvc.perform(get("/api/admin/payments").header(HttpHeaders.AUTHORIZATION, bearer("user1", role)))
+                    .andExpect(status().isForbidden());
         }
         verifyNoInteractions(adminPaymentService);
     }
