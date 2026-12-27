@@ -156,6 +156,7 @@ npm run build             # tsc 타입 검사 + 프로덕션 빌드
 - 부분 환불은 `Idempotency-Key`를 보냄(`admin/refund.ts`). 응답을 받지 못해 같은 내용을 다시 누르면 같은 키, 금액이나 사유를 바꾸거나 성공한 뒤에는 새 키. 키는 화면이 들고 있어 새로 고치면 사라지지만, 그때는 목록에 환불된 금액이 보임
 - 실패해도 서버에서는 처리됐을 수 있어 목록을 다시 읽음
 - 체험 관리자도 쓸 수 있음(데모 매장 결제만)
+- 800px 이하에서는 표를 카드로 쌓음(`styles/admin.css`의 `.pay-table`). 금액 이름은 `data-label`로 표시하므로 열을 추가하면 함께 적기
 
 ## 관리자 대사 화면 (V34)
 - `/admin/reconciliation` 한 화면에 탭 3개: 불일치 · 확인 필요 결제(`?tab=attempts`) · 실행 기록(`?tab=runs`). 종류별 이름·안내 문장은 `admin/reconciliation.ts`
