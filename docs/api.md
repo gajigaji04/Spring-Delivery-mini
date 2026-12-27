@@ -1077,7 +1077,7 @@ Request `{ "orderId": 1 }` → Response `200`
 
 #### 결제창 이동 주소 (프론트)
 - 성공 `/payments/toss/success?order={주문 id}` — 토스가 `paymentKey`·`orderId`(토스 주문번호)·`amount`를 붙임. 이름이 겹치지 않도록 이 서비스의 주문 id는 `order`
-- 실패 `/payments/toss/fail?order={주문 id}` — 토스가 `code`·`message`를 붙임 (`PAY_PROCESS_CANCELED` = 구매자가 창을 닫음). 서버 승인 전이라 결제되지 않음
+- 실패 `/payments/toss/fail?order={주문 id}` — 토스가 `code`·`message`를 붙임 (`PAY_PROCESS_CANCELED` = 구매자가 취소). 서버 승인 전이라 결제되지 않음. PC에서 창을 닫으면 이동하지 않고 `requestPayment`가 오류를 던져 주문 상세에서 안내
 - 인증 후 **10분 안에** 승인해야 함. 승인하지 않은 결제는 만료되고 청구되지 않음
 
 #### 결제 승인 `POST /api/payments/toss/confirm` (CUSTOMER, 본인 주문)

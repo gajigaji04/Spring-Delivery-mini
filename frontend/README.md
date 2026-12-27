@@ -118,7 +118,7 @@ npm run build             # tsc 타입 검사 + 프로덕션 빌드
 
 ## 토스페이먼츠 결제 (#78, 테스트 모드)
 - 주문 상세: `GET /api/payments/toss/config`가 `enabled`면 '토스페이먼츠로 결제 (테스트)', 아니면(키 없음·조회 실패) 기존 모의 '카드 결제'
-- 버튼 → `checkout`(금액·주문번호는 서버가 정함) → `payments/tossSdk.ts`가 SDK v2(`js.tosspayments.com/v2/standard`)를 **누를 때 처음 한 번만** 불러 결제창을 엶(리다이렉트 방식)
+- 버튼 → `checkout`(금액·주문번호는 서버가 정함) → `payments/tossSdk.ts`가 SDK v2(`js.tosspayments.com/v2/standard`)를 **누를 때 처음 한 번만** 불러 결제창을 엶(리다이렉트 방식). PC에서 창을 닫으면 이동 없이 SDK가 오류를 던지므로 주문 상세가 `sdkFailMessage`로 안내(오류가 아니라 일반 안내)
 - 돌아오는 주소: `/payments/toss/success?order={주문 id}` / `/payments/toss/fail?order=` — 토스가 `orderId`(토스 주문번호)를 따로 붙여서 주문 id는 `order`
 - 성공 화면(`pages/TossSuccessPage`): 서버 승인 요청, `Idempotency-Key` = 토스 주문번호 → 새로 고침해도 승인 한 번. 결과 불명(`PG_RESULT_UNKNOWN`·처리 중·네트워크)은 같은 요청을 1·2·4초 간격 자동 재시도(`payments/tossConfirm.ts`), 그래도 모르면 '다시 확인'만 — **결제창을 다시 여는 버튼은 두지 않음**(새 결제 = 이중 결제 위험)
 - 클라이언트 키도 프론트 빌드 변수가 아니라 서버 API로 받음 → 키는 루트 `.env` 한 곳

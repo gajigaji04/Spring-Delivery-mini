@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { orderApi, paymentApi, tossApi } from '../api/endpoints';
 import { isStaleOrderState } from '../api/errorMessages';
+import type { TossCheckout } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { DelayedSpinner } from '../components/DelayedSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
@@ -11,6 +12,7 @@ import { usePolling } from '../hooks/usePolling';
 import { nextStep } from '../orders/orderFlow';
 import { isAwaitingStoreUpdate, isCancellable, ORDER_POLL_MS } from '../orders/orderLive';
 import { RejectOrderForm } from './owner/RejectOrderForm';
+import { sdkFailMessage } from '../payments/tossConfirm';
 import { fakeTossCheckoutPath, openTossCardPayment } from '../payments/tossSdk';
 
 // 응답을 받지 못하고 다시 눌러도 두 번 결제되지 않도록 주문별 키를 sessionStorage에 두고, 결제가 끝나면 지운다
@@ -49,6 +51,7 @@ export default function OrderDetailPage() {
   const tossEnabled = tossConfig?.enabled === true;
   const mockPaymentEnabled = !tossEnabled && (tossConfig != null || tossConfigError != null);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [payNotice, setPayNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
 
@@ -56,6 +59,7 @@ export default function OrderDetailPage() {
   const run = async (action: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
     setActionError(null);
+    setPayNotice(null);
     try {
       await action();
       after?.();
@@ -69,6 +73,16 @@ export default function OrderDetailPage() {
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openTossWindow = async (checkout: TossCheckout) => {
+    try {
+      await openTossCardPayment(checkout, orderId);
+    } catch (err) {
+      const message = sdkFailMessage(err);
+      if (!message) throw err;
+      setPayNotice(message);
     }
   };
 
@@ -149,6 +163,7 @@ export default function OrderDetailPage() {
       )}
 
       <ErrorMessage error={actionError} />
+      {payNotice && <p className="notice" role="status">{payNotice}</p>}
       <div className="row">
         {isCustomer && order.status === 'ORDER_REQUEST' && tossEnabled && (
           // 성공하면 /payments/toss/success로 이동해 서버에 승인을 요청한다
@@ -161,7 +176,7 @@ export default function OrderDetailPage() {
                 const checkout = await tossApi.checkout(order.id);
                 // 가짜 PG 모드면 이 앱의 가짜 결제창으로 간다
                 if (tossConfig?.mode === 'FAKE') navigate(fakeTossCheckoutPath(checkout, order.id));
-                else await openTossCardPayment(checkout, order.id);
+                else await openTossWindow(checkout);
               })
             }
           >
