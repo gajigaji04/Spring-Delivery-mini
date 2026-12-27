@@ -1038,7 +1038,7 @@ Response `200 OK` — 결제 응답과 같은 형식(`PaymentResponse`)
 | 404 | 결제 없음 |
 
 ### 토스페이먼츠 결제 (V20, 테스트 모드)
-공식 문서의 **공개 테스트 키**로 결제창(SDK v2 `payment().requestPayment`, 카드)을 열고 서버가 승인하는 흐름. 실제 돈은 오가지 않음
+개발자센터 체험 상점의 **테스트 키**("API 개별 연동 키")로 결제창(SDK v2 `payment().requestPayment`, 카드)을 열고 서버가 승인하는 흐름. 실제 돈은 오가지 않음
 - 키: `TOSS_CLIENT_KEY`(`test_ck_…`)·`TOSS_SECRET_KEY`(`test_sk_…`) 환경변수로만(`.env`). 둘 다 없으면 토스 결제 꺼짐 → 화면은 모의 결제(`POST /api/payments`). 하나만 있거나 `live_` 키면 기동 실패
 - 모의 결제(`POST /api/payments`)는 그대로 둠 — 테스트·부하 테스트·키 없는 로컬 데모용
 - **가짜 PG 모드** (`TOSS_MODE=fake`, V21): 토스 서버에 아예 접속하지 않고 결제창·승인·조회·취소를 메모리에서 흉내(`pg.FakeTossPaymentsClient`). 키 없이 시연, 장애 재현용 — prod 프로필에서는 기동 실패
