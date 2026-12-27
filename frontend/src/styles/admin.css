@@ -153,18 +153,27 @@
   cursor: pointer;
 }
 
-/* 결제 표는 열이 많아 좁은 화면에서는 환불 버튼이 오른쪽으로 밀려난다. 한 결제를 카드 한 장으로 쌓는다 */
-@media (max-width: 800px) {
-  .pay-table table,
-  .pay-table tbody {
+/* 표의 칸은 줄바꿈하지 않아 긴 문장이 있으면 처리 버튼이 표 밖으로 밀려난다 */
+.card-table .card-table__text,
+.card-table td[colspan] {
+  min-width: 170px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 열이 많아 좁은 화면에서는 처리 버튼이 보이지 않는다. 한 건을 카드 한 장으로 쌓는다 */
+@media (max-width: 1000px) {
+  .card-table table,
+  .card-table tbody {
     display: block;
   }
 
-  .pay-table thead {
+  .card-table thead {
     display: none;
   }
 
-  .pay-table tr {
+  .card-table tr {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px 12px;
@@ -172,33 +181,34 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .pay-table tbody tr:last-child {
+  .card-table tbody tr:last-child {
     border-bottom: 0;
   }
 
-  .pay-table td {
+  .card-table td {
     white-space: normal;
     padding: 0;
     border: 0;
   }
 
-  .pay-table td.amount {
+  .card-table td.amount {
     text-align: left;
   }
 
-  .pay-table td[data-label]::before {
+  .card-table td[data-label]::before {
     content: attr(data-label);
     display: block;
     color: var(--text-muted);
     font-size: var(--fs-xs);
   }
 
-  .pay-table .pay-table__action,
-  .pay-table td[colspan] {
+  .card-table .card-table__text,
+  .card-table .card-table__action,
+  .card-table td[colspan] {
     grid-column: 1 / -1;
   }
 
-  .pay-table__action .btn {
+  .card-table__action .btn {
     width: 100%;
   }
 }
