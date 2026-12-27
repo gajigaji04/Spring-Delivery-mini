@@ -152,3 +152,53 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+
+/* 결제 표는 열이 많아 좁은 화면에서는 환불 버튼이 오른쪽으로 밀려난다. 한 결제를 카드 한 장으로 쌓는다 */
+@media (max-width: 800px) {
+  .pay-table table,
+  .pay-table tbody {
+    display: block;
+  }
+
+  .pay-table thead {
+    display: none;
+  }
+
+  .pay-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .pay-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .pay-table td {
+    white-space: normal;
+    padding: 0;
+    border: 0;
+  }
+
+  .pay-table td.amount {
+    text-align: left;
+  }
+
+  .pay-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+
+  .pay-table .pay-table__action,
+  .pay-table td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .pay-table__action .btn {
+    width: 100%;
+  }
+}

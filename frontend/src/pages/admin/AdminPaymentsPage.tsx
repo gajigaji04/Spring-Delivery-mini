@@ -86,7 +86,7 @@ export default function AdminPaymentsPage() {
       {loading && !data && <DelayedSpinner />}
       {data && data.items.length === 0 && <p className="notice">조건에 맞는 결제가 없습니다.</p>}
       {data && data.items.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap pay-table">
           <table>
             <thead>
               <tr>
@@ -114,10 +114,10 @@ export default function AdminPaymentsPage() {
                       <br />
                       <span className="muted">{orderStatusLabel[p.orderStatus]}</span>
                     </td>
-                    <td className="amount num">{won(p.amount)}</td>
-                    <td className="amount num">{won(p.refundedAmount)}</td>
-                    <td className="amount num">{won(p.refundableAmount)}</td>
-                    <td>
+                    <td className="amount num" data-label="결제 금액">{won(p.amount)}</td>
+                    <td className="amount num" data-label="환불한 금액">{won(p.refundedAmount)}</td>
+                    <td className="amount num" data-label="환불 가능">{won(p.refundableAmount)}</td>
+                    <td className="pay-table__action">
                       {notRefundableReason(p) ? (
                         <span className="muted">{notRefundableReason(p)}</span>
                       ) : (
