@@ -89,7 +89,7 @@ export function withTossFailParams(failUrl: string, code: string, message: strin
   return `${failUrl}&${q.toString()}`;
 }
 
-/** 성공하면 페이지가 이동하므로 이 Promise는 보통 끝나지 않는다 */
+/** 성공하면 페이지가 이동해 이 Promise는 끝나지 않는다. PC에서 창을 닫으면 이동하지 않고 오류를 던진다 */
 export async function openTossCardPayment(checkout: TossCheckout, orderId: number): Promise<void> {
   const TossPayments = await loadTossPayments();
   const payment = TossPayments(checkout.clientKey).payment({ customerKey: checkout.customerKey });

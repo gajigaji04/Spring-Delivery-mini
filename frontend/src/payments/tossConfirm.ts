@@ -20,7 +20,9 @@ export function parseSuccessParams(search: string): TossSuccessParams | null {
   return { orderId, paymentKey, tossOrderId, amount };
 }
 
-/** 구매자가 창을 닫으면 code가 PAY_PROCESS_CANCELED */
+/** 구매자가 결제를 취소한 코드. 실패 주소로 이동하면 앞의 것, 이동 없이 SDK가 오류를 던지면 뒤의 것이 온다 */
+const CANCEL_CODES = ['PAY_PROCESS_CANCELED', 'USER_CANCEL'];
+
 export interface TossFailParams {
   orderId: number | null;
   code: string | null;
@@ -39,8 +41,16 @@ export function parseFailParams(search: string): TossFailParams {
 
 /** 토스의 message는 사용자에게 보여 줘도 되는 문구다 */
 export function failMessage(params: TossFailParams): string {
-  if (params.code === 'PAY_PROCESS_CANCELED') return '결제를 취소했습니다. 결제되지 않았습니다.';
+  if (params.code && CANCEL_CODES.includes(params.code)) return '결제를 취소했습니다. 결제되지 않았습니다.';
   return params.message ? `결제하지 못했습니다: ${params.message}` : '결제하지 못했습니다. 결제되지 않았습니다.';
+}
+
+/** 결제창(SDK)이 던진 오류의 안내 문구. SDK 오류가 아니면 null */
+export function sdkFailMessage(error: unknown): string | null {
+  if (error instanceof ApiError || typeof error !== 'object' || error === null) return null;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof code !== 'string') return null;
+  return failMessage({ orderId: null, code, message: typeof message === 'string' ? message : null });
 }
 
 /** 결과를 모르는 오류. 결제창을 다시 열면 새 결제가 되므로 같은 요청만 다시 보낸다 */
