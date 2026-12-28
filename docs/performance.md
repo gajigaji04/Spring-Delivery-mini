@@ -260,12 +260,14 @@ WHERE rn IN (3740, 7480);   -- 149456, 299106
 
 ## 10. 내 결제 목록 (#62) · 정산 내역 실측
 
-`GET /api/payments?page=&size=` — 고객 본인 결제를 id 오름차순으로 (`PaymentRepository.findAllByOrderUserId`, `@EntityGraph("order")`)
+`GET /api/payments?page=&size=` — 고객 본인 결제를 결제 시각 최신순으로 (`PaymentRepository.findAllByOrderUserId`, `@EntityGraph("order")`)
 
 ```sql
 SELECT p.*, o.* FROM payments p JOIN orders o ON o.id = p.order_id
-WHERE o.user_id = ? ORDER BY p.id LIMIT ? OFFSET ?
+WHERE o.user_id = ? ORDER BY p.paid_at DESC, p.id DESC LIMIT ? OFFSET ?
 ```
+
+2026-12-28에 id 오름차순에서 최신순으로 바꿈(방금 한 결제가 맨 뒤에 나오던 문제). 아래 인덱스 판단과 2026-11-22 실측은 바꾸기 전 정렬 기준이고, 새 정렬은 이 장의 "최신순 정렬 실측"에 있음
 
 ### 인덱스 판단 (추가하지 않음, V15 미사용)
 
@@ -294,6 +296,18 @@ WHERE o.user_id = ? ORDER BY p.id LIMIT ? OFFSET ?
   - JDBC(pgjdbc)는 같은 문장을 5번 실행한 뒤부터 서버 측 PREPARE를 쓰고, 그 뒤 PostgreSQL이 custom·generic 계획을 비용으로 고름 → 실제 앱에서 어느 쪽이 쓰일지는 보장되지 않음
 - 결제가 적은 대부분의 고객은 1.5~11ms로 문제없음. 결제 11만 건에서 최악 약 57ms라 지금은 인덱스·스키마를 바꾸지 않음
 - 후보(결제가 수십만 건을 넘거나 위 조회가 느린 요청에 잡히면): ① `payments.user_id` 반정규화 + `(user_id, id)` 인덱스 — 결제 행은 불변이라 값이 어긋날 일은 없음 ② 정렬을 `o.id`로 바꿔 `idx_orders_user_id_id` 순서를 그대로 쓰기(주문당 결제 1건이라 순서 의미는 거의 같음) ③ 주문 목록처럼 keyset
+
+### 최신순 정렬 실측 (2026-12-28, 같은 `delivery_perf`)
+
+| 대상 | 계획 | 실행 시간 |
+|---|---|---|
+| 결제 3건 고객, 첫 페이지 | 주문 인덱스 → 결제 `order_id` 인덱스 + 정렬 | 2.0ms |
+| 결제 1,248건 고객(최다), 첫 페이지 | 결제 전체 Seq Scan + Hash Join + top-N 정렬 | 43.7~44.3ms (첫 실행 69.5ms) |
+| 같은 고객, 마지막 페이지 (OFFSET 1240) | 같음 | 44.4ms |
+| 같은 고객, 첫 페이지 (generic plan) | 주문 인덱스 → 결제 인덱스 (Nested Loop) + 정렬 | 6.0~11.2ms |
+
+- 같은 날 예전 정렬(id 오름차순)의 첫 페이지는 14.9ms(1회). 결제가 많은 고객은 첫 페이지가 느려진 대신 뒤쪽 페이지와 비용이 같아짐
+- 대부분의 고객은 결제가 적어 차이가 없고, 결제 11만 건의 최다 고객도 약 44ms라 인덱스는 추가하지 않음. 필요해지면 `payments.user_id` + `(user_id, paid_at, id)` 인덱스를 검토
 
 ### 정산 내역 조회 실측 (#59, 같은 날·같은 DB)
 

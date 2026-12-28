@@ -5,6 +5,7 @@ import com.sparta.springdeliverymini.entity.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -17,6 +18,10 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
+    // 최근 결제가 위. 데모 데이터는 지난 결제를 나중에 넣어서 id 순서와 결제 시각 순서가 다르다.
+    // 결제 시각이 같으면 id로 갈라 페이지 사이에 중복이나 누락이 없게 한다
+    Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "paidAt").and(Sort.by(Sort.Direction.DESC, "id"));
+
     // 취소된 주문은 다시 결제할 수 없으므로 상태와 관계없이 확인한다
     boolean existsByOrderId(Long orderId);
 

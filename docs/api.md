@@ -1006,7 +1006,7 @@ Idempotency-Key: 3f6c1e0a-8d2b-4c7e-9a51-2b7d0c9e4f13
 | 503 | `Idempotency-Key`가 있는데 Redis 장애·타임아웃이고, 그 키로 완료된 결제가 없음 (결제하지 않음) — `PAYMENT_UNAVAILABLE` |
 
 ### 내 결제 목록 조회 `GET /api/payments`
-Response `200 OK` — 결제 단건 조회와 같은 형식(`PaymentResponse`)의 배열 ([페이지네이션](#공통-사항) `?page=&size=`, id 오름차순, #62)
+Response `200 OK` — 결제 단건 조회와 같은 형식(`PaymentResponse`)의 배열 ([페이지네이션](#공통-사항) `?page=&size=`, 결제 시각 최신순, 같으면 id 내림차순, #62)
 - 본인 주문의 결제만 (결제자 = 주문자). 취소·환불된 결제도 포함하며 각 항목은 현재 상태
 - 다음 페이지 여부는 `X-Has-Next` 헤더. 인덱스 근거는 [performance.md 10장](performance.md#10-내-결제-목록-62--정산-내역-실측)
 

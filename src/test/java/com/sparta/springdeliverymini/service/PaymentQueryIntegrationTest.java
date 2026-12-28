@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
@@ -34,6 +35,7 @@ class PaymentQueryIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtProvider jwtProvider;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     @Autowired private StoreService storeService;
     @Autowired private MenuService menuService;
@@ -143,7 +145,7 @@ class PaymentQueryIntegrationTest {
     }
 
     @Test
-    void 내_결제_목록은_본인_결제만_id_오름차순으로_돌려준다() throws Exception {
+    void 내_결제_목록은_본인_결제만_최신순으로_돌려준다() throws Exception {
         PaymentResponse first = pay("customer1");
         pay("customer2");
         PaymentResponse second = pay("customer1");
@@ -153,16 +155,42 @@ class PaymentQueryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Has-Next", "false"))
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].id").value(first.id()))
-                .andExpect(jsonPath("$[1].id").value(second.id()))
+                .andExpect(jsonPath("$[0].id").value(second.id()))
+                .andExpect(jsonPath("$[1].id").value(first.id()))
                 .andExpect(jsonPath("$[0].orderStatus").value("PAYMENT_COMPLETED"));
     }
 
     @Test
+    void 나중에_저장된_지난_결제는_결제_시각에_맞춰_뒤에_나온다() throws Exception {
+        PaymentResponse recent = pay("customer1");
+        PaymentResponse old = pay("customer1");
+        jdbcTemplate.update("UPDATE payments SET paid_at = paid_at - INTERVAL '3 days' WHERE id = ?", old.id());
+
+        mockMvc.perform(get("/api/payments")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("customer1", Role.CUSTOMER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(recent.id()))
+                .andExpect(jsonPath("$[1].id").value(old.id()));
+    }
+
+    @Test
+    void 결제_시각이_같으면_나중_결제가_먼저_나온다() throws Exception {
+        PaymentResponse first = pay("customer1");
+        PaymentResponse second = pay("customer1");
+        jdbcTemplate.update("UPDATE payments SET paid_at = '2026-12-28 12:00:00'");
+
+        mockMvc.perform(get("/api/payments")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("customer1", Role.CUSTOMER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(second.id()))
+                .andExpect(jsonPath("$[1].id").value(first.id()));
+    }
+
+    @Test
     void 내_결제_목록은_페이지_단위로_나뉜다() throws Exception {
+        PaymentResponse oldest = pay("customer1");
         pay("customer1");
         pay("customer1");
-        PaymentResponse third = pay("customer1");
 
         mockMvc.perform(get("/api/payments").param("page", "0").param("size", "2")
                         .header(HttpHeaders.AUTHORIZATION, bearer("customer1", Role.CUSTOMER)))
@@ -175,7 +203,7 @@ class PaymentQueryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Has-Next", "false"))
                 .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(third.id()));
+                .andExpect(jsonPath("$[0].id").value(oldest.id()));
     }
 
     @Test

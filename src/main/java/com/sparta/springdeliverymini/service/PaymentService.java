@@ -76,7 +76,7 @@ public class PaymentService {
     public Slice<PaymentResponse> getMyPayments(String username, PageQuery pageQuery) {
         User currentUser = requireCustomer(username, "CUSTOMER만 결제를 조회할 수 있습니다.");
 
-        return paymentRepository.findAllByOrderUserId(currentUser.getId(), pageQuery.toPageable())
+        return paymentRepository.findAllByOrderUserId(currentUser.getId(), pageQuery.toPageable(PaymentRepository.NEWEST_FIRST))
                 .map(PaymentResponse::from);
     }
 
