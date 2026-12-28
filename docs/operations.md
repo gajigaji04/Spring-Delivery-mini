@@ -140,7 +140,7 @@ Refresh Token 쿠키 (V15) — `auth.refresh-token.*` (`config.RefreshTokenPrope
 
 ## 8. 배포 — Oracle Cloud Always Free VM + Vercel (#86)
 
-포트폴리오 공개용 무료 배포. 백엔드는 VM 1대에서 compose로, 프론트는 Vercel 정적 호스팅.
+데모 공개용 무료 배포. 백엔드는 VM 1대에서 compose로, 프론트는 Vercel 정적 호스팅.
 고른 이유·다른 안(Render·Koyeb + Neon + Upstash)과 비교는 [로드맵](roadmap.md) 배포 장.
 
 ```
@@ -166,7 +166,7 @@ Refresh Token 쿠키 (V15) — `auth.refresh-token.*` (`config.RefreshTokenPrope
 | 결제 | 토스 `test_` 키 또는 키 없이 모의 결제. 가짜 PG(`TOSS_MODE=fake`)는 쓰지 않음 | `ProdProfileGuard`가 prod에서 가짜 PG를 막음(승인 없는 결제 기록 방지) — 데모를 위해 가드를 풀지 않음 |
 | 메모리 | 앱 힙 `-Xmx1g`, Kafka 힙 `-Xmx512m` | 무료 VM(ARM) 한 대에 전부 올리므로 상한을 고정 |
 
-### 8-2. VM 준비 (사용자)
+### 8-2. VM 준비
 
 1. Oracle Cloud 가입(카드 인증) → Compute 인스턴스 생성: Ubuntu 24.04, Shape `VM.Standard.A1.Flex`(Ampere ARM, Always Free 한도 안), 공인 IP, SSH 키
    - 리전 용량 부족(`Out of capacity`)이면 다른 가용 도메인·시간대에 재시도
@@ -205,7 +205,7 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod logs -f ap
 4. 배포 주소(`https://xxx.vercel.app`)를 VM의 `FRONTEND_ORIGIN`에 넣고 앱 재생성
 5. 직접 접속·새로고침(`/owner/orders` 등)은 마지막 rewrite가 `index.html`로 보냄 (정적 파일이 먼저 매칭됨)
 
-### 8-5. 소셜 로그인 콘솔 (사용자)
+### 8-5. 소셜 로그인 콘솔
 
 - Redirect URI: `{FRONTEND_ORIGIN}/login/oauth2/code/kakao`, `{FRONTEND_ORIGIN}/login/oauth2/code/google` (API 도메인이 아님 — 8-1)
 - 카카오: 플랫폼 Web 사이트 도메인에 Vercel 주소 추가

@@ -1,6 +1,6 @@
 # 로드맵
 
-## 지금 로드맵 — 실제 검증과 마무리 (2026-12-27 ~ 2027-01-10)
+## 지금 로드맵 — 실제 검증과 마무리 (2026-12-27 ~ 2027-01-06)
 
 목표는 기능 확장이 아니라 **실제 환경에서 검증한 증거**를 남기고 01-06에 기능을 동결하는 것.
 일정이 밀리면 3단계(관리자 결제 화면)를 먼저 줄이고 1·2단계는 지킨다.
@@ -11,16 +11,15 @@
 | 2 | 12-29 ~ 12-31 | 실제 토스 테스트 키·Slack 검증 | 검증 완료 (12-28), Render 키 적용 여부만 결정 |
 | 3 | 01-02 ~ 01-05 | 관리자 결제 목록·환불 화면, UI 버그 2건 | 완료 (12-27) |
 | 4 | 01-06 | README 정리, 기능 동결 | README·문서 정리함 (12-28), 시연 영상 남음, 동결은 01-06 |
-| 5 | 01-07 ~ 01-10 | 면접 준비·지원 (개발 없음) | 예정 |
 
 ### 1단계. 배포 데이터 확인
 - [x] Render에 정산 보충 수정(PR #105)이 배포됐는지 확인
-- [x] 12-23 정산이 생겼는지 확인: 12-26 19:09 자동 생성, 이후 기동에서 중복 없음 (`docs/WORKLOG.md`)
+- [x] 12-23 정산이 생겼는지 확인: 12-26 19:09 자동 생성, 이후 기동에서 중복 없음
 - [x] Neon에서 부분 환불 버그의 영향을 받은 정산 조회 (`docs/settlement-policy.md` 12장 SQL): 후보 0건
-- 완료 기준: 결과를 `docs/WORKLOG.md`에 기록. 영향받은 정산이 있으면 기존 행은 고치지 않고 보정 방법을 따로 정함
+- 완료 기준: 영향받은 정산이 있으면 기존 행은 고치지 않고 보정 방법을 따로 정함
 
 ### 2단계. 실제 토스 테스트 키·Slack 검증
-- [x] 로컬에서 승인·전액 취소·부분 환불 (12-27 완료, `docs/WORKLOG.md`)
+- [x] 로컬에서 승인·전액 취소·부분 환불 (12-27 완료)
 - [x] 결제창을 닫으면 "네트워크 오류"로 안내되는 버그 수정 (12-27)
 - [x] 12-27 거래로 토스 일 대사 (12-28 완료): 2건, 승인 9,500원·취소 6,500원 일치, 불일치 0건
 - [x] Alertmanager에서 실제 Slack으로 장애·해결 메시지 수신 (12-28, `AppDown`)
@@ -36,7 +35,7 @@
 - [x] 부분 환불 중복 제출 방지: 서버 멱등 키(V35)로 결정
 - [x] 장바구니 합계에서 판매 종료 메뉴 제외
 - [x] 고객 로그아웃 직후 빈 화면: 12-27에는 재현되지 않음(12-28에 확인해 수정, 4단계). 대신 로그아웃 요청이 실패하면 아무 안내 없이 화면이 그대로 남는 버그를 찾아 수정
-- [x] 머지 후 배포 확인: 체험 관리자로 1,000원 부분 환불 (`docs/WORKLOG.md`)
+- [x] 머지 후 배포 확인: 체험 관리자로 1,000원 부분 환불
 - 완료 기준: 권한·데모 범위·환불 화면 테스트, 전체 테스트 통과, `docs/api.md` 갱신, 배포 확인
 
 ### 4단계. README 정리·기능 동결
@@ -54,7 +53,7 @@
 
 ### 이번에 하지 않는 것
 - 여유가 있을 때: 수수료율·재집계 화면, 나머지 UI 문제, `vitest` 메이저 업데이트, DLT 재처리 락 정리
-- 조건이 생길 때: AWS EC2 배포(비용 승인 또는 지원 공고 요구)
+- 조건이 생길 때: AWS EC2 배포(비용이 들어 보류)
 - 하지 않음: MSA 전환, Kubernetes, Redis 고가용성, 이벤트 테이블 파티셔닝, SSE 다중 인스턴스
 
 ## 지난 로드맵 (기록)
@@ -77,7 +76,7 @@
 ### 순서를 이렇게 정한 이유
 
 - **모니터링 먼저**: 대시보드에 Outbox·알림·Redis 패널이 없음(현재 HTTP·JVM·HikariCP 5개뿐) → 먼저 채워야 k6 측정 중 병목(커넥션 풀·Outbox 지연)을 같이 볼 수 있음
-- **k6 다음**: 지금 수치는 목록(읽기) API뿐(#40·#54). 쓰기(주문·결제)는 Outbox 기록·멱등성 키·락이 걸려 있어 포트폴리오에서 질문받기 쉬운 부분
+- **k6 다음**: 지금 수치는 목록(읽기) API뿐(#40·#54). 쓰기(주문·결제)는 Outbox 기록·멱등성 키·락이 걸려 있어 병목이 생기기 쉬운 부분
 - **Slack은 백엔드 마지막**: 발송기 인터페이스(`NotificationSender`)가 이미 있어 구현 범위가 작음. 측정이 끝난 뒤 붙여야 k6 결과에 외부 호출 지연이 섞이지 않음
 - **프론트는 마지막**: API·인증 규칙이 확정된 상태(`docs/api.md` "인증 토큰" 절)에서 시작해야 재작업이 적음. 기간이 가장 길어 중간에 백엔드가 바뀌면 손해가 큼
 
@@ -143,10 +142,10 @@
 | 점주: 매장 주문 목록·상태 변경, 정산 내역 조회 | 2 ~ 3일 |
 | 공통 오류 처리·로딩·페이징 UI, 수동 시나리오 점검, README·문서 | 1.5 ~ 3일 |
 
-- 제외(필요 시 별도 이슈): 관리자 화면(정산 확정·지급·Outbox 재발행), 배포(다른 도메인이면 `SameSite=None` + HTTPS 필요 — CLAUDE.md 남은 항목)
+- 제외(필요 시 별도 이슈): 관리자 화면(정산 확정·지급·Outbox 재발행), 배포(다른 도메인이면 `SameSite=None` + HTTPS 필요)
 - 위험: 화면 범위가 늘어나는 것. 고객 흐름 → 알림 → 점주 순으로 끝낼 때마다 동작하는 상태 유지
 
-### 다음 작업 4건 (2026-11-21 사용자 결정)
+### 다음 작업 4건 (2026-11-21 결정)
 
 #70 이후 순서대로, 각각 별도 이슈·브랜치.
 
@@ -184,20 +183,20 @@
 #### 소셜 로그인 결과 (2026-11-21, 브랜치 `feat/79-social-login`)
 - 산출물: V22(`social_accounts`, `users.password` NULL 허용), `social` 패키지(공급자 확장 지점 `SocialProvider` + 카카오·구글), `SocialAccountService`, `SocialAccountController`, 프론트 `/oauth/callback`·로그인 버튼·내 정보 연결
 - 이슈 본문의 "V20"은 토스(V20)·부분 환불(V21)이 먼저 써서 V22
-- 사용자 결정: 기존 회원은 로그인 후 직접 연결(이메일 자동 매칭 없음) / 결과는 Refresh 쿠키 + 프론트 refresh(URL에 토큰 없음)
+- 결정: 기존 회원은 로그인 후 직접 연결(이메일 자동 매칭 없음) / 결과는 Refresh 쿠키 + 프론트 refresh(URL에 토큰 없음)
 - 설계 판단: 세션 대신 서명 쿠키(시작 기록·연결 요청), 관리자 연결 불가, 공급자 Access Token 미보관 (`docs/architecture.md` 소셜 로그인 장)
 - 남은 것: 실제 카카오·구글 로그인 확인(`docs/local-verification.md` 9장 — 콘솔 키 필요), ~~소셜 전용 회원 비밀번호 설정~~(V23 비밀번호 변경에서 첫 설정으로 해결), ~~이메일 소유권 확인~~(V24 이메일 인증으로 해결 — 남은 것: 만료·사용된 재설정·인증 토큰 행 정리), 회원 합치기(필요 시)
 
-### 배포 계획 (2026-11-22 사용자 결정: A안 = Oracle Cloud Always Free VM + Vercel, 무료 티어·포트폴리오용, 이슈 #86, 브랜치 `feat/86-deploy-oracle-vercel`)
-- **저장소 쪽 준비 완료(2026-11-22)** — 절차·설계는 `docs/operations.md` 8장. 남은 것은 사용자 할 일(VM·Vercel·콘솔)과 배포 후 확인(8-7)
+### 배포 계획 (2026-11-22 결정: A안 = Oracle Cloud Always Free VM + Vercel, 무료 티어, 이슈 #86, 브랜치 `feat/86-deploy-oracle-vercel`)
+- **저장소 쪽 준비 완료(2026-11-22)** — 절차·설계는 `docs/operations.md` 8장. 남은 것은 VM·Vercel·콘솔 설정과 배포 후 확인(8-7)
 - 구성: 백엔드는 Oracle Always Free ARM VM 1대에 기존 compose(app·postgres·redis·kafka, 선택 monitoring) + Caddy(자동 HTTPS, 도메인 없으면 DuckDNS·sslip.io), 프론트는 Vercel
 - 고른 이유: Kafka·Redis·SSE·Grafana를 그대로 시연. B안(Render·Koyeb 512MB + Neon + Upstash)은 무료 Kafka가 없어 알림·SSE가 멈추고, 휴면 후 Spring 기동 지연·Redis 명령 한도 문제
   (B안으로 갈 때도 코드 변경 없이 `SPRING_KAFKA_LISTENER_AUTO_STARTUP=false`·`SPRING_KAFKA_ADMIN_AUTO_CREATE=false`·`OUTBOX_PUBLISHER_ENABLED=false`로 Kafka 끔)
 - 위험: Oracle 가입 카드 인증·리전 용량 부족, 유휴 Always Free 인스턴스 회수 가능, 무료 한도 변동(2026-06 ARM 2 OCPU·12GB로 축소됐다는 출처 있음 — 가입 전 확인)
 - Refresh 쿠키: `*.vercel.app`과 API가 다른 사이트면 third-party 쿠키라 Safari 등에서 차단 → Vercel rewrite로 `/api/*`를 백엔드에 프록시해 같은 출처로 만드는 쪽을 우선 검토.
   SSE가 프록시로 끊기거나 버퍼링되면 SSE만 API 주소로 직접 연결(Bearer만 쓰므로 CORS로 충분)
-- 저장소 쪽 할 일(Claude): 배포용 compose 파일, `Caddyfile`, `frontend/vercel.json`(SPA rewrite + `/api` 프록시), prod 환경변수 목록, `docs/operations.md` 배포 장
-- 사용자 할 일: Oracle 가입·VM 생성(ARM, 보안 목록 80·443), 도메인, Vercel 프로젝트 연결, 카카오·구글 콘솔 Redirect URI
+- 저장소 쪽 할 일: 배포용 compose 파일, `Caddyfile`, `frontend/vercel.json`(SPA rewrite + `/api` 프록시), prod 환경변수 목록, `docs/operations.md` 배포 장
+- 콘솔에서 할 일: Oracle 가입·VM 생성(ARM, 보안 목록 80·443), 도메인, Vercel 프로젝트 연결, 카카오·구글 콘솔 Redirect URI
 - 아래는 이전 메모(Vercel 결정 시점)
 - Vercel은 프론트엔드(Vite 정적 빌드)만 올림 → 백엔드(Spring Boot·PostgreSQL·Redis·Kafka)는 컨테이너를 돌릴 곳이 따로 필요
 - 프론트와 API 도메인이 다르면: Refresh 쿠키 `SameSite=None` + `Secure`(HTTPS 필수, `auth.refresh-token.*`), `CORS_ALLOWED_ORIGINS`에 Vercel 주소, `VITE_API_BASE_URL`
@@ -214,5 +213,5 @@
 | 3 | 정산 대사·관리자 대사 화면 (V34), 부분 환불 정산 누락 버그 수정 | 완료 (`2769f42`) |
 | 4 | 결제 메트릭·Alertmanager·장애 실험·README, DB 커넥션 점유 문제 수정 | 완료 (`f1ee023`) |
 
-- 배포 확인: 체험 계정으로 주문 → 결제 → 취소 정상 (`docs/WORKLOG.md`)
+- 배포 확인: 체험 계정으로 주문 → 결제 → 취소 정상
 - 당시 남은 것 4건(무료 배포 일 정산 집계 누락, 실제 토스 테스트 키, 실제 Slack 수신, 부분 환불 정산 영향 조회)은 12-28까지 모두 끝남

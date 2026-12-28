@@ -1,15 +1,13 @@
-# TODO — eGovFrame 운영 관리 모듈 고도화
+# 운영 관리 모듈(eGovFrame) 작업 목록
 
 기존 앱(Boot 4.1 + JPA)은 유지하고, 아직 없는 운영 관리 기능을 `backoffice/`(eGovFrame + MyBatis)로 추가한다.
-결정 이유와 대안은 [docs/egovframe-adoption.md](docs/egovframe-adoption.md), 이전 작업 기록은 [docs/WORKLOG.md](docs/WORKLOG.md).
+결정 이유와 대안은 [docs/egovframe-adoption.md](docs/egovframe-adoption.md).
 
-- 단계마다 이슈·브랜치·PR 하나로 나누고, 끝나면 승인을 받은 뒤 다음 단계로 간다
-- commit·push·merge는 사용자가 직접 한다
-- AWS 등 비용이 드는 리소스는 승인 없이 만들지 않는다
+- 단계마다 이슈·브랜치·PR 하나로 나눈다
 
 ## P0 — 도입 검증
 
-- [x] 저장소 분석, eGovFrame 호환성 조사, 방안 결정 (방안 C, 2026-12-23 승인)
+- [x] 저장소 분석, eGovFrame 호환성 조사, 방안 결정 (방안 C, 2026-12-23)
 - [x] 호환성 검증 (`backoffice/`, 2026-12-23) — 테스트 13건 통과
   - [x] eGovFrame 5.0.2 의존성을 공식 Maven 저장소에서 받기
   - [x] eGovFrame + MyBatis 컴파일·기동
@@ -44,7 +42,7 @@
 
 ## P3 — 배포
 
-- [ ] AWS EC2 배포 + 헬스 체크 (비용 승인 후)
+- [ ] AWS EC2 배포 + 헬스 체크 (비용이 들어 보류)
 
 ## 하지 않기로 한 것
 

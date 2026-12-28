@@ -670,7 +670,7 @@ APP_PORT=8091 NOTIFICATION_SENDER=log docker compose up -d --build app
 - `TossPaymentsClientTest`(로컬 HTTP 서버): Basic 인증·멱등 키·경로 인코딩, 4xx 확정 거절 / 5xx·처리 중 409·시간 초과·해석 불가 = 결과 불명
 - `TossPaymentServiceTest`·`PgCancelRequestTest`·`TossPaymentsPropertiesTest`, 프론트 `payments/tossConfirm.test.ts`
 
-### 8-2. 실제 테스트 결제창 확인 (2026-12-27, 1 ~ 6 통과, 4는 버그 수정 후 확인, 5는 API로 확인. 결과 `docs/WORKLOG.md`)
+### 8-2. 실제 테스트 결제창 확인 (2026-12-27, 1 ~ 6 통과, 4는 버그 수정 후 확인, 5는 API로 확인)
 준비: 루트 `.env`에 개발자센터 체험 상점의 "API 개별 연동 키"(이메일 가입만으로 발급, 결제위젯 키 `test_gck_`는 쓸 수 없음)(`TOSS_CLIENT_KEY=test_ck_…`, `TOSS_SECRET_KEY=test_sk_…`) → 앱 재시작(compose면 `docker compose up -d --build app`, 빌드 시 V20 적용). 기동 로그 `토스페이먼츠 결제: 켜짐(테스트 모드)`
 
 | # | 시나리오 | 기대 결과 |
@@ -686,7 +686,7 @@ APP_PORT=8091 NOTIFICATION_SENDER=log docker compose up -d --build app
 ### 8-3. 가짜 PG 모드 (V21, `TOSS_MODE=fake`)
 - 자동 테스트: `FakeTossPaymentIntegrationTest`(앱 전체를 fake로 띄워 가짜 결제창 인증 → 승인(응답 유실) → 부분 환불 → 가짜 부분 취소, 금액 조작 거절), `FakeTossPaymentsClientTest`(시나리오별 약속)
 - compose 확인 (2026-11-21, 통과): `APP_PORT=8091 TOSS_MODE=fake NOTIFICATION_SENDER=log docker compose up -d --build app` → 기동 로그 `가짜 PG 모드`, config `mode: FAKE`. 주문 519를 `PG_DELAYED`로 승인 → 첫 요청 503 `PG_RESULT_UNKNOWN`, 같은 요청 재시도 201
-- 브라우저 확인 (아직 — 사용자 확인 항목): 주문 상세 '가짜 결제창으로 결제 (시연)' → 시나리오 버튼별 결과(성공·카드 거절·응답 유실·PG 지연 자동 재시도·금액 조작 400·창 닫기)
+- 브라우저 확인 (아직 확인하지 않음): 주문 상세 '가짜 결제창으로 결제 (시연)' → 시나리오 버튼별 결과(성공·카드 거절·응답 유실·PG 지연 자동 재시도·금액 조작 400·창 닫기)
 
 ### 8-4. 부분 환불 (V21)
 - 자동 테스트: `PartialRefundIntegrationTest`(환불 1건씩 정산 차감·이월, 나눠 환불해도 수수료 합계 = 전액, 동시 부분 환불 8건 중 한도 안 3건만, API 201·400·403), `PartialRefundMigrationTest`(기존 전액 환불 백필·차감 기록 연결), `PaymentTest`·`PaymentFeeTest`, 토스 부분 취소는 `TossPaymentIntegrationTest`
@@ -704,7 +704,7 @@ APP_PORT=8091 NOTIFICATION_SENDER=log docker compose up -d --build app
 - `SocialLoginPropertiesTest`·`SocialCookieSignerTest`·`ProdProfileGuardTest`(소셜 키 + 콜백 주소)
 - 프론트 `api/social.test.ts`(콜백 쿼리 해석·문구·주소)
 
-### 9-2. 공급자 콘솔 설정 (사용자 작업)
+### 9-2. 공급자 콘솔 설정
 | 공급자 | 설정 | 값 |
 |---|---|---|
 | 카카오 (developers.kakao.com) | 앱 → 플랫폼 키 → REST API 키 | `KAKAO_CLIENT_ID` |
@@ -728,7 +728,7 @@ APP_PORT=8091 NOTIFICATION_SENDER=log docker compose up -d --build app
 | 7 | 새로고침 | 로그인 유지 (Refresh 쿠키) |
 
 - 확인 결과(2026-11-21): 4번 연결 흐름을 사장님 `fc110847`(user 12, 비밀번호 있음)로 구글·카카오 모두 통과 → DB `social_accounts` 2행(google 23:58, kakao 23:59). 나머지 시나리오는 아직
-- **이 데이터는 지우지 않고 남겨 둠**(사용자 요청, 이후 수동 확인·시연용). 그래서 1번(새 소셜 회원 가입)을 하려면 연결되지 않은 다른 카카오·구글 계정이 필요하고, 같은 계정으로 하면 `fc110847`(OWNER)로 로그인됨 — 5번(이미 연결된 계정) 확인에는 그대로 쓸 수 있음
+- **이 데이터는 지우지 않고 남겨 둠**(이후 수동 확인·시연용). 그래서 1번(새 소셜 회원 가입)을 하려면 연결되지 않은 다른 카카오·구글 계정이 필요하고, 같은 계정으로 하면 `fc110847`(OWNER)로 로그인됨 — 5번(이미 연결된 계정) 확인에는 그대로 쓸 수 있음
 
 ## 10. 비밀번호 찾기·변경 · 이메일 인증 · 데모 데이터 (#90, V23·V24)
 
@@ -777,7 +777,7 @@ APP_PORT=8091 NOTIFICATION_SENDER=log docker compose up -d --build app
 `.env`에 `DEMO_DATA_ENABLED=true`, `DEMO_PASSWORD=...`를 넣고 재시작 → 로그 `데모 데이터 생성 완료` → `demoowner`·`democustomer`로 로그인, 내 정보에 '공개 데모 계정이라 비밀번호·이메일은 바꿀 수 없어요'
 - 로컬 DB에 데모 행이 추가됨(기존 데이터는 그대로). 필요 없으면 끈 상태로 두면 됨 — 배포 DB에서만 켜는 용도 ([운영 프로필 9-6](operations.md))
 
-### 10-4. 실제 메일 (배포 후, 아직 — 사용자 확인 항목)
+### 10-4. 실제 메일 (배포 후, 아직 확인하지 않음)
 Brevo 키·발신 주소 인증 후 [운영 프로필 9-7](operations.md) 4번 절차. 메일이 스팸함으로 갈 수 있음 (무료 도메인 발신 주소의 DMARC)
 
 ### 10-5. 관리자 사장님 전환 신청 화면 (2026-11-24, 통과 — 전체 114클래스 998건 · 프론트 101건)
@@ -785,7 +785,7 @@ Brevo 키·발신 주소 인증 후 [운영 프로필 9-7](operations.md) 4번 �
   - `OwnerApplicationServiceTest`: 데모 관리자 목록은 데모 회원 신청만(`findAllByStatusAndUserUsernameIn`), 일반 관리자는 전체(`findAllByStatus`)
   - `OwnerApplicationSecurityTest`(기존): 거절 사유가 없으면 400
   - 프론트 `admin/ownerApplications.test.ts`: 거절 사유 검사(빈 값·공백·255자 초과), 데모 관리자 판별(체험 계정 목록의 관리자 아이디)
-- 브라우저 확인 (배포 후, 아직 — 사용자 확인 항목)
+- 브라우저 확인 (배포 후, 아직 확인하지 않음)
   1. 로그인 화면 "관리자 체험하기" → 사장님 승인 화면 위에 "체험 관리자는 데모 회원의 신청만…" 안내가 보임. 일반 관리자 계정에서는 안 보임
   2. 승인 대기 `demoapplicant`(데모 떡집) 행에서 거절 → 행 아래 사유 입력 폼이 펼쳐짐. 빈 값으로 "거절 확정" → 요청 없이 안내 문구
   3. 사유 입력 → 거절 확정 → **거절됨 탭으로 자동 전환**(#98)되어 처리자·사유 표시. 취소를 누르면 요청 없음
@@ -812,7 +812,7 @@ cd frontend && npm run dev                   # http://localhost:5173
 ```
 - 첫 기동 때 로컬 DB에 밀린 마이그레이션이 적용됨(2026-11-24 확인: V23·V24·V25, 로그 `now at version v25`)
 
-### 11-3. 브라우저 확인 (로컬, 아직 — 사용자 확인 항목)
+### 11-3. 브라우저 확인 (로컬, 아직 확인하지 않음)
 | # | 시나리오 | 기대 결과 |
 |---|---|---|
 | 1 | `/password-reset`, `/email-verification` 열기 (로그인·로그아웃 둘 다) | 상단 헤더 1줄(AuthShell 로고·링크만) |
@@ -831,7 +831,7 @@ cd frontend && npm run dev                   # http://localhost:5173
 
 ## 12. 결과를 모르는 승인 자동 복구 (V32)
 - 자동 테스트: `./gradlew test --tests '*PaymentRecovery*'` (서버 중단·주문 취소·다른 결제·늦은 발견·금액 불일치·동시 실행)
-- 수동 (`TOSS_MODE=fake`, 아직 — 사용자 확인 항목)
+- 수동 (`TOSS_MODE=fake`, 아직 확인하지 않음)
   1. 결제창에서 **PG 지연**을 골라 결제하고, 화면이 재시도하기 전에 탭을 닫음 → `payment_attempts` `UNKNOWN`, 승인되지 않았으므로 약 30분 뒤 확인에서 `REJECTED`
   2. 승인됐는데 서버가 죽은 상황은 화면만으로 만들기 어려움(응답 유실은 서버가 바로 조회해 기록) → 위 통합 테스트로 확인
 - 상태 확인: `SELECT id, order_id, status, check_count, next_check_at, last_error FROM payment_attempts ORDER BY id DESC;`

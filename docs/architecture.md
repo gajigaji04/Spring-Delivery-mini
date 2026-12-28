@@ -690,7 +690,7 @@ Refresh Token이 쿠키라 다른 사이트가 재발급·로그아웃을 위조
 
 ### 역할 부여 — 사장님 승인제 (V17)
 - 가입은 `CUSTOMER`만 (`role` 선택값, `OWNER`·`ADMIN` 400). `OWNER`는 신청(`owner_applications`) → 관리자 승인으로만, `ADMIN`은 DB에서 직접 지정
-  - 이전에는 가입 요청의 `role: OWNER`만으로 확인 없이 매장·메뉴를 만들 수 있었음 (사용자 결정 2026-11-21, 기존 OWNER 계정은 유지)
+  - 이전에는 가입 요청의 `role: OWNER`만으로 확인 없이 매장·메뉴를 만들 수 있었음 (2026-11-21 변경, 기존 OWNER 계정은 유지)
 - 승인은 신청 행 `FOR UPDATE` + 같은 트랜잭션에서 `User.promoteToOwner()` → 신청 상태와 역할이 어긋나지 않음
 - 역할이 바뀌어도 이미 발급된 Access(최대 15분)의 `role`은 그대로 → URL 규칙(`SecurityConfig`)은 재발급 전까지 CUSTOMER로 판단, Service는 DB 역할로 재확인.
   `/api/users/refresh`가 DB 역할로 새 Access를 주므로 프론트는 승인 확인 후 재발급 → `/me` 재조회

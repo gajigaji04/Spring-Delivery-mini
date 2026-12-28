@@ -17,7 +17,7 @@
 | 정산 | 확정·지급된 기록은 고치지 않고 환불을 다음 정산에서 차감·이월, 회계 항등식을 테스트로 고정 |
 | 이벤트 | Transactional Outbox + 멱등 Consumer + DLT 재처리 → Kafka가 멈춰도 결제는 성공하고 이벤트는 회복 후 발행 |
 | 장애 분석 | SSE 연결이 DB 커넥션을 쥐던 문제(open-in-view) → 연결 유지 중 활성 커넥션 0, Redis 장애 응답 4~9초 → 1.02초(Netty DNS 조회 원인) |
-| 검증 | 테스트 131개 클래스 1,161건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 182건, 실제 토스 테스트 키 확인, 장애 실험, k6 부하 테스트, 알림 규칙 테스트 |
+| 검증 | 테스트 132개 클래스 1,165건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 182건, 실제 토스 테스트 키 확인, 장애 실험, k6 부하 테스트, 알림 규칙 테스트 |
 
 ## 결제 한 건이 지나가는 길
 
@@ -274,7 +274,7 @@ flowchart LR
 | [코드 리뷰 체크리스트](docs/review-checklist.md) | 커밋 전 스스로 확인할 항목 |
 | [운영 관리 모듈](docs/egovframe-adoption.md) | 기존 앱을 두고 `backoffice/`(eGovFrame + MyBatis)를 따로 만든 이유, 인증·DB 권한, 검증 결과 |
 | [프론트엔드](frontend/README.md) | 화면 구조, API 연동 규칙, 성능 기본값 |
-| [로드맵](docs/roadmap.md) · [작업 기록](docs/WORKLOG.md) | 지금 계획과 지난 계획, 날짜별 작업 기록 |
+| [로드맵](docs/roadmap.md) | 지금 계획과 지난 계획 |
 
 ## 실행 · 테스트
 
@@ -352,7 +352,7 @@ cd frontend && npm install && npm run dev
 - CI: GitHub Actions가 main 대상 PR·push에서 경로별로 실행 — 백엔드(`src/**`·gradle 파일)는 `ci.yml`의 `./gradlew build`(전체 테스트 포함), 프론트엔드(`frontend/**`)는 `frontend.yml`의 `npm ci`·`npm test`·`npm run build`, 운영 관리 모듈(`backoffice/**`·DB 마이그레이션)은 `backoffice.yml`의 `./mvnw package`(전체 테스트 포함). 세 곳 모두 Docker 이미지 빌드도 함께 확인(레지스트리에는 올리지 않음). 알림 설정(`monitoring/**`)은 `monitoring.yml`이 규칙 문법·규칙 테스트·Alertmanager 설정을 확인
 
 ## 후속 개선 사항
-남은 것만 적었습니다. 끝낸 항목과 배경은 [프로젝트 구조](docs/architecture.md)의 "후속 개선"과 [작업 기록](docs/WORKLOG.md)에 있습니다.
+남은 것만 적었습니다. 끝낸 항목과 배경은 [프로젝트 구조](docs/architecture.md)의 "후속 개선"에 있습니다.
 
 | 영역 | 남은 것 |
 |---|---|
