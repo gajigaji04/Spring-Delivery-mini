@@ -16,10 +16,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -239,26 +235,17 @@ public class PaymentIdempotencyService {
 
     // 사용자별로 키를 나누고, 아이디가 Redis에 그대로 남지 않도록 해시한다
     static String redisKey(String username, String idempotencyKey) {
-        return KEY_PREFIX + sha256(username + "\n" + idempotencyKey);
+        return KEY_PREFIX + Sha256.hex(username + "\n" + idempotencyKey);
     }
 
     // 금액은 요청으로 받지 않으므로 넣지 않는다
     static String fingerprint(PaymentRequest request) {
-        return sha256(request.orderId() + "\n" + request.paymentMethod());
+        return Sha256.hex(request.orderId() + "\n" + request.paymentMethod());
     }
 
     static String fingerprint(TossConfirmRequest request) {
-        return sha256("toss\n" + request.orderId() + "\n" + request.paymentKey() + "\n"
+        return Sha256.hex("toss\n" + request.orderId() + "\n" + request.paymentKey() + "\n"
                 + request.tossOrderId() + "\n" + request.amount());
-    }
-
-    private static String sha256(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", e);
-        }
     }
 
     private void redisFailure(String operation) {

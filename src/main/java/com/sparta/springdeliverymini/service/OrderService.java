@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,13 +57,7 @@ public class OrderService {
     private final OrderRejectReasonRepository rejectReasonRepository;
 
     public Slice<OrderResponse> getOrders(String username, PageQuery pageQuery) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User currentUser = findUser(username);
 
         if (currentUser.getRole() == Role.CUSTOMER) {
             return orderRepository.findAllByUserId(currentUser.getId(), pageQuery.toPageable(OrderRepository.NEWEST_FIRST))
@@ -80,13 +74,7 @@ public class OrderService {
 
     // afterId가 0이면 처음부터, 아니면 그 주문 다음부터 조회한다. 없는 주문 id면 위치를 알 수 없어 400
     public Slice<OrderResponse> getOrdersAfter(String username, KeysetQuery keysetQuery) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User currentUser = findUser(username);
 
         if (currentUser.getRole() != Role.CUSTOMER && currentUser.getRole() != Role.OWNER) {
             return new SliceImpl<>(List.of());
@@ -111,8 +99,7 @@ public class OrderService {
 
     // 역할과 소유권은 토큰이 아니라 DB 기준으로 확인한다
     public OrderDetailResponse getOrder(Long orderId, String username) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User currentUser = findUser(username);
 
         // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 다시 확인한다
         if (currentUser.getRole() != Role.CUSTOMER && currentUser.getRole() != Role.OWNER) {
@@ -135,8 +122,7 @@ public class OrderService {
     }
 
     public Slice<OrderResponse> getStoreOrders(Long storeId, String username, PageQuery pageQuery) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User currentUser = findUser(username);
 
         // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 다시 확인한다
         if (currentUser.getRole() != Role.OWNER) {
@@ -162,45 +148,21 @@ public class OrderService {
     // 같은 회원이 같은 idempotencyKey로 다시 보내면 이미 만든 주문을 돌려준다
     @Transactional
     public CreatedOrder createOrder(OrderCreateRequest request, String username, String idempotencyKey) {
-        User customer = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User customer = findUser(username);
 
         // 주문한 뒤 메뉴가 삭제돼도 재시도는 성공해야 하므로 메뉴보다 먼저 확인한다
         String requestHash = null;
         if (idempotencyKey != null) {
             requireValidKey(idempotencyKey);
             requestHash = OrderRequestHash.of(request);
-            orderRepository.lockRequest("order:" + customer.getId() + ":" + idempotencyKey);
-            Optional<Order> existing = orderRepository.findByUserIdAndIdempotencyKey(customer.getId(), idempotencyKey);
+            Optional<Order> existing = findSameRequest(customer, idempotencyKey, requestHash);
             if (existing.isPresent()) {
-                if (!existing.get().getRequestHash().equals(requestHash)) {
-                    throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.IDEMPOTENCY_KEY_REUSED,
-                            "같은 Idempotency-Key로 다른 주문을 보낼 수 없습니다.");
-                }
                 return new CreatedOrder(OrderResponse.from(existing.get()), true);
             }
         }
 
-        List<Long> menuIds = request.items().stream().map(OrderItemRequest::menuId).toList();
-        Set<Long> distinctMenuIds = new HashSet<>(menuIds);
-        if (distinctMenuIds.size() != menuIds.size()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.DUPLICATE_ORDER_ITEM, "같은 메뉴는 한 항목으로 합쳐서 주문해주세요.");
-        }
-
-        // 하나라도 없거나 삭제된 메뉴면 404
-        Map<Long, Menu> menus = menuRepository.findAllByIdInAndDeletedFalse(distinctMenuIds).stream()
-                .collect(Collectors.toMap(Menu::getId, Function.identity()));
-        if (menus.size() != distinctMenuIds.size()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, ErrorCode.MENU_NOT_FOUND, "메뉴가 없습니다.");
-        }
-
-        // 주문의 매장은 요청으로 받지 않고 메뉴의 매장으로 정한다
-        Store store = menus.get(menuIds.get(0)).getStore();
-        boolean sameStore = menus.values().stream()
-                .allMatch(menu -> menu.getStore().getId().equals(store.getId()));
-        if (!sameStore) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.MIXED_STORE_ORDER, "한 주문에는 같은 매장의 메뉴만 담을 수 있습니다.");
-        }
+        Map<Long, Menu> menus = findOrderableMenus(request.items());
+        Store store = requireSameStore(menus.values());
 
         // 총액은 addItem에서 계산한다. long 범위를 넘거나 주소 형식이 틀리면 400
         DeliveryAddress address = new DeliveryAddress(request.zipCode(), request.roadAddress(), request.detailAddress());
@@ -219,6 +181,42 @@ public class OrderService {
         return new CreatedOrder(OrderResponse.from(orderRepository.save(order)), false);
     }
 
+    // 같은 키의 요청이 동시에 와도 하나만 주문을 만들도록 키를 잠근 뒤 찾는다
+    private Optional<Order> findSameRequest(User customer, String idempotencyKey, String requestHash) {
+        orderRepository.lockRequest("order:" + customer.getId() + ":" + idempotencyKey);
+        Optional<Order> existing = orderRepository.findByUserIdAndIdempotencyKey(customer.getId(), idempotencyKey);
+        if (existing.isPresent() && !existing.get().getRequestHash().equals(requestHash)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    "같은 Idempotency-Key로 다른 주문을 보낼 수 없습니다.");
+        }
+        return existing;
+    }
+
+    // 하나라도 없거나 삭제된 메뉴면 404
+    private Map<Long, Menu> findOrderableMenus(List<OrderItemRequest> items) {
+        Set<Long> menuIds = items.stream().map(OrderItemRequest::menuId).collect(Collectors.toSet());
+        if (menuIds.size() != items.size()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.DUPLICATE_ORDER_ITEM,
+                    "같은 메뉴는 한 항목으로 합쳐서 주문해주세요.");
+        }
+        Map<Long, Menu> menus = menuRepository.findAllByIdInAndDeletedFalse(menuIds).stream()
+                .collect(Collectors.toMap(Menu::getId, Function.identity()));
+        if (menus.size() != menuIds.size()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, ErrorCode.MENU_NOT_FOUND, "메뉴가 없습니다.");
+        }
+        return menus;
+    }
+
+    // 주문의 매장은 요청으로 받지 않고 메뉴의 매장으로 정한다
+    private static Store requireSameStore(Collection<Menu> menus) {
+        Store store = menus.iterator().next().getStore();
+        if (!menus.stream().allMatch(menu -> menu.getStore().getId().equals(store.getId()))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.MIXED_STORE_ORDER,
+                    "한 주문에는 같은 매장의 메뉴만 담을 수 있습니다.");
+        }
+        return store;
+    }
+
     static void requireValidKey(String idempotencyKey) {
         if (!IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_IDEMPOTENCY_KEY,
@@ -228,36 +226,18 @@ public class OrderService {
 
     @Transactional
     public void cancelOrder(Long id, String username) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User currentUser = findUser(username);
 
         if (currentUser.getRole() != Role.CUSTOMER) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "CUSTOMER만 주문을 취소할 수 있습니다."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "CUSTOMER만 주문을 취소할 수 있습니다.");
         }
 
         // 사장님이 동시에 수락해도 한쪽만 성공하도록 주문 행을 잠근다
         Order order = orderRepository.findByIdForUpdate(id)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.NOT_FOUND,
-                                ErrorCode.ORDER_NOT_FOUND,
-                                "주문이 없습니다."
-                        )
-                );
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ErrorCode.ORDER_NOT_FOUND, "주문이 없습니다."));
 
         if (!order.getUser().getId().equals(currentUser.getId())) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "본인의 주문만 취소할 수 있습니다."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "본인의 주문만 취소할 수 있습니다.");
         }
 
         // 결제를 함께 취소해야 하는지 상태가 바뀌기 전에 확인한다
@@ -330,37 +310,24 @@ public class OrderService {
     }
 
     private Order lockOwnedOrder(Long id, String username) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User currentUser = findUser(username);
 
         if (currentUser.getRole() != Role.OWNER) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "OWNER만 주문을 처리할 수 있습니다."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "OWNER만 주문을 처리할 수 있습니다.");
         }
 
         // 고객 취소와 동시에 들어와도 한쪽만 성공하도록 주문 행을 잠근다
         Order order = orderRepository.findByIdForUpdate(id)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.NOT_FOUND,
-                                ErrorCode.ORDER_NOT_FOUND,
-                                "주문이 없습니다."
-                        )
-                );
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ErrorCode.ORDER_NOT_FOUND, "주문이 없습니다."));
 
         if (!order.getStore().isOwnedBy(currentUser)) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "본인 매장에 들어온 주문만 처리할 수 있습니다."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "본인 매장에 들어온 주문만 처리할 수 있습니다.");
         }
         return order;
+    }
+
+    private User findUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
     }
 }

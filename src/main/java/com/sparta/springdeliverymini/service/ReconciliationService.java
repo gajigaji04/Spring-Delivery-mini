@@ -10,6 +10,7 @@ import com.sparta.springdeliverymini.lock.DistributedLock;
 import com.sparta.springdeliverymini.lock.LockUnavailableException;
 import com.sparta.springdeliverymini.pg.FakeTossPaymentsClient;
 import com.sparta.springdeliverymini.pg.TossApiException;
+import com.sparta.springdeliverymini.pg.TossOrderId;
 import com.sparta.springdeliverymini.pg.TossPayment;
 import com.sparta.springdeliverymini.pg.TossPaymentsClient;
 import com.sparta.springdeliverymini.pg.TossTransaction;
@@ -143,7 +144,7 @@ public class ReconciliationService {
             if (!transaction.isApproval() && !transaction.isCancel()) {
                 continue; // 거절·만료 등 돈이 움직이지 않은 거래
             }
-            if (!PaymentService.isTossOrderId(transaction.orderId())) {
+            if (!TossOrderId.isIssuedByUs(transaction.orderId())) {
                 ignored++; // 같은 토스 상점(테스트 키)을 쓰는 다른 서비스의 거래
                 continue;
             }
@@ -250,7 +251,7 @@ public class ReconciliationService {
     static Verdict judge(InternalState state, TossPayment payment, String pgOrderId) {
         boolean approved = payment != null && payment.wasApproved();
         long balance = approved ? payment.remainingAmount() : 0;
-        Long orderId = state != null && state.orderId() != null ? state.orderId() : PaymentService.orderIdOf(pgOrderId);
+        Long orderId = state != null && state.orderId() != null ? state.orderId() : TossOrderId.orderIdOf(pgOrderId);
         if (state == null || !state.hasPayment()) {
             // 보상 취소가 끝난 승인은 잔액이 0이라 일치
             return balance == 0 ? Verdict.MATCHED

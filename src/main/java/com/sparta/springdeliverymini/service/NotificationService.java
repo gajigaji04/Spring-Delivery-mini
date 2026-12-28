@@ -42,8 +42,7 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public Slice<NotificationResponse> getMyNotifications(String username, PageQuery pageQuery) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User currentUser = findUser(username);
         return notificationRepository.findAllByRecipientUserId(currentUser.getId(), pageQuery.toPageable())
                 .map(NotificationResponse::from);
     }
@@ -51,8 +50,7 @@ public class NotificationService {
     // 이미 읽은 알림이어도 성공으로 응답한다
     @Transactional
     public void markAsRead(String username, Long notificationId) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User currentUser = findUser(username);
         Notification notification = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."));
         if (!notification.isRecipient(currentUser.getId())) {
@@ -64,8 +62,7 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public long countMyUnread(String username) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User currentUser = findUser(username);
         return notificationRepository.countByRecipientUserIdAndReadAtIsNull(currentUser.getId());
     }
 
@@ -120,5 +117,10 @@ public class NotificationService {
     private static Notification notification(DeliveryEventMessage e, Long recipientUserId, String message,
                                              LocalDateTime now) {
         return new Notification(e.eventId(), e.eventType(), recipientUserId, e.orderId(), message, now);
+    }
+
+    private User findUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
     }
 }

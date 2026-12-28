@@ -27,13 +27,7 @@ public class MenuService {
 
     @Transactional
     public MenuResponse createMenu(MenuCreateRequest request, String username) {
-        User owner = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User owner = findUser(username);
 
         Store store = storeService.getOwnedStore(request.storeId(), owner);
 
@@ -54,12 +48,7 @@ public class MenuService {
 
     public MenuResponse getMenu(Long id) {
         Menu menu = menuRepository.findByIdAndDeletedFalse(id)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.NOT_FOUND,
-                                "메뉴가 없습니다."
-                        )
-                );
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "메뉴가 없습니다."));
 
         return MenuResponse.from(menu);
     }
@@ -70,27 +59,13 @@ public class MenuService {
             MenuUpdateRequest request,
             String username
     ) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User currentUser = findUser(username);
 
         Menu menu = menuRepository.findByIdAndDeletedFalse(id)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.NOT_FOUND,
-                                "메뉴가 없습니다."
-                        )
-                );
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "메뉴가 없습니다."));
 
         if (!menu.getStore().isOwnedBy(currentUser)) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "다른 사장님의 메뉴입니다."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "다른 사장님의 메뉴입니다.");
         }
 
         menu.update(
@@ -107,30 +82,21 @@ public class MenuService {
 
     @Transactional
     public void deleteMenu(Long id, String username) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
+        User currentUser = findUser(username);
 
         Menu menu = menuRepository.findByIdAndDeletedFalse(id)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.NOT_FOUND,
-                                "메뉴가 없습니다."
-                        )
-                );
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "메뉴가 없습니다."));
 
         if (!menu.getStore().isOwnedBy(currentUser)) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "다른 사장님의 메뉴입니다."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "다른 사장님의 메뉴입니다.");
         }
 
         // 기존 주문이 menu_id를 참조하므로 행을 지우지 않는다
         menu.delete();
+    }
+
+    private User findUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
     }
 }
