@@ -145,7 +145,7 @@ function MismatchPanel() {
       <ErrorMessage error={error ?? actionError} />
       {loading && <DelayedSpinner />}
       {data && data.items.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap card-table">
           <table>
             <thead>
               <tr>
@@ -161,12 +161,12 @@ function MismatchPanel() {
               {data.items.map((m) => (
                 <Fragment key={m.id}>
                   <tr>
-                    <td>
+                    <td className="card-table__text">
                       <strong>{MISMATCH[m.type].label}</strong>
                       <br />
                       <span className="muted">{MISMATCH[m.type].hint}</span>
                     </td>
-                    <td>
+                    <td className="card-table__text">
                       {m.kind === 'SETTLEMENT' ? (
                         <>
                           {m.storeName ?? `매장 #${m.storeId}`} · {m.settlementDate}
@@ -175,7 +175,7 @@ function MismatchPanel() {
                         <>
                           {m.orderId ? `주문 #${m.orderId}` : '주문 모름'}
                           <br />
-                          <span className="muted" style={{ overflowWrap: 'anywhere' }}>{m.referenceKey}</span>
+                          <span className="muted">{m.referenceKey}</span>
                         </>
                       )}
                       {m.detail && (
@@ -185,10 +185,10 @@ function MismatchPanel() {
                         </>
                       )}
                     </td>
-                    <td className="amount num">{m.internalAmount === null ? '없음' : won(m.internalAmount)}</td>
-                    <td className="amount num">{m.comparedAmount === null ? '없음' : won(m.comparedAmount)}</td>
-                    <td>{formatDateTime(m.firstFoundAt)}</td>
-                    <td>
+                    <td className="amount num" data-label="내부 결제 기준">{m.internalAmount === null ? '없음' : won(m.internalAmount)}</td>
+                    <td className="amount num" data-label="토스 · 정산 기록">{m.comparedAmount === null ? '없음' : won(m.comparedAmount)}</td>
+                    <td data-label="발견">{formatDateTime(m.firstFoundAt)}</td>
+                    <td className={m.status === 'OPEN' ? 'card-table__action' : 'card-table__text'}>
                       {m.status === 'OPEN' ? (
                         <button type="button" className="btn btn--ghost" disabled={closing === m.id} onClick={() => setClosing(m.id)}>
                           닫기
@@ -254,7 +254,7 @@ function AttemptPanel() {
       <ErrorMessage error={error ?? actionError} />
       {loading && <DelayedSpinner />}
       {data && data.items.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap card-table">
           <table>
             <thead>
               <tr>
@@ -269,15 +269,15 @@ function AttemptPanel() {
               {data.items.map((a) => (
                 <Fragment key={a.id}>
                   <tr>
-                    <td>
+                    <td className="card-table__text">
                       #{a.orderId}
                       <br />
-                      <span className="muted" style={{ overflowWrap: 'anywhere' }}>{a.paymentKey}</span>
+                      <span className="muted">{a.paymentKey}</span>
                     </td>
-                    <td className="amount num">{won(a.amount)}</td>
-                    <td>{a.lastError ?? '-'}</td>
-                    <td>{formatDateTime(a.requestedAt)}</td>
-                    <td>
+                    <td className="amount num" data-label="금액">{won(a.amount)}</td>
+                    <td className="card-table__text" data-label="원인">{a.lastError ?? '-'}</td>
+                    <td data-label="요청">{formatDateTime(a.requestedAt)}</td>
+                    <td className="card-table__action">
                       <span className="row">
                         <button type="button" className="btn" disabled={busyId === a.id} onClick={() => void recheck(a.id, a.orderId)}>
                           다시 확인

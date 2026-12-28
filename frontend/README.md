@@ -2,7 +2,7 @@
 
 React 19 + TypeScript + Vite 7 + React Router 7. 디자인은 **점주 콘솔 V3**(2026-11-21, claude.ai 디자인 캔버스 — 로그인·홈·주문·정산 + 디자인 시스템) 기준.
 
-화면 스크린샷(로그인·사장님 정산·가짜 PG 결제창·고객 주문 상세)은 루트 [README "화면"](../README.md#화면), 파일은 `docs/images/`.
+화면 스크린샷(로그인·사장님 정산·가짜 PG 결제창·고객 주문 상세·관리자 결제·관리자 대사)은 루트 [README "화면"](../README.md#화면), 파일은 `docs/images/`.
 
 ## 실행
 ```bash
@@ -23,7 +23,7 @@ npm run build             # tsc 타입 검사 + 프로덕션 빌드
 | `src/auth/` | Access Token 메모리 보관(`tokenStore`), 앱 시작 시 refresh 1번, 역할별 화면 가드(`RequireRole`, 최종 판단은 서버 403) |
 | `src/cart/` | 장바구니 — 한 매장 메뉴만, 같은 메뉴는 합침 (서버 400 규칙과 동일). 회원별 `localStorage`(`cart:v1:{회원 id}`, `cartStorage.ts`)에 저장해 새로고침에도 유지 — 계정을 바꾸면 그 회원 것만 보이고, 로그아웃하면 화면에서만 비움(같은 회원 재로그인 시 복원), 주문 완료·비우기면 키 삭제. 장바구니 화면은 담은 메뉴를 `GET /api/menus/{id}`로 다시 확인(`cartValidation.ts`) — 404·다른 매장이면 "판매 종료" 안내 + "판매 종료 메뉴 빼기"(남은 메뉴 이름·가격도 최신화), 그동안 주문 버튼 막음. 사장님 메뉴 삭제·데모 데이터 초기화(메뉴 id 교체)를 브라우저 저장 장바구니가 모르기 때문. 네트워크 오류·5xx는 막지 않음(최종 판단은 주문 API 404 `MENU_NOT_FOUND`) |
 | `src/orders/` · `src/hooks/usePolling.ts` | 고객 주문 상태 자동 갱신 규칙(`orderLive.ts`) — 아래 "고객 주문 상태 자동 갱신" |
-| `src/routes/pages.ts` | 화면별 지연 로딩 + 미리 받기(`preloadPage`, `preloadWhenIdle`) |
+| `src/routes/pages.ts` | 화면별 지연 로딩 + 미리 받기(`preloadPage`, `preloadWhenIdle`). 이미 받은 화면은 대기 화면 없이 첫 렌더에 바로 그림 |
 | `src/components/` | `Layout`(헤더 알약 메뉴·매장 전환·계정 메뉴, 960px 이하 하단 탭바), `AuthShell`(로그인·가입·비밀번호 찾기·이메일 인증·소셜 결과 화면 — 자체 헤더라 `routes/layoutPaths.isBarePath`로 앱 헤더 제외), `BootScreen`, `Toast`, `Icons`(인라인 SVG), `PrefetchLink`, `DelayedSpinner`(0.4초 지연), `Money`·`won`(₩, tabular-nums), `ErrorMessage`(문의 코드 = traceId), `Pager`, `AddressFields`(우편번호·도로명은 검색 결과로, 상세만 입력) |
 | `src/owner/` | `OwnerContext`(내 매장·선택 매장·주문 목록·수락/배달 완료 — 주문은 **선택 매장만** `GET /api/stores/{id}/orders`로 받음(서버가 본인 매장 확인, 2026-11-24), 매장을 바꾸면 다시 조회), `useStoreSettlements`(선택 매장 최근 n일 정산), `derive.ts`(오늘 집계·14일 매출·주간 묶음·CSV — 순수 함수, 테스트 대상) |
 | `src/pages/` | 랜딩(`/`, 사장님 소개) / 고객: 매장(`/stores`)·매장 상세·장바구니·주문(keyset)·주문 상세(결제·취소)·결제 내역·사장님 전환 신청(내 정보) / 사장님: 홈(`/owner`)·주문 관리(`/owner/orders`)·정산(`/owner/settlements`)·매장 정보·메뉴 등록(`/owner/stores`) / 관리자: 정산 확정·지급, 사장님 전환 승인·거절, Outbox 재발행 / 공통: 로그인·가입(항상 고객)·알림·내 정보 |
@@ -156,7 +156,7 @@ npm run build             # tsc 타입 검사 + 프로덕션 빌드
 - 부분 환불은 `Idempotency-Key`를 보냄(`admin/refund.ts`). 응답을 받지 못해 같은 내용을 다시 누르면 같은 키, 금액이나 사유를 바꾸거나 성공한 뒤에는 새 키. 키는 화면이 들고 있어 새로 고치면 사라지지만, 그때는 목록에 환불된 금액이 보임
 - 실패해도 서버에서는 처리됐을 수 있어 목록을 다시 읽음
 - 체험 관리자도 쓸 수 있음(데모 매장 결제만)
-- 800px 이하에서는 표를 카드로 쌓음(`styles/admin.css`의 `.pay-table`). 금액 이름은 `data-label`로 표시하므로 열을 추가하면 함께 적기
+- 1000px 이하에서는 표를 카드로 쌓음(`styles/admin.css`의 `.card-table`, 대사 화면의 불일치·확인 필요 결제 탭도 같은 스타일). 긴 문장이 들어가는 칸은 `card-table__text`로 줄바꿈해야 처리 버튼이 표 밖으로 밀리지 않음. 금액 이름은 `data-label`로 표시하므로 열을 추가하면 함께 적기
 
 ## 관리자 대사 화면 (V34)
 - `/admin/reconciliation` 한 화면에 탭 3개: 불일치 · 확인 필요 결제(`?tab=attempts`) · 실행 기록(`?tab=runs`). 종류별 이름·안내 문장은 `admin/reconciliation.ts`
@@ -175,7 +175,7 @@ npm run build             # tsc 타입 검사 + 프로덕션 빌드
 | 항목 | 적용 |
 |---|---|
 | 코드 분할 | 화면별 `lazy` 청크(0.2~3 kB) + `vendor` 청크 분리 (라이브러리 캐시 유지) |
-| 미리 받기 | 링크 hover·focus·touch 때 해당 화면 청크, 로그인 후 역할별 다음 화면을 idle 시간에 |
+| 미리 받기 | 링크 hover·focus·touch 때 해당 화면 청크, 로그인 후 역할별 다음 화면을 idle 시간에, 계정 메뉴를 열 때 로그인 화면(로그아웃 직후 빈 화면 방지) |
 | 로딩 표시 | 0.4초 안에 끝나면 표시 안 함 |
 | 폰트 | Plus Jakarta Sans(latin 400·600·700·800) + Gothic A1(400·700·800, unicode-range 분할)을 `@fontsource`로 **직접 호스팅**(외부 요청 0). 한글 @font-face가 많아 폰트 CSS(gzip 69 kB)는 첫 렌더 뒤 동적 import → 렌더링을 막는 CSS는 앱 CSS(gzip 6.8 kB)뿐, 폰트 전까지는 시스템 폰트(`font-display: swap`) |
 | 숫자 | 금액·개수는 `.num`(`tabular-nums`) |

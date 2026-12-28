@@ -839,9 +839,9 @@ cd frontend && npm run dev                   # http://localhost:5173
 
 ## 13. 토스 일 대사 (V33)
 - 자동 테스트: `./gradlew test --tests '*Reconciliation*'`
-- 실제 토스 테스트 키 확인 (아직 — 사용자 확인 항목, 문서에 없는 부분이라 꼭 필요)
+- 실제 토스 테스트 키 확인 (2026-12-28 통과: 12-27 거래 2건, 승인 9,500원·취소 6,500원, 불일치 0건, 약 2.5초. 토스 문서에는 거래 조회의 테스트 모드 지원 여부가 없지만 동작함)
   1. `TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`를 넣고 결제 1건, 결제 후 취소 1건
-  2. 다음 날 관리자로 `POST /api/admin/reconciliations?date=<어제>` → `status: COMPLETED`, `mismatchCount: 0`, `comparedApprovedAmount`·`comparedCanceledAmount`가 실제와 같은지
+  2. 다음 날 02:00 이후 앱이 켜져 있으면 자동 실행(꺼져 있었으면 켠 직후, 최근 3일까지). 직접 실행은 관리자로 `POST /api/admin/reconciliations?date=<어제>` → `status: COMPLETED`, `mismatchCount: 0`, `comparedApprovedAmount`·`comparedCanceledAmount`가 실제와 같은지
   3. `FAILED`면 `error`로 테스트 모드 지원 여부 확인. `comparedCanceledAmount`가 0이면 취소 거래의 상태 표기가 예상과 다른 것(판정은 결제 조회로 하므로 불일치는 생기지 않음)
 - 가짜 PG(`TOSS_MODE=fake`)는 관리자 실행만 되고, 서버를 재시작하면 이전 결제가 `INTERNAL_ONLY`로 보임
 
@@ -854,4 +854,4 @@ cd frontend && npm run dev                   # http://localhost:5173
 - 자동 테스트: `./gradlew test --tests '*TossPayment*'` (메트릭 분류, 토스를 기다리는 동안 DB 커넥션 0)
 - 알림 규칙: `docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /m/alerts.test.yml` (Git Bash는 앞에 `MSYS_NO_PATHCONV=1`, `$PWD` 대신 `$(pwd -W)`)
 - 장애 실험: [결제 장애 실험](payment-chaos.md) — 토스 응답 유실·중단·앱 강제 종료·지연 뒤 금액 대조와 알림 수신까지 (2026-12-24 통과)
-- 실제 Slack 채널 수신 (아직 — 사용자 확인 항목): `.env`에 `ALERTMANAGER_SLACK_WEBHOOK_URL`을 넣고 `docker compose --profile monitoring up -d` → `docker compose stop app` → 약 1분 30초 뒤 `[critical] AppDown`
+- 실제 Slack 채널 수신 (2026-12-28 통과: `[critical] AppDown`·`[해결] AppDown` 2건 수신, 발송 실패 0건. `app` 컨테이너가 꺼진 상태에서 `alertmanager`·`prometheus`만 `--no-deps`로 띄웠고, 해결은 `app:8081`에 응답만 하는 임시 컨테이너로 확인. 실제 앱 재기동으로는 확인하지 않음). 직접 확인: `.env`에 `ALERTMANAGER_SLACK_WEBHOOK_URL`을 넣고 `docker compose --profile monitoring up -d` → `docker compose stop app` → 약 1분 30초 뒤 `[critical] AppDown`

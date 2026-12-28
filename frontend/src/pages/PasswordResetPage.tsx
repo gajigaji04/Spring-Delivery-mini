@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/endpoints';
+import { useAuth } from '../auth/AuthContext';
 import { useFragmentToken } from '../auth/useFragmentToken';
 import { AuthShell } from '../components/AuthShell';
 import { ErrorMessage } from '../components/ErrorMessage';
@@ -11,13 +12,21 @@ import { useToast } from '../components/Toast';
 export default function PasswordResetPage() {
   // 조각 토큰은 화면 상태로 옮긴 뒤 주소창에서 지움 (읽기·지우기 분리 이유는 useFragmentToken)
   const { token, invalid } = useFragmentToken();
+  const { status } = useAuth();
 
   return (
     <AuthShell
       topRight={
-        <PrefetchLink to="/login" page="login" className="link">
-          로그인
-        </PrefetchLink>
+        // 로그인을 복구하는 동안에는 비워 둔다. 먼저 그리면 "로그인"이 잠깐 보였다가 바뀐다
+        status === 'loading' ? null : status === 'authenticated' ? (
+          <PrefetchLink to="/me" page="me" className="link">
+            내 정보로
+          </PrefetchLink>
+        ) : (
+          <PrefetchLink to="/login" page="login" className="link">
+            로그인
+          </PrefetchLink>
+        )
       }
     >
       {token ? <NewPasswordForm token={token} /> : <RequestLinkForm brokenLink={invalid} />}

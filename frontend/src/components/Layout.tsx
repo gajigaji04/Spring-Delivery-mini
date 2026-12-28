@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useCart } from '../cart/CartContext';
 import { useOwner } from '../owner/OwnerContext';
 import { isBarePath } from '../routes/layoutPaths';
-import { preloadWhenIdle, type PageName } from '../routes/pages';
+import { preloadPage, preloadWhenIdle, type PageName } from '../routes/pages';
 import { DelayedSpinner } from './DelayedSpinner';
 import {
   IconBalance,
@@ -274,12 +274,18 @@ function AccountMenu() {
 
   if (!me) return null;
 
+  const toggle = () => {
+    // 로그아웃한 뒤에 받기 시작하면 로그인 화면이 뜰 때까지 화면 전체가 빈다
+    preloadPage('login');
+    setOpen(!open);
+  };
+
   return (
     <div className="popover" ref={ref} onKeyDown={onKeyDown}>
       <button
         type="button"
         className="abtn"
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={unread ? `계정 메뉴, 읽지 않은 알림 ${unread}개` : '계정 메뉴'}
