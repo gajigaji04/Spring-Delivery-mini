@@ -1,7 +1,11 @@
 # 작업 기록 (WORKLOG)
 
-CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-11-22). 필요한 장만 Grep으로 찾아 읽는다.
-최신 상태: #83(소셜 로그인)·#84(develop → main) 머지 완료, `main` = `8b42383`.
+날짜별 작업 기록. 필요한 부분만 Grep으로 찾아 읽는다. 앞으로 할 일은 [로드맵](roadmap.md)에 있다.
+
+- 최신 상태(2026-12-28): `main` = `3e0aac3`(PR #110), 배포됨, 마지막 Flyway V35
+- 기록 속 "미커밋"·"PR 전"·"다음"·"남음"은 **작성한 날의 상태**다. 현재 상태가 아니다
+- 순서: 11-22 ~ 11-24 배포 기록 → 12-28부터 거꾸로 12-24까지 → 11-22 이전 기록 → 12-23 eGovFrame·#98 기록
+
 - 2026-11-22: CLAUDE.md 작업 기록을 이 파일로 분리. **배포 A안 결정**(Oracle Always Free VM + compose + Caddy, 프론트 Vercel) — 상세 `docs/roadmap.md` 배포 장. 사용자가 이슈·브랜치 생성 후 저장소 쪽 준비 시작 예정
 - 2026-11-22 배포 #86(`feat/86-deploy-oracle-vercel`, 미커밋): `deploy/`(compose.prod.yml·Caddyfile·.env.prod.example), `frontend/vercel.json`(API_DOMAIN 자리표시자)·`.env.production`(같은 출처), `social.redirect-base-url`(SOCIAL_REDIRECT_BASE_URL), 프론트 `VITE_STREAM_BASE_URL`·상대 API 주소 지원, `docs/operations.md` 8장. 다음: 사용자 VM·Vercel 작업 → 배포 후 확인(8-7)
   - 전체 테스트 108클래스 949건 통과(Docker 켠 뒤), 프론트 70건·빌드 통과. PR 본문 전달(`Closes #86`, 대상 develop). 포트폴리오 문서(Claude Docs) 갱신: 테스트 949건, 한계 "배포 없음" → "배포 준비 단계(Oracle VM + Vercel, 실제 배포 전)". 배포가 실제로 끝나면 이 문서에 데모 주소를 넣고 한계 문구를 고칠 것
@@ -54,7 +58,7 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
   - 02:00에는 PC가 꺼져 있어 16:08 기동 직후 자동 실행됨: 12-27분 2건, 승인 9,500원·취소 6,500원이 내부 기록과 일치, 불일치 0건(약 2.5초)
   - 정산도 확인: 샘플매장 성수점 12-27 정산 판매 5,000원·환불 2,000원, 정산액 2,850원(판매 4,750원 - 환불 1,900원). 01:10 집계를 놓쳐 이번 기동에만 `SETTLEMENT_SCHEDULER_RUN_ON_STARTUP=true`로 채움
   - 기동 직후 정산 대사가 집계보다 약 0.1초 먼저 끝나 `SETTLEMENT_MISSING` 1건이 열렸다가, 집계 뒤 다시 대사하니 자동 해결됨(무료 배포에서도 생길 수 있는 순서)
-  - README·`docs/settlement-policy.md` 11장·`docs/local-verification.md` 13장·`docs/roadmap.md`에 반영. 남은 것: 커밋·PR
+  - README·`docs/settlement-policy.md` 11장·`docs/local-verification.md` 13장·`docs/roadmap.md`에 반영 (PR #109)
 - 2026-12-28 **장애 알림 실제 Slack 수신 확인** (로컬, 코드 변경 없음)
   - `[critical] AppDown`(16:16쯤)·`[해결] AppDown`(16:17쯤) 수신, 발송 2건·실패 0건. 옛 버전 `app` 컨테이너는 켜지 않고, 해결은 응답만 하는 임시 컨테이너로 확인
   - 웹훅은 `.env`의 `SLACK_WEBHOOK_URL` 값을 그 실행에만 넘김. 계속 쓰려면 `ALERTMANAGER_SLACK_WEBHOOK_URL`을 따로 넣어야 함. 확인 뒤 Prometheus·Alertmanager는 꺼 둠(`app`이 꺼져 있으면 1시간마다 다시 울림)
@@ -65,7 +69,7 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
   - 비밀번호 찾기 헤더: 로그인 상태면 "내 정보로", 로그인 복구 중에는 비워 둠
   - 테스트 4건 추가(수정을 빼면 3건 실패 확인, 나머지 1건은 비로그인 동작 유지 확인), 프론트 35파일 182건·빌드 통과
   - PR #109 `main` 머지·배포됨(`29d77c6`). 배포 확인(12-28): 체험 관리자·고객 로그아웃에서 빈 프레임 0, 헤더는 로그인 상태 "내 정보로"·로그아웃 상태 "로그인", 결제 화면(폭 754px) 환불 버튼 12개 모두 화면 안. 휴대폰 폭과 대사 화면은 배포에서 확인하지 못함(로컬만)
-- 2026-12-27 **README 정리** (로드맵 4단계, 브랜치 `docs/readme-cleanup` 커밋 `5ea082b`·`98c9ee1`, PR 전): 검증 범위 표(가짜 토스·실제 테스트 키·배포)와 미확인 목록, keyset 수치의 측정 시점(V25 전), 조리·배달·거절 상태, 테스트 건수, 체험 주소. 토스 키 발급 안내는 `.env.example`·`docs/api.md`도 수정. 화면 캡처 5장 교체·추가(임시 DB + 헤드리스 Chrome). 토스 일 대사·Slack 결과는 12-28 반영
+- 2026-12-27 **README 정리** (로드맵 4단계, 브랜치 `docs/readme-cleanup` 커밋 `5ea082b`·`98c9ee1`, PR #109): 검증 범위 표(가짜 토스·실제 테스트 키·배포)와 미확인 목록, keyset 수치의 측정 시점(V25 전), 조리·배달·거절 상태, 테스트 건수, 체험 주소. 토스 키 발급 안내는 `.env.example`·`docs/api.md`도 수정. 화면 캡처 5장 교체·추가(임시 DB + 헤드리스 Chrome). 토스 일 대사·Slack 결과는 12-28 반영
   - 대사 화면 "닫기" 버튼 수정: 정산 불일치 표가 1,322px라 본문 폭(최대 1,198px)을 넘어, 창을 넓혀도 버튼이 보이지 않았음. 긴 문장 칸을 줄바꿈하고, 결제 화면의 카드 배치를 `.card-table`로 함께 쓰며 기준을 800px에서 1000px로 올림. 임시 DB에서 360 ~ 1920px 폭으로 불일치(확인 필요·자동 해결·처리 완료)·확인 필요 결제·결제 화면 모두 버튼이 보이고 가로 넘침 없음을 확인, 화면에서 닫기도 동작. 프론트 33파일 178건·빌드 통과. 대사 화면 캡처 추가
   - 다음(12-28 완료, 위 기록): 12-28 02:00 이후 12-27분 토스 일 대사(기대값 승인 9,500원·취소 6,500원·불일치 0건)와 샘플매장 성수점 정산(판매 5,000원·환불 2,000원) 확인. 12-27 22:08 조회에서는 둘 다 실행 전. 결과를 README·`docs/settlement-policy.md` 11장·`docs/local-verification.md` 13장에 반영한 뒤 PR
 - 2026-12-27 **관리자 결제 목록·환불 화면** (로드맵 3단계, V35, PR #107 `main` 머지·배포됨 `036b12e`)
@@ -90,7 +94,7 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
   - 12-27 01:45 Redis 예열이 한 번 실패(10.6초)했으나 약 1초 뒤 분산 락을 얻어 집계는 정상 실행
   - 기동 115 ~ 144초(4회), 요청이 없으면 약 15분 뒤 절전. 로컬 측정(300초)보다 짧음
   - 부분 환불 버그 영향 조회(Neon, 사용자가 실행): 후보 0건 → 현재 배포 DB에 영향받은 정산 없음, 보정 불필요
-- 2026-12-26 **무료 배포 일 정산 집계 보충** (브랜치 `fix/settlement-startup-catch-up`, 미커밋, 마이그레이션 없음)
+- 2026-12-26 **무료 배포 일 정산 집계 보충** (브랜치 `fix/settlement-startup-catch-up`, PR #105, 마이그레이션 없음)
   - 원인: 01:10 cron에만 집계가 있는데 Render가 절전(12-25 로그: 마지막 요청 15분 뒤 종료, 기동 후 집계 기록 없음. 01:10 시점의 로그는 직접 보지 못함)
   - 수정: `scheduler.SettlementStartupCatchUp`이 기동 직후 같은 집계를 한 번 실행(`settlement.scheduler.run-on-startup`, `prod-free`만 `true`), `RedisWarmup` 뒤에 실행
   - 불안정한 테스트 수정: `Redis_응답이_타임아웃되면_집계하지_않는다`가 변경 전 코드에서도 3회 중 2회 실패. 1초짜리 `CLIENT PAUSE`는 명령을 보내는 데만 0.3~0.5초가 걸려 먼저 풀릴 수 있음 → `RedisTestSupport`가 컨테이너를 일시 정지하고 테스트가 직접 풀도록 변경
@@ -221,7 +225,7 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
 - 검증 기준: 전체 테스트 108개 클래스 946건 통과(2026-11-21, 소셜 로그인 포함) + 프론트 `npm test` 70건·`npm run build`(2026-11-21)
 - 포트폴리오: README "문제 해결 사례" 7건 + "핵심 요약"·"화면"(2026-11-22, 미커밋). 이력서·면접 질문은 Claude Docs `Spring-Delivery-mini 이력서·포트폴리오`(https://claude.ai/artifact/C1wUY49pTnSuVZPSybJG8F) — 2026-11-22 갱신: 사례 5~7, 테스트 108/946, 소셜·토스·SSE·화면, 한계(재결제·SSE 단일 인스턴스·결제 목록·배포 없음), "다른 방법을 고르지 않은 이유"·"수치를 물으면". 기능이 바뀌면 이 문서도 같이 갱신
 
-## 다음 작업 — 프론트엔드 연동 전 백엔드 (2026-11-18 이슈 초안 작성 → 사용자가 직접 등록, 번호 받으면 아래에 기입)
+## 지난 작업 목록 — 프론트엔드 연동 전 백엔드 (모두 완료, 2026-11-18 이슈 초안 작성 → 사용자가 직접 등록, 번호 받으면 아래에 기입)
 1. ~~CORS 설정~~ #61
 2. ~~주문 단건 조회~~ #62
 3. ~~내 결제 목록 조회~~ #62
@@ -270,7 +274,7 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
     #68 측정 전용 DB `delivery_perf`(같은 db 컨테이너, seed 30만 + 결제 약 5.4만)가 남아 있음 — 앱은 원래 `delivery`로 되돌려 둠.
     호스트 8080은 다른 프로젝트(logistics-msa)가 사용 → 로컬 실행은 `SERVER_PORT=8090`, compose는 `APP_PORT=8090`
 
-## 남은 후속 (프론트 이후)
+## 지난 후속 목록 (2026-11-21 ~ 11-24, 지금 목록은 로드맵)
 - **다음 작업 4건 (2026-11-21 사용자 결정, 견적·상태 `docs/roadmap.md` 마지막 장)**: 순서대로, 각각 별도 이슈·브랜치 (#76·#77·#78, 4번은 이슈 번호 미정)
   1. 사장님 실시간 주문 알림 **#76** (머지 완료 PR #80)(1.5~2일): 기존 `PAYMENT_COMPLETED` 사장님 알림 저장 → SSE로 접속 중인 사장님에게 전달, 프론트 주문 갱신·토스트·소리(자동 재생 정책 → '알림 소리 켜기'), 재연결·폴링 대체
   2. 주소·결제 예외 처리 **#77** (머지 완료 PR #81)(1~1.5일): 주소 우편번호·도로명·상세 분리(다음 우편번호, V18), 결제 오류 코드 정리·화면 문구
@@ -281,3 +285,62 @@ CLAUDE.md에서 옮긴 진행 상황·다음 작업·남은 후속 기록(2026-1
 - 그 밖: Alertmanager 연동, Redis 고가용성, 이벤트 테이블 파티셔닝(대용량 시),
   ~~부분 환불~~(#78 브랜치, V21 — 환불 기록 1:N로 해결, 주문-결제 @ManyToOne 전환은 재결제가 필요할 때), 주간·월간 지급, 외부 연동(실제 알림 발송 채널·송금)은 마지막
 
+## CLAUDE.md에서 옮긴 기록 (2026-12-28 이동, 내용은 작성 당시 그대로)
+
+### #98까지의 상태
+- 작업 기록(진행 상황·다음 작업·남은 후속·로컬 데이터)은 `docs/WORKLOG.md` — 필요할 때만 Grep으로 해당 부분 읽기
+- 무료 배포 구성(Render Free + Neon + Upstash + Vercel, Kafka 없이 `prod,prod-free`) — #86(PR #87)·#90(PR #91)·#92(PR #93)·#94(PR #95)·#96(PR #97)·#98(PR #99, `7002e80`) 모두 `main` 머지 완료(`develop`도 같은 커밋). Oracle VM 구성(`docs/operations.md` 8장)은 A1 확보 시용으로 보류. AppCDS는 Render 실측 후 결정. 마지막 Flyway V25(주문 목록 최신순 인덱스, #98 머지·재배포됨 — Render 로그로 V25 적용 확인은 남음). 기록 `docs/WORKLOG.md`
+- 소셜 로그인 운영 노출 확인 완료(2026-11-23)
+- 배포 데모 체험(#92 머지): 로그인 화면 고객·사장님·관리자 체험하기 버튼(서버 `GET /api/users/demo-accounts`, 관리자는 비밀번호 없는 `POST /api/users/demo-login/admin`), 데모 관리자는 데모 데이터만(`DemoAdminScope`), 시더 2단계(승인 대기 신청 + 지난 3일 정산), 데모 데이터 초기화(`POST /api/admin/demo-data/reset`, 정산 관리 화면 버튼). `VITE_DEMO_ACCOUNTS` 폐기. 배포에서 동작 확인됨(2026-11-24 점검), Render 로그 `데모 정산 생성 완료`는 미확인 (`docs/operations.md` 9-6). 로컬 계정(`adm6118974` 등)은 배포 DB에 없음
+- 포트폴리오 문서(Claude Docs, `https://claude.ai/artifact/C1wUY49pTnSuVZPSybJG8F`) 2026-11-24 갱신: 테스트 1001건·프론트 116건·V25·주문 목록 최신순(keyset `(created_at, id)`, 재측정 안 함 명시), 문서 뒤 배포 점검 보고서의 깨진 목록 정리·점검 목록 체크
+- 검증 기준(2026-11-24, #98 머지 기준): 백엔드 114클래스 1001건 + 프론트 `npm test` 116건·`npm run build` (통합 테스트는 Docker Desktop 실행 필요)
+- 비밀번호 찾기 "네트워크 오류"(#94에 포함, 머지됨): 서버 202 빈 본문을 `client.ts`가 `res.json()`으로 읽어 SyntaxError → 빈 본문이면 `undefined`. 재설정 메일 발송 자체는 배포에서 정상 확인. 콘솔의 `owner-applications/me` 404는 신청 없음(정상)
+- 관리자 사장님 전환 신청 화면(#96, PR #97 머지): 일반 회원 신청이 체험 관리자 목록에 없는 것은 `DemoAdminScope` 필터(의도, 안내 문구) — 저장 확인은 Neon `owner_applications` 조회. 거절은 행 아래 사유 입력 폼(필수·255자, `frontend/src/admin/ownerApplications.ts`). 기록 `docs/WORKLOG.md` 4-1·4-2
+- 배포 데모 핫픽스(#94, PR #95 머지 `179ca2f` — 위 비밀번호 찾기 수정과 함께): 첫 결제 503(`RedisWarmup`·prod-free Redis 연결 3초·명령 2초, 원인은 Render 로그로 확정 필요), 시드 주문 시각(주문→결제→배달 순), 고객 주문 10초 폴링(`usePolling`, SSE 아님), 장바구니 회원별 localStorage, 정산 기본 날짜(`GET /api/admin/settlements/latest-date`), 로그인 후 역할 맞는 화면만(`postLoginPath`), 데모 계정 소셜 연결·사장님 전환 403 `DEMO_ACCOUNT_PROTECTED`, 사장님 주문은 선택 매장 API(`/api/stores/{id}/orders`), 문구 3건(데모 결제 승인·알림 Kafka 제거·데모 403 완성 문장)
+  - 배포 후 남은 확인: Render 로그 `Redis 연결 예열 완료`, 문의 코드 `fc34b452…` 예외 종류 (배포 확인 목록 `docs/WORKLOG.md` 2026-11-24는 브라우저 점검 완료 — 아래 #98 "남은 확인")
+  - 후속(이번 범위 밖): 관리자 결제 목록 API 없음(환불·부분 환불·수수료율·재집계 API는 있고 프론트 미연결), Vercel `/actuator/*`는 SPA 200(의도, 프록시 불필요) — `docs/WORKLOG.md` 남은 후속
+- #98 (브랜치 `fix/98-password-reset-token-auth-layout`, PR #99 머지 `7002e80`, 2026-11-24), 기록 `docs/WORKLOG.md`·`docs/local-verification.md` 11장
+  - 재설정 링크가 이메일 입력 화면으로 열림: 원인은 `useState` 초기값 안의 `replaceState`(렌더가 다시 시작되면 빈 주소를 읽음) → `frontend/src/auth/useFragmentToken`(렌더는 읽기, 지우기는 useEffect·`history.state` 유지), 이메일 인증도 같은 훅, 깨진 링크 안내(`readFragmentToken`)
+  - AuthShell 화면(비밀번호 찾기·이메일 인증·소셜 결과) 앱 헤더 중복 제거 — `frontend/src/routes/layoutPaths`
+  - 전환 신청 거절 성공 → 거절됨 탭 자동 전환 / 장바구니 판매 종료 확인(`frontend/src/cart/cartValidation`, `GET /api/menus/{id}` 404·매장 불일치 → 안내·빼기·주문 막음)
+  - 주문 목록 최신순(주문 시각 내림차순, 같으면 id 내림차순 `OrderRepository.NEWEST_FIRST`): `/api/orders`(OFFSET·keyset)·`/api/stores/{id}/orders`. keyset API 형태 유지(서버가 `afterId` 주문 시각을 읽음, 없는 id 400). V25 인덱스 `(user_id|store_id, created_at, id)`로 V12 교체. 프론트 `owner/derive.compareNewestFirst`(홈 대기열은 오래 기다린 순). 성능 재측정 안 함 — `docs/performance.md` 12장
+  - 신청 시각 2시간 차이는 데모 시더 `minusHours(2)`(버그 아님, 코드 변경 없음)
+  - 완료: 머지 → Render·Vercel 재배포 → 데모 데이터 초기화 → 배포 브라우저 점검(2026-11-24, 결과는 포트폴리오 문서 뒤 "배포 브라우저 점검 보고서": 막히는 버그 없음, 작은 문제 9개) → 포트폴리오 문서 갱신
+  - 남은 확인: 실제 메일로 재설정·로그인(`docs/local-verification.md` 11-4), Render 로그(시작 로그 3줄·V25·문의 코드 `fc34b452…`), 깨우기 배너·Safari·소셜 로그인·일반 회원 전환 신청(Neon)
+  - 점검에서 나온 작은 문제(미착수): providers 순서 `["google","kakao"]`, 결제가 "데모 결제 승인" 화면 없이 바로 완료(배포에는 토스 키가 없어 모의 결제라 정상), 장바구니 합계에 판매 종료 메뉴 포함, 정산 화면 초기화 1분 제한 배너가 남음, 고객 로그아웃 직후 빈 화면, 데모 계정에 이메일 등록 안내, 비밀번호 찾기 헤더가 로그인 상태에도 "로그인", 시드 주문 #109 주소가 실제 주소처럼 보임, 관리자 전환 신청 시 "권한이 없습니다"(역할상 정상)
+  - 후속: Brevo 발신 도메인 인증·스팸 분류(운영 설정)
+- 통합 테스트 삭제 순서(FK): `payment_idempotency_keys`·`pg_cancel_requests`·`settlement_refunds` → `payment_refunds` → payments, `payment_attempts`(V32) → orders,
+  `refresh_tokens`·`owner_applications`·`social_accounts`·`password_reset_tokens`·`email_verification_tokens` → users
+- 로컬 포트: 호스트 6379·8080·8090은 다른 프로젝트 → Redis 6380, compose 앱 `APP_PORT=8091`, Kafka 9094. 로컬 실행은 `docker compose up -d db redis kafka`(로컬 데이터는 compose DB 5432) + `SERVER_PORT=8091 ./gradlew bootRun` + `frontend`에서 `npm run dev`(5173, `.env`가 8091을 봄). 끌 때 bootRun·vite 작업을 멈춰도 java·node 프로세스가 남을 수 있어 포트 확인
+- 로컬 테스트 데이터·계정(`adm6118974`·`fc110847`·`demo70c1`, 비밀번호 password123)은 지우지 않음
+
+### eGovFrame 고도화 (2026-12-23, P0·P1·P2 완료 · PR #101 `main` 머지·배포됨)
+- 방향(사용자 승인): 기존 앱(Boot 4.1·JPA)은 유지하고, 없는 운영 관리 기능만 별도 모듈 `backoffice/`로 추가. eGovFrame 5.0.2가 Boot 3.5.6·Spring 6.2.11 기준이라 기존 앱에 직접 넣거나 기존 앱을 낮추지 않음
+- P0 완료: eGovFrame + MyBatis 기동, PostgreSQL 18(V1~V25) 조회, 기존 앱 JWT 검증. `backoffice` 테스트 13건 통과
+- P1-1 공통코드 완료: V26(`common_code_groups`·`common_codes`), `/api/backoffice/code-groups`, 프론트 `/admin/codes`(`VITE_BACKOFFICE_ENABLED=true`일 때만). 테스트 `backoffice` 22건·기존 앱 1001건·프론트 120건 통과, 임시 DB로 두 앱 + 브라우저 확인. V26~V31은 배포 DB에 적용됨(2026-12-23), 로컬 compose DB에는 아직(기존 앱을 새 코드로 띄우면 적용)
+- P1-2 주문·매출 통계 완료: `GET /api/backoffice/statistics/sales`(최대 90일), 프론트 `/admin/statistics`. 마이그레이션 없음(100만 건 측정 후 인덱스 추가 안 함). 매출은 결제일·환불은 환불일 기준(정산은 배달완료일). 테스트 `backoffice` 29건·프론트 125건 통과, 임시 DB + 브라우저 확인. 기존 앱 코드는 안 바뀌어 재실행 안 함
+- P1-3 통합 검색·처리 이력 완료: `GET /api/backoffice/search?q=`·`/histories?type=&page=`, 프론트 `/admin/lookup`(탭 2개). 마이그레이션 없음. 이력은 기존 기록(정산 이력·전환 신청·환불)을 합친 것이고 환불 처리자·수수료율 변경은 V29부터 기록됨. 테스트 `backoffice` 41건·프론트 127건 통과, 임시 DB + 브라우저 확인. 기존 앱 코드는 안 바뀌어 재실행 안 함
+- 사장님 주문 거절 + 자동 환불 완료(기존 앱, V27): `PATCH /api/orders/{id}/reject`·`GET /api/order-reject-reasons`. 새 상태 없이 `ORDER_CANCELLED` + `orders.reject_*`(`entity.OrderRejection`), 결제는 고객 취소와 같은 `Payment.cancel()`·토스 취소 경로, 고객 알림 `ORDER_REJECTED`. 사유는 공통코드 `ORDER_REJECT_REASON`에서 읽고 이름을 복사해 저장. 전체 테스트 118클래스 1031건·`backoffice` 41건·프론트 129건 통과, 임시 DB + 브라우저 확인(`docs/api.md` 주문 거절 장)
+- 주문 생성 중복 방지 완료(기존 앱, V28): `POST /api/orders`에 선택 헤더 `Idempotency-Key`. Redis 없이 `orders.idempotency_key`·`request_hash` + `(user_id, idempotency_key)` UNIQUE, 동시 요청은 `pg_advisory_xact_lock`으로 대기. 재전송은 주문의 현재 상태를 201 + `Idempotent-Replayed`로. 프론트 `cart/orderKey`. 전체 테스트 119클래스 1045건·`backoffice` 41건·프론트 134건 통과, 임시 DB + 브라우저 확인(`docs/api.md` 주문 생성 장)
+- 환불 처리자·수수료율 변경 이력 완료(기존 앱 V29 + `backoffice`): `payment_refunds.refunded_by`(이전 환불은 NULL), `store_fee_rate_histories`(값이 바뀔 때만, 매장 행 잠금). 조회는 처리 이력 `type=FEE_RATE`. `backoffice`는 V29 이상 필요, `grants.sql` 재실행 필요. 수수료율을 바꾸는 통합 테스트는 `store_fee_rate_histories` → stores 순으로 삭제. 전체 테스트 120클래스 1049건·`backoffice` 43건·프론트 135건 통과, 임시 DB + 브라우저 확인
+- 가게 정보 수정 완료(기존 앱, V30): `PUT /api/stores/{id}`(이름·소개 `stores.description`, 본인 매장만), 매장 행을 잠그고 수정(동시 수수료율 변경을 덮지 않도록). 이름은 주문·정산에 복사되지 않아 지난 화면에도 새 이름. 프론트 내 매장 "정보 수정"·고객 매장 상세 소개. 전체 테스트 120클래스 1054건·`backoffice` 43건·프론트 135건 통과, 임시 DB + 브라우저 확인
+- 전체 테스트를 2갈래로 돌리면 약 4분 30초(`maxParallelForks = 2`를 init 스크립트로 지정, `build.gradle`은 그대로)
+- 커밋 완료(2026-12-23, 사용자가 직접): `feat/100-egov-framework`(이전 이름 `feat/egov-framework`)에 5개 `50355a1`(서버·V26~V31) → `ff787d7`(backoffice) → `3a24ebe`(화면) → `364ad94`(CI·Compose) → `6bc8ae5`(문서). `CLAUDE.md`는 `.git/info/exclude`라 커밋 대상 아님
+- **이슈 #100 · PR #101 → `main` 머지 완료(2026-12-23, `bb8c2e3`)**, 이슈 닫힘. PR과 `main` 모두 GitHub Actions 전부 통과(CI·Backoffice·Frontend의 build·image, `backoffice` 43건). 로컬은 아직 `feat/100-egov-framework`, `origin/develop`은 `7002e80`(#99)에 머물러 있음
+- 배포 확인(2026-12-23): Vercel 배포 완료, Render 새 버전 기동(`/actuator/health` UP, `/api/stores` 응답에 V30 `description` 있음 → Flyway가 끝까지 적용돼야 기동하므로 V31까지 적용됨). 무료 배포에 `backoffice`는 없음
+  - 배포 브라우저 확인 완료(2026-12-23, 체험 계정, 데모 치킨): #124 결제 → 사장님 실시간 표시 → 수락·조리·배달·완료(고객 화면 자동 갱신), #125 거절 → 고객에게 사유·결제 취소 표시, #126 결제 후 고객 취소 → 사장님 토스트와 목록 1~2초 안에 반영(이벤트 저장 성공 = V31 적용 확인). 확인용 주문 3건은 배포 데모 데이터에 남아 있음("데모 데이터 초기화"로 정리 가능)
+  - 주의: 새 상태·이벤트가 저장된 뒤 이전 버전으로 되돌리면 그 데이터를 읽지 못함
+- `backoffice` 규칙: Maven(`cd backoffice && ./mvnw package`, Docker 필요), 기본 포트 8092, `JWT_SECRET`은 기존 앱과 같은 값. Flyway는 기존 앱만 실행, DB는 전용 계정 `delivery_backoffice`로 접속(새 테이블·컬럼이 필요하면 `backoffice/db/grants.sql`에 추가), 쓰기 서비스는 `rollbackFor = Exception.class`(업무 예외가 체크 예외), 역할은 토큰이 아니라 DB 기준, 헬스 체크 외 전부 ADMIN
+- CI에 `backoffice` 빌드·테스트 추가(`.github/workflows/backoffice.yml`, `backoffice/**`·마이그레이션 변경 시): 깨끗한 리눅스 컨테이너와 GitHub 실제 실행(PR #101) 모두 통과
+- `backoffice/Dockerfile` + CI 이미지 빌드(`ci.yml`·`backoffice.yml`의 `image` 작업, 푸시 없음) 추가: 두 이미지를 임시 네트워크에 함께 띄워 확인
+- Compose `web` 프로필 추가(`docker compose --profile web up --build`, http://localhost:8088, `.env`에 `BACKOFFICE_DB_PASSWORD` 필수): Nginx(`frontend/Dockerfile`·`nginx.conf`)가 화면 제공 + `/api`·`/api/backoffice` 전달, DB 계정은 `backoffice/db/setup.sql`로 자동 준비, `app`에 헬스 체크 추가. 기본 `up`의 서비스는 그대로. 별도 프로젝트 이름으로 띄워 확인(사용자 로컬 compose에는 아직 적용 안 됨)
+- 조리 상태 완료(기존 앱, 마이그레이션 없음 → 번호 사용 안 함): `ORDER_ACCEPTED → COOKING → DELIVERING → DELIVERY_COMPLETED` 한 단계씩만(건너뛰기 409), 기존 수락 주문은 그대로 이어서 진행. 프론트 다음 단계는 `orders/orderFlow`에만 정의, 사장님 라벨 `ownerStatusLabel`. 조리·배달 시작은 고객 알림(Outbox) 없음. 새 상태가 저장된 뒤 이전 버전 앱으로 되돌리면 그 주문을 읽지 못함. 테스트에서 배달완료까지 가려면 `COOKING`·`DELIVERING`을 거쳐야 함. 전체 테스트 120클래스 1080건·프론트 138건 통과, 임시 DB + 브라우저 확인(`backoffice`는 코드 변경 없어 재실행 안 함)
+- React Testing Library 도입 완료: 도구 `frontend/src/test/renderApp.tsx`(`fetch`만 가짜), 화면 테스트 파일 첫 줄에 `// @vitest-environment jsdom`. 주문 관리·주문 상세·내 매장 20건, 프론트 합계 27파일 158건. `jsdom`은 29 고정(30부터 Node 24.15 필요). `npm audit`의 개발용 3건은 기존 `vitest` 3 쪽이라 메이저 업데이트가 필요(미착수, 운영 의존성은 0건)
+- P2 문서 3종 완료(전이도·트러블슈팅·리뷰 체크리스트) → P2 끝
+- 고객 주문 취소 시 사장님 알림 완료(기존 앱, V31): 결제한 주문의 취소만 `ORDER_CANCELLED` 이벤트(사장님에게만, 실시간 알림 포함), 결제 전 취소는 알리지 않음. 화면 문구는 `frontend/src/owner/orderEventToast`(관리자 환불을 "고객 취소"로 보여 주던 것도 수정). 화면 테스트에서 실시간 이벤트는 `renderApp`의 `emit`. 이전 버전 서버는 새 종류를 읽지 못해 되돌리면 DLT로 감. 전체 테스트 121클래스 1085건·`backoffice` 43건·프론트 28파일 161건 통과, 임시 DB + 브라우저 확인
+- 임시 DB로 앱을 띄울 때는 `SPRING_PROFILES_ACTIVE=dev` 필수(`local`은 `DB_URL`을 무시하고 로컬 DB 5432에 접속), 루트 `.env`(Slack 발송 설정)를 읽지 않도록 다른 폴더에서 실행
+- 2026-12-23 마무리: P2 문서 3종 → 고객 취소 알림(V31) → 커밋 5개·이슈 #100·PR #101 머지 → `main` CI 통과 → 배포 브라우저 확인까지 끝. eGovFrame 도입 TIL 초안(실제 코드 예시 포함)은 대화로 전달, 저장소에는 파일 없음(근거는 `docs/egovframe-adoption.md`)
+- `origin/develop`은 #99에 머물러 있음(계속 쓰면 `main`과 함께 맞추기)
+- 다음: P3 배포(AWS EC2, 비용 승인 후) — 시작 전 승인 확인
+- 주의: 체험 관리자는 쓰기만 막혀 있음(GET 외 403) → 회원·주문을 조회하는 API는 `DemoScope.visibleOwner`(데모 매장)·`visibleUsernames`(데모 회원 아이디)를 SQL 조건으로 넘겨 제한(통계·검색·이력에 적용됨)
+- 남은 확인: 외부 공개 전 eGovFrame 5.1 Final 출시 여부(Boot 3.5 무료 지원 종료)
