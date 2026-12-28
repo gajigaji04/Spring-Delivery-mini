@@ -8,6 +8,7 @@ import com.sparta.springdeliverymini.dto.PaymentRequest;
 import com.sparta.springdeliverymini.dto.PaymentResponse;
 import com.sparta.springdeliverymini.dto.TossCheckoutResponse;
 import com.sparta.springdeliverymini.dto.TossConfirmRequest;
+import com.sparta.springdeliverymini.pg.TossOrderId;
 import com.sparta.springdeliverymini.pg.TossPayment;
 import com.sparta.springdeliverymini.entity.*;
 import com.sparta.springdeliverymini.event.OutboxEventRecorder;
@@ -24,18 +25,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -52,28 +46,6 @@ public class PaymentService {
     private final PaymentIdempotencyKeyRepository idempotencyKeyRepository;
     private final PaymentAttemptRepository paymentAttemptRepository;
 
-    // 토스 주문번호는 order-{주문 id}-{난수 16자리}
-    static final String TOSS_ORDER_ID_PREFIX = "order-";
-    private static final Pattern TOSS_ORDER_ID_PATTERN = Pattern.compile("order-(\\d{1,19})-[0-9a-f]{16}");
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    // 대사에서 같은 토스 상점의 다른 거래를 걸러 낸다
-    static boolean isTossOrderId(String tossOrderId) {
-        return tossOrderId != null && TOSS_ORDER_ID_PATTERN.matcher(tossOrderId).matches();
-    }
-
-    static Long orderIdOf(String tossOrderId) {
-        if (tossOrderId == null) {
-            return null;
-        }
-        Matcher matcher = TOSS_ORDER_ID_PATTERN.matcher(tossOrderId);
-        try {
-            return matcher.matches() ? Long.valueOf(matcher.group(1)) : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     // response는 결제 직후의 응답
     public record IdempotentPayment(String fingerprint, PaymentResponse response) {
     }
@@ -88,12 +60,7 @@ public class PaymentService {
 
     // 결제 응답을 못 받은 고객이 다시 결제하기 전에 결과를 확인하는 용도
     public PaymentResponse getPayment(Long paymentId, String username) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
-
-        if (currentUser.getRole() != Role.CUSTOMER) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "CUSTOMER만 결제를 조회할 수 있습니다.");
-        }
+        User currentUser = requireCustomer(username, "CUSTOMER만 결제를 조회할 수 있습니다.");
 
         Payment payment = paymentRepository.findWithOrderById(paymentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ErrorCode.PAYMENT_NOT_FOUND, "결제 내역이 없습니다."));
@@ -107,12 +74,7 @@ public class PaymentService {
     }
 
     public Slice<PaymentResponse> getMyPayments(String username, PageQuery pageQuery) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
-
-        if (currentUser.getRole() != Role.CUSTOMER) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "CUSTOMER만 결제를 조회할 수 있습니다.");
-        }
+        User currentUser = requireCustomer(username, "CUSTOMER만 결제를 조회할 수 있습니다.");
 
         return paymentRepository.findAllByOrderUserId(currentUser.getId(), pageQuery.toPageable())
                 .map(PaymentResponse::from);
@@ -126,45 +88,15 @@ public class PaymentService {
     // idempotencyKey가 있으면 결제와 같은 트랜잭션에 기록한다
     @Transactional
     public PaymentResponse pay(PaymentRequest request, String username, String idempotencyKey, String fingerprint) {
-        User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.UNAUTHORIZED,
-                                "존재하지 않는 회원입니다."
-                        )
-                );
-
-        if (currentUser.getRole() != Role.CUSTOMER) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "CUSTOMER만 결제할 수 있습니다."
-            );
-        }
+        User currentUser = requireCustomer(username);
 
         if (!PaymentMethod.CARD.name().equals(request.paymentMethod())) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    ErrorCode.UNSUPPORTED_PAYMENT_METHOD,
-                    "결제 수단은 CARD만 가능합니다."
-            );
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.UNSUPPORTED_PAYMENT_METHOD,
+                    "결제 수단은 CARD만 가능합니다.");
         }
 
         // 취소된 주문에 결제가 저장되지 않도록 주문 행을 잠근다
-        Order order = orderRepository.findByIdForUpdate(request.orderId())
-                .orElseThrow(() ->
-                        new ApiException(
-                                HttpStatus.NOT_FOUND,
-                                ErrorCode.ORDER_NOT_FOUND,
-                                "주문이 없습니다."
-                        )
-                );
-
-        if (!order.getUser().getId().equals(currentUser.getId())) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "본인의 주문만 결제할 수 있습니다."
-            );
-        }
+        Order order = findOwnOrder(request.orderId(), currentUser, true);
 
         // 결제할 수 없는 상태면 409. 뒤에서 결제 저장이 실패하면 이 변경도 롤백된다
         order.pay();
@@ -186,21 +118,13 @@ public class PaymentService {
     private void completePayment(User currentUser, Order order, Payment payment, String idempotencyKey,
                                  String fingerprint) {
         if (paymentRepository.existsByOrderId(order.getId())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    ErrorCode.ORDER_ALREADY_PAID,
-                    "이미 결제된 주문입니다."
-            );
+            throw new ApiException(HttpStatus.CONFLICT, ErrorCode.ORDER_ALREADY_PAID, "이미 결제된 주문입니다.");
         }
         try {
             // 동시에 결제하면 위 검사를 둘 다 통과할 수 있어, 바로 INSERT해서 UNIQUE 위반을 409로 바꾼다
             paymentRepository.saveAndFlush(payment);
         } catch (DataIntegrityViolationException e) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    ErrorCode.ORDER_ALREADY_PAID,
-                    "이미 결제된 주문입니다."
-            );
+            throw new ApiException(HttpStatus.CONFLICT, ErrorCode.ORDER_ALREADY_PAID, "이미 결제된 주문입니다.");
         }
 
         // 결제와 함께 커밋되므로 Redis 기록이 사라져도 같은 키의 재시도에 처음 응답을 줄 수 있다
@@ -210,11 +134,8 @@ public class PaymentService {
                         currentUser, idempotencyKey, fingerprint, payment, LocalDateTime.now(clock)));
             } catch (DataIntegrityViolationException e) {
                 // 같은 키로 다른 주문을 동시에 결제한 경우. Redis 기록이 만료돼 둘 다 통과했을 때만 생긴다
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        ErrorCode.PAYMENT_IN_PROGRESS,
-                        "같은 Idempotency-Key의 결제가 이미 처리되었습니다. 잠시 후 다시 시도해 주세요."
-                );
+                throw new ApiException(HttpStatus.CONFLICT, ErrorCode.PAYMENT_IN_PROGRESS,
+                        "같은 Idempotency-Key의 결제가 이미 처리되었습니다. 잠시 후 다시 시도해 주세요.");
             }
         }
 
@@ -226,8 +147,7 @@ public class PaymentService {
                 payment.getPgProvider());
     }
 
-    // 토스 결제. 승인 호출은 TossPaymentService가 트랜잭션 밖에서 하고 여기서는 앞뒤 확인과 기록만 한다
-
+    // 토스 승인 호출은 TossPaymentService가 트랜잭션 밖에서 하고 여기서는 앞뒤 확인과 기록만 한다
     public TossCheckoutResponse prepareTossCheckout(Long orderId, String username, String clientKey) {
         User currentUser = requireCustomer(username);
         Order order = findOwnOrder(orderId, currentUser, false);
@@ -235,7 +155,7 @@ public class PaymentService {
         return new TossCheckoutResponse(
                 clientKey,
                 customerKey(currentUser),
-                TOSS_ORDER_ID_PREFIX + order.getId() + "-" + randomHex(),
+                TossOrderId.issue(order.getId()),
                 order.getTotalPrice(),
                 orderName(order));
     }
@@ -247,8 +167,7 @@ public class PaymentService {
         Order order = findOwnOrder(request.orderId(), currentUser, false);
 
         // 다른 주문의 결제를 이 주문에 붙이지 못하게 한다
-        Matcher matcher = TOSS_ORDER_ID_PATTERN.matcher(request.tossOrderId());
-        if (!matcher.matches() || !matcher.group(1).equals(String.valueOf(order.getId()))) {
+        if (!TossOrderId.belongsTo(request.tossOrderId(), order.getId())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_PG_ORDER_ID,
                     "이 주문의 결제 주문번호가 아닙니다. 결제를 다시 시작해 주세요.");
         }
@@ -324,10 +243,14 @@ public class PaymentService {
     }
 
     private User requireCustomer(String username) {
+        return requireCustomer(username, "CUSTOMER만 결제할 수 있습니다.");
+    }
+
+    private User requireCustomer(String username, String forbiddenMessage) {
         User currentUser = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
         if (currentUser.getRole() != Role.CUSTOMER) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "CUSTOMER만 결제할 수 있습니다.");
+            throw new ApiException(HttpStatus.FORBIDDEN, forbiddenMessage);
         }
         return currentUser;
     }
@@ -358,18 +281,6 @@ public class PaymentService {
 
     // 회원 아이디나 이메일을 토스로 보내지 않도록 회원 id의 해시를 쓴다
     private static String customerKey(User user) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(("delivery-mini-customer:" + user.getId()).getBytes(StandardCharsets.UTF_8));
-            return "cust_" + HexFormat.of().formatHex(digest).substring(0, 40);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", e);
-        }
-    }
-
-    private static String randomHex() {
-        byte[] bytes = new byte[8];
-        RANDOM.nextBytes(bytes);
-        return HexFormat.of().formatHex(bytes);
+        return "cust_" + Sha256.hex("delivery-mini-customer:" + user.getId()).substring(0, 40);
     }
 }

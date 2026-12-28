@@ -17,7 +17,7 @@
 | 정산 | 확정·지급된 기록은 고치지 않고 환불을 다음 정산에서 차감·이월, 회계 항등식을 테스트로 고정 |
 | 이벤트 | Transactional Outbox + 멱등 Consumer + DLT 재처리 → Kafka가 멈춰도 결제는 성공하고 이벤트는 회복 후 발행 |
 | 장애 분석 | SSE 연결이 DB 커넥션을 쥐던 문제(open-in-view) → 연결 유지 중 활성 커넥션 0, Redis 장애 응답 4~9초 → 1.02초(Netty DNS 조회 원인) |
-| 검증 | 테스트 131개 클래스 1,161건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 182건, 실제 토스 테스트 키 확인, 장애 실험, k6 부하 테스트, 알림 규칙 테스트 |
+| 검증 | 테스트 132개 클래스 1,165건(Testcontainers PostgreSQL·Redis·Kafka) + 운영 관리 모듈 43건 + 프론트 182건, 실제 토스 테스트 키 확인, 장애 실험, k6 부하 테스트, 알림 규칙 테스트 |
 
 ## 결제 한 건이 지나가는 길
 
@@ -272,7 +272,9 @@ flowchart LR
 | [운영 프로필](docs/operations.md) | prod 프로필 설정 근거, Swagger·Actuator 노출 정책, 필수 환경변수 점검, 커넥션 풀·DB 타임아웃, 검증 (#54), CORS 설정 근거 (#61), 무료 배포(Render·Neon·Upstash·Vercel)·데모 데이터·재설정 메일(Brevo) (9장) |
 | [트러블슈팅](docs/troubleshooting.md) | 증상별 원인과 해결 (기동·로그인·결제·알림·체험 배포·개발) |
 | [코드 리뷰 체크리스트](docs/review-checklist.md) | 커밋 전 스스로 확인할 항목 |
-| [질문 · 피드백 요청](docs/review-questions.md) | 과제 리뷰 때 받고 싶은 피드백 |
+| [운영 관리 모듈](docs/egovframe-adoption.md) | 기존 앱을 두고 `backoffice/`(eGovFrame + MyBatis)를 따로 만든 이유, 인증·DB 권한, 검증 결과 |
+| [프론트엔드](frontend/README.md) | 화면 구조, API 연동 규칙, 성능 기본값 |
+| [로드맵](docs/roadmap.md) | 지금 계획과 지난 계획 |
 
 ## 실행 · 테스트
 
@@ -350,50 +352,13 @@ cd frontend && npm install && npm run dev
 - CI: GitHub Actions가 main 대상 PR·push에서 경로별로 실행 — 백엔드(`src/**`·gradle 파일)는 `ci.yml`의 `./gradlew build`(전체 테스트 포함), 프론트엔드(`frontend/**`)는 `frontend.yml`의 `npm ci`·`npm test`·`npm run build`, 운영 관리 모듈(`backoffice/**`·DB 마이그레이션)은 `backoffice.yml`의 `./mvnw package`(전체 테스트 포함). 세 곳 모두 Docker 이미지 빌드도 함께 확인(레지스트리에는 올리지 않음). 알림 설정(`monitoring/**`)은 `monitoring.yml`이 규칙 문법·규칙 테스트·Alertmanager 설정을 확인
 
 ## 후속 개선 사항
-배경과 상세는 [프로젝트 구조](docs/architecture.md)의 Redis·Kafka 장 "후속 개선" 참고
+남은 것만 적었습니다. 끝낸 항목과 배경은 [프로젝트 구조](docs/architecture.md)의 "후속 개선"에 있습니다.
 
-### Redis
-- ~~Redis 장애 전용 메트릭 및 알림 체계 추가~~ → `redis.failures` 등 메트릭 + `monitoring/alerts.yml`
-- ~~DB 기반 멱등성 기록~~ → `payment_idempotency_keys`(V14)
-- ~~결제 단건 조회 API~~ → `GET /api/payments/{id}` (재전송 전 현재 결제 상태 확인, #53)
-- ~~정산 분산 락 TTL 실측~~ → 집계 소요 시간 게이지 + TTL 50% 초과 알림
-- ~~Redis·Outbox·알림 대시보드, 알림 규칙 발생 확인~~ → Grafana 패널 18개 + 장애 재현으로 규칙 4개 firing 확인 (#67, [로컬 확인 가이드 5장](docs/local-verification.md#5-모니터링--대시보드--알림-규칙-발생-67))
-- Redis 고가용성 및 장애 복구 전략 검토
-
-### Kafka
-- ~~FAILED 이벤트 재발행~~ → 관리자 재발행 API
-- ~~DLT 재처리~~ → CLI(`dlt-reprocess` 프로필, 전체·파티션/오프셋 지정, 진행 위치 기록·분산 락) (#52)
-- ~~Outbox 및 Consumer 처리 기록 보관·삭제 정책~~ → `RetentionCleaner`
-- ~~발행 대기 건수, 실패 건수, DLT, Consumer lag 모니터링~~ → 메트릭 + 알림 규칙 + Alertmanager
-- ~~이벤트 순서 보장~~ → 같은 주문의 앞 이벤트가 대기 중이면 뒤 이벤트를 발행하지 않음
-- ~~알림 조회 API·발송~~ → `GET /api/notifications`, 발송기(로그) / 실제 이메일·SMS·푸시 채널 연동은 남음
-
-### 실시간 알림 (#76)
-- 서버 여러 대: 연결이 각 서버 메모리에만 있어 알림을 저장한 인스턴스와 연결된 인스턴스가 다르면 전달 안 됨 → Redis Pub/Sub로 모든 인스턴스에 브로드캐스트 ([프로젝트 구조](docs/architecture.md) 실시간 주문 알림 장)
-- Kafka 정지 시 연결은 살아 있어 화면이 '실시간 연결됨'으로 보임 → 필요하면 live 상태에서도 긴 주기 조회
-
-### PG 결제 · 부분 환불 (#78)
-- ~~승인 결과를 모른 채 고객이 떠난 결제~~ → 승인 전 시도 저장 + 토스 조회로 자동 기록·취소(`payment_attempts`, V32)
-- ~~결제 메트릭·장애 알림·장애 실험~~ → 토스 호출·승인 결과 메트릭, Alertmanager → Slack, [결제 장애 실험](docs/payment-chaos.md)
-- ~~실제 토스 테스트 키로 결제 확인~~ → 승인·취소·부분 환불 확인 (2026-12-27)
-- ~~장애 알림의 실제 Slack 채널 수신 확인~~ → 장애·해결 알림 수신 확인 (2026-12-28, [로컬 확인 가이드](docs/local-verification.md) 15장)
-- ~~토스 일 대사~~ → 토스 거래와 내부 결제·취소를 매일 1건씩 비교, 불일치 기록·알림, 실제 토스 테스트 거래로 확인(2026-12-28) (V33, [정산 기준](docs/settlement-policy.md) 11장)
-- ~~불일치 관리자 화면, 결제 합계와 정산 합계 대사~~ → 원장으로 정산을 다시 계산해 비교, 관리자 대사 화면 (V34, [정산 기준](docs/settlement-policy.md) 12장). 대사를 만들다 부분 환불 결제의 판매가 정산에서 빠지는 버그를 찾아 수정
-- ~~관리자 부분 환불 화면~~ → 결제 목록·환불 화면, 부분 환불 멱등 키 (V35, [API 명세](docs/api.md))
-- 고객 화면의 토스 환불 진행 상태(`pg_cancel_requests`) 표시
-- 가짜 PG는 메모리 보관·인스턴스 1대 기준 (시연·테스트 전용)
-
-### 성능 · 운영 (#54)
-- ~~점주 전체 주문 뒤쪽 페이지 병목~~ → 주문 목록 keyset 페이징(`?afterId=`), 마지막 페이지 평균 426ms → 17.6ms(V25 전 측정) ([성능 개선](docs/performance.md) 9장)
-- 최신순 정렬(V25) 뒤 목록 성능 재측정 ([성능 개선](docs/performance.md) 12장)
-- ~~운영 프로필~~ → `prod` 프로필: 필수 환경변수 점검, Swagger 비활성, Actuator 관리 포트 분리·최소 노출 ([운영 프로필](docs/operations.md))
-- ~~DB 대기 상한~~ → 커넥션 풀 10·커넥션 대기 10초·`lock_timeout` 5s·`statement_timeout` 30s, 초과 시 503 ([운영 프로필](docs/operations.md) 6장)
-- ~~CORS~~ → 허용 출처는 환경변수로만, prod는 필수 (#61). 배포된 화면(Vercel → Render)에서 확인 ([운영 프로필](docs/operations.md) 7장)
-- ~~prod 필수 값 점검 순서~~ → 빈 생성 전(`EnvironmentPostProcessor`) 검사로 바꿔 `DB_URL` 누락 시에도 빠진 변수 목록 전체를 출력 (#61)
-- 내 결제 목록: 결제가 많은 고객의 뒤쪽 페이지는 값을 넣은 계획이 결제 전체를 읽음(결제 11만 건에서 약 50ms, generic plan은 5.9ms) → 결제가 더 쌓이면 `payments.user_id` + `(user_id, id)` 인덱스 또는 주문 id 정렬 ([성능 개선](docs/performance.md) 10장)
-- 배포 환경 확정 후: 프록시 헤더·TLS·JVM 옵션, 실제 트래픽 기준 풀 크기·타임아웃 조정
-
-### 회원 (#90)
-- ~~이메일 소유 확인 메일~~ → 인증 링크를 열어야 주소가 확정되고, 인증 전 주소는 다른 회원의 등록을 막지 않음 (V24)
-- 만료된 비밀번호 재설정 토큰 정리 (`RetentionCleaner`에 추가), IP 단위 요청 제한
-- 비밀번호 변경·재설정 뒤 이미 발급된 Access Token은 만료(최대 15분)까지 유효 — 로그아웃과 같은 한계
+| 영역 | 남은 것 |
+|---|---|
+| 결제 | 고객 화면에 토스 환불 진행 상태(`pg_cancel_requests`) 표시, 토스가 실제로 입금한 금액(토스 수수료 차감 후) 대사 |
+| 알림 | 이메일·SMS·푸시 채널 연동 (지금은 운영 채널 Slack) |
+| 실시간 주문 알림 | 서버 여러 대: 연결이 각 서버 메모리에만 있어 Redis Pub/Sub 전달 필요. Kafka가 멈추면 연결은 살아 있어 '실시간 연결됨'으로 보이는 문제 |
+| 성능 | 최신순 정렬(V25) 뒤 목록 성능 재측정 ([성능 개선](docs/performance.md) 12장), 결제가 많은 고객의 내 결제 목록 뒤쪽 페이지 인덱스 (10장) |
+| 회원 | 만료된 비밀번호 재설정 토큰 정리, IP 단위 요청 제한. 로그아웃·비밀번호 변경 뒤에도 이미 발급된 Access Token은 만료(최대 15분)까지 유효 |
+| 운영 | Redis 고가용성, 유료 서버 배포 시 실제 트래픽 기준 풀 크기·타임아웃 조정 |

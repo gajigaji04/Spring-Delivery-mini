@@ -28,8 +28,7 @@ public class StoreService {
 
     @Transactional
     public StoreResponse createStore(StoreCreateRequest request, String username) {
-        User owner = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User owner = findUser(username);
 
         // 토큰을 발급한 뒤 역할이 바뀌었을 수 있어 DB에서 다시 확인한다
         if (owner.getRole() != Role.OWNER) {
@@ -43,8 +42,7 @@ public class StoreService {
     // JPA는 매장 행의 모든 컬럼을 UPDATE한다. 잠그지 않으면 관리자가 동시에 바꾼 수수료율을 이전 값으로 되돌릴 수 있다
     @Transactional
     public StoreResponse updateStore(Long storeId, StoreUpdateRequest request, String username) {
-        User owner = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
+        User owner = findUser(username);
         if (owner.getRole() != Role.OWNER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "OWNER만 가게 정보를 수정할 수 있습니다.");
         }
@@ -82,5 +80,10 @@ public class StoreService {
 
     private static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "매장이 없습니다.");
+    }
+
+    private User findUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "존재하지 않는 회원입니다."));
     }
 }

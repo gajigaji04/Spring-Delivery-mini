@@ -15,13 +15,9 @@ import java.io.IOException;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/**
- * 요청마다 traceId를 정해 MDC에 넣고, 응답 헤더(X-Trace-Id)로 돌려준다.
- * - 로그 패턴(application.yml logging.pattern.correlation)이 MDC의 traceId를 출력 → 한 요청의 로그를 traceId로 묶어 볼 수 있음
- * - 에러 응답 본문(ApiErrorResponse)에도 같은 traceId가 들어가 사용자 문의 → 서버 로그 추적이 가능
- * - Spring Security 필터보다 먼저 실행(HIGHEST_PRECEDENCE)해야 401/403 응답과 그 로그에도 traceId가 붙음
- * 외부 추적 시스템(micrometer-tracing 등)은 쓰지 않음: 단일 서비스라 요청 단위 식별자만으로 충분하고 의존성을 늘리지 않기 위해
- */
+// 요청마다 traceId를 정해 로그(MDC)와 응답 헤더, 오류 응답 본문에 같은 값을 넣는다.
+// 401·403 응답에도 붙도록 Spring Security 필터보다 먼저 실행한다.
+// 단일 서비스라 요청을 구분하는 값이면 충분해 micrometer-tracing 같은 추적 도구는 쓰지 않는다.
 @Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)

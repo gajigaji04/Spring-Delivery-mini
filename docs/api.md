@@ -375,7 +375,7 @@ Response `200 OK` (`MyInfoResponse`, #62)
 | 503 `EMAIL_VERIFICATION_UNAVAILABLE` | 메일 발송이 설정되지 않음 (이메일 등록·변경, V24) |
 
 ### 사장님 전환 신청 (V17)
-가입은 모두 고객(CUSTOMER) → 사장님 전환 신청 → 관리자 승인 시 OWNER. 기존 OWNER 계정은 그대로 (사용자 결정 2026-11-21)
+가입은 모두 고객(CUSTOMER) → 사장님 전환 신청 → 관리자 승인 시 OWNER. 기존 OWNER 계정은 그대로 (2026-11-21 변경)
 
 ```
 REQUESTED(승인 대기) ── 관리자 승인 ──▶ APPROVED (신청자 role → OWNER)

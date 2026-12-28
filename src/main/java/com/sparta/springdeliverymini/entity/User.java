@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 @Entity
 @Table(name = "users") // user는 PostgreSQL 예약어
@@ -75,7 +76,7 @@ public class User extends BaseEntity {
         if (email == null || email.isBlank()) {
             return null;
         }
-        return email.strip().toLowerCase(java.util.Locale.ROOT);
+        return email.strip().toLowerCase(Locale.ROOT);
     }
 
     public boolean hasPassword() {
